@@ -16,6 +16,13 @@ from models import (
 from typing import Any, Literal
 from pydantic import BaseModel
 from pattern_store import CosmosStoreError, get_chain_repository, json_error
+from game.realtime import SIGNALR_HUB_NAME
+from gameplay_service import (
+    execute_get_assignment,
+    execute_reveal,
+    execute_submit_pattern,
+    get_room_repository,
+)
 
 app = func.FunctionApp()
 logger = logging.getLogger(__name__)
@@ -222,10 +229,22 @@ def submit_prompt(req: func.HttpRequest) -> func.HttpResponse:
     tags=['game'],
 )
 def get_assignment(req: func.HttpRequest) -> func.HttpResponse:
-    return not_implemented('get_assignment')
+    session_code = req.route_params.get("session_code", "")
+    return execute_get_assignment(
+        req=req,
+        session_code=session_code,
+        room_repo=get_room_repository(),
+        chain_repo=get_chain_repository(),
+    )
 
 
 @app.route(route='sessions/{session_code}/submissions', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
+@app.generic_output_binding(
+    arg_name="signalRMessages",
+    type="signalR",
+    hubName=SIGNALR_HUB_NAME,
+    connectionStringSetting="AzureSignalRConnectionString",
+)
 @openapi(
     summary='Submit my musical pattern',
     description='Validate token, composing state, expected_round and assigned chain_id. Validate pattern and unique instrument IDs; persist an immutable contribution before counting it accepted. Same submission_id with identical content returns current state without another contribution; conflicting reuse or a second contribution conflicts. Retried accepted submissions remain idempotent after round advancement. Once all N contributions persist, advance exactly once, rotate assignments, clear current submission progress, or finish after round N. Use atomic/conditional persistence; never trust client identity.',
@@ -235,8 +254,15 @@ def get_assignment(req: func.HttpRequest) -> func.HttpResponse:
     responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422)),
     tags=['patterns'],
 )
-def submit_pattern(req: func.HttpRequest) -> func.HttpResponse:
-    return not_implemented('submit_pattern')
+def submit_pattern(req: func.HttpRequest, signalRMessages: func.Out[str]) -> func.HttpResponse:
+    session_code = req.route_params.get("session_code", "")
+    return execute_submit_pattern(
+        req=req,
+        session_code=session_code,
+        signalr_out=signalRMessages,
+        room_repo=get_room_repository(),
+        chain_repo=get_chain_repository(),
+    )
 
 
 @app.route(route='sessions/{session_code}/advance', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
@@ -263,7 +289,13 @@ def advance_round(req: func.HttpRequest) -> func.HttpResponse:
     tags=['game'],
 )
 def reveal(req: func.HttpRequest) -> func.HttpResponse:
-    return not_implemented('reveal')
+    session_code = req.route_params.get("session_code", "")
+    return execute_reveal(
+        req=req,
+        session_code=session_code,
+        room_repo=get_room_repository(),
+        chain_repo=get_chain_repository(),
+    )
 
 
 @app.route(route='negotiate', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
