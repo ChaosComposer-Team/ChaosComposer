@@ -1,0 +1,422 @@
+"""Maps game state to room, auth, and Pattern/SignalR endpoints."""
+from copy import deepcopy
+from datetime import datetime, timezone
+import hashlib
+import hmac
+import json
+from threading import Lock
+from typing import Any, Protocol
+
+from azure.core import MatchConditions
+from azure.cosmos.exceptions import (
+    CosmosAccessConditionFailedError,
+    CosmosResourceNotFoundError,
+)
+import azure.functions as func
+from pydantic import ValidationError
+
+from game.lifecycle import (
+    begin_round_transition,
+    complete_round_transition,
+    get_player_assignment,
+    record_player_submission,
+)
+from game.realtime import build_state_changed_message, emit_signalr_messages
+from game.state import GamePhase, GameState
+from models import (
+    AssignmentResponse,
+    GameStatus,
+    PlayerInfo,
+    SessionState,
+    SubmitPatternRequest,
+)
+from pattern_store import (
+    ChainRepository,
+    ConflictError,
+    CosmosStoreError,
+    NotFoundError,
+    cosmos_operation,
+    get_chain_assignment_for_round,
+    get_chain_repository,
+    get_session_reveal,
+    json_error,
+    record_pattern_submission,
+)
+
+
+class StaleRoomError(ConflictError):
+    """The room document changed in Cosmos DB after it was read."""
+
+class RoomRepository(Protocol):
+    def get_room(self, session_code: str) -> dict[str, Any] | None: ...
+    def save_room(self, room_doc: dict[str, Any]) -> None: ...
+
+class InMemoryRoomRepository:
+    def __init__(self) -> None:
+        self._store: dict[str, dict[str, Any]] = {}
+        self._lock = Lock()
+        self._revision = 0
+    def get_room(self, session_code: str) -> dict[str, Any] | None:
+        with self._lock:
+            return deepcopy(self._store.get(session_code))
+    def save_room(self, room_doc: dict[str, Any]) -> None:
+        room_id = room_doc["roomId"]
+        with self._lock:
+            current = self._store.get(room_id, {})
+            if current.get("_etag") != room_doc.get("_etag"):
+                if "_etag" not in room_doc:
+                    raise ConflictError("Room already exists.")
+                raise StaleRoomError("Room state changed concurrently.")
+            self._revision += 1
+            self._store[room_id] = {**deepcopy(room_doc), "_etag": str(self._revision)}
+
+class CosmosRoomRepository:
+    def __init__(self, container_client: Any) -> None:
+        self._container = container_client
+    def get_room(self, session_code: str) -> dict[str, Any] | None:
+        with cosmos_operation():
+            try:
+                document = self._container.read_item(item="room", partition_key=session_code)
+            except CosmosResourceNotFoundError as exc:
+                if getattr(exc, "sub_status", None) not in (None, 0):
+                    raise
+                self._container.read()
+                return None
+        if document.get("type") != "room":
+            return None
+        if not document.get("_etag") or document["_etag"] == "*":
+            raise CosmosStoreError("Cosmos returned a room document without a valid ETag.")
+        return document
+    def save_room(self, room_doc: dict[str, Any]) -> None:
+        etag = room_doc.get("_etag")
+        if not etag or etag == "*":
+            raise CosmosStoreError("Conditional room replacement requires a valid ETag.")
+        body = {
+            k: v
+            for k, v in room_doc.items()
+            if k not in {"_etag", "_rid", "_self", "_attachments", "_ts"}
+        }
+        with cosmos_operation():
+            try:
+                self._container.replace_item(
+                    item="room",
+                    body=body,
+                    etag=etag,
+                    match_condition=MatchConditions.IfNotModified,
+                    retry_write=0,
+                )
+            except CosmosAccessConditionFailedError:
+                raise StaleRoomError("Room state changed concurrently.") from None
+
+
+def get_room_repository() -> CosmosRoomRepository:
+    return CosmosRoomRepository(get_chain_repository().container_client)
+
+
+def _parse_dt(value: Any) -> datetime | None:
+    if value is None or isinstance(value, datetime):
+        return value
+    return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+
+
+def _resolve_host_id(room_doc: dict[str, Any], players: list[dict[str, Any]]) -> str:
+    if room_doc.get("host_id"):
+        return str(room_doc["host_id"])
+    for player in players:
+        if player.get("is_host"):
+            return str(player.get("player_id") or player["id"])
+    return str(players[0].get("player_id") or players[0]["id"]) if players else ""
+
+
+def room_doc_to_game_state(room_doc: dict[str, Any]) -> GameState:
+    state_block = room_doc.get("state") or room_doc
+    players = list(state_block.get("players", []))
+    raw_phase = str(state_block.get("status") or room_doc.get("phase") or "lobby").lower()
+    raw_deadline = state_block.get("round_deadline") or room_doc.get("round_deadline")
+    return GameState(
+        id=room_doc["roomId"],  
+        host_id=_resolve_host_id(room_doc, players),
+        phase=GamePhase(raw_phase),
+        round_index=room_doc.get("round_index"),
+        player_order=list(room_doc.get("player_order", [])),
+        chain_ids=list(room_doc.get("chain_ids", [])),
+        initial_assignments=dict(room_doc.get("initial_assignments", {})),
+        prompt_chain_ids=dict(room_doc.get("prompt_chain_ids", {})),
+        submitted_player_ids=set(state_block.get("submitted_player_ids", [])),
+        state_version=int(state_block.get("state_version", 0)),
+        round_started_at=_parse_dt(room_doc.get("round_started_at")),
+        round_deadline=_parse_dt(raw_deadline),
+    )
+
+
+def apply_game_state_to_room_doc(room_doc: dict[str, Any], game: GameState) -> dict[str, Any]:
+    updated = deepcopy(room_doc)
+    deadline_iso = game.round_deadline.isoformat() if game.round_deadline is not None else None
+    started_iso = game.round_started_at.isoformat() if game.round_started_at is not None else None
+    state_block = updated.setdefault("state", {})
+    state_block["session_code"] = game.id
+    state_block["status"] = game.phase.value
+    state_block["state_version"] = game.state_version
+    state_block["current_round"] = game.current_round
+    state_block["total_rounds"] = game.total_rounds
+    state_block["prompted_player_ids"] = sorted(game.prompt_chain_ids.keys())
+    state_block["submitted_player_ids"] = sorted(game.submitted_player_ids)
+    state_block["round_deadline"] = deadline_iso
+    updated["phase"] = game.phase.value.upper()
+    updated["round_index"] = game.round_index
+    updated["player_order"] = list(game.player_order)
+    updated["chain_ids"] = list(game.chain_ids)
+    updated["initial_assignments"] = dict(game.initial_assignments)
+    updated["prompt_chain_ids"] = dict(game.prompt_chain_ids)
+    updated["round_started_at"] = started_iso
+    return updated
+
+
+def build_session_state(room_doc: dict[str, Any], game: GameState) -> SessionState:
+    """Builds the member-safe SessionState response (never leaks token_hashes)."""
+    state_block = room_doc.get("state") or room_doc
+    players = [
+        PlayerInfo(
+            player_id=p.get("player_id") or p["id"],
+            name=p["name"],
+            is_host=bool(p.get("is_host", (p.get("player_id") or p["id"]) == game.host_id)),
+            is_ready=bool(p.get("is_ready", False)),
+        )
+        for p in state_block.get("players", [])
+    ]
+    return SessionState(
+        session_code=game.id,
+        status=GameStatus(game.phase.value),
+        state_version=game.state_version,
+        current_round=game.current_round,
+        total_rounds=game.total_rounds,
+        players=players,
+        prompted_player_ids=sorted(game.prompt_chain_ids.keys()),
+        submitted_player_ids=sorted(game.submitted_player_ids),
+        round_deadline=game.round_deadline,
+    )
+
+
+def authenticate_player(
+    req: func.HttpRequest,
+    room_doc: dict[str, Any],
+) -> tuple[str, str] | func.HttpResponse:
+    """Validates X-Player-Token against SHA-256 token_hashes (matching player_service.py)."""
+    token = req.headers.get("X-Player-Token", "").strip()
+    if not token:
+        return json_error("unauthorized", "Missing X-Player-Token header.", 401)
+
+    state_block = room_doc.get("state") or room_doc
+    token_hashes = room_doc.get("token_hashes") or {}
+    provided_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+    for player in state_block.get("players", []):
+        player_id = player.get("player_id") or player["id"]
+        saved_hash = token_hashes.get(player_id)
+        if isinstance(saved_hash, str) and hmac.compare_digest(saved_hash, provided_hash):
+            return player_id, player["name"]
+
+    return json_error("unauthorized", "Invalid X-Player-Token for this room.", 401)
+
+def _is_exact_persisted_retry(
+    chain_repo: ChainRepository,
+    session_code: str,
+    player_id: str,
+    submit_req: SubmitPatternRequest,
+) -> bool:
+    """Checks if an older round's submission_id was already accepted with identical content."""
+    chain_doc = chain_repo.get_chain(session_code, submit_req.chain_id)
+    if chain_doc is None:
+        return False
+    incoming_pattern = submit_req.pattern.model_dump()
+    for existing in chain_doc.get("versions", []):
+        if existing["submission_id"] == submit_req.submission_id:
+            if (
+                existing["player_id"] == player_id
+                and existing["round"] == submit_req.expected_round
+                and existing["pattern"] == incoming_pattern
+            ):
+                return True
+            raise ConflictError("Conflicting reuse of submission_id with different data.")
+    return False
+
+def execute_get_assignment(
+    req: func.HttpRequest,
+    session_code: str,
+    room_repo: RoomRepository,
+    chain_repo: ChainRepository,
+) -> func.HttpResponse:
+    """GET /api/sessions/{session_code}/assignment"""
+    try:
+        room_doc = room_repo.get_room(session_code)
+        if room_doc is None:
+            return json_error("not_found", f"Room '{session_code}' not found.", 404)
+        auth = authenticate_player(req, room_doc)
+        if isinstance(auth, func.HttpResponse):
+            return auth
+        player_id, _ = auth
+        game = room_doc_to_game_state(room_doc)
+        if player_id not in game.player_order:
+            return json_error("forbidden", "Player is not part of the active game roster.", 403)
+        if game.phase != GamePhase.COMPOSING:
+            return json_error("conflict", "Assignments are only available during composing.", 409)
+        chain_id = get_player_assignment(game, player_id)
+        assignment = get_chain_assignment_for_round(
+            chain_repo,
+            session_code,
+            chain_id,
+            game.current_round,
+        )
+        return func.HttpResponse(
+            AssignmentResponse(assignment=assignment).model_dump_json(),
+            status_code=200,
+            mimetype="application/json",
+        )
+    except NotFoundError as exc:
+        return json_error("not_found", str(exc), 404)
+    except (ConflictError, ValueError) as exc:
+        return json_error("conflict", str(exc), 409)
+    except CosmosStoreError:
+        return json_error("storage_unavailable", "Game storage is unavailable.", 503)
+
+def execute_submit_pattern(
+    req: func.HttpRequest,
+    session_code: str,
+    signalr_out: func.Out[str],
+    room_repo: RoomRepository,
+    chain_repo: ChainRepository,
+) -> func.HttpResponse:
+    """POST /api/sessions/{session_code}/submissions"""
+    try:
+        raw_body = req.get_json()
+        submit_req = SubmitPatternRequest.model_validate(raw_body)
+    except (ValueError, ValidationError) as exc:
+        return json_error("invalid_pattern", str(exc), 422)
+    try:
+        room_doc = room_repo.get_room(session_code)
+        if room_doc is None:
+            return json_error("not_found", f"Room '{session_code}' not found.", 404)
+        auth = authenticate_player(req, room_doc)
+        if isinstance(auth, func.HttpResponse):
+            return auth
+        player_id, player_name = auth
+        game = room_doc_to_game_state(room_doc)
+        if player_id not in game.player_order:
+            return json_error("forbidden", "Player is not part of the active game roster.", 403)
+        if game.phase != GamePhase.COMPOSING or submit_req.expected_round != game.current_round:
+            if _is_exact_persisted_retry(chain_repo, session_code, player_id, submit_req):
+                return func.HttpResponse(
+                    build_session_state(room_doc, game).model_dump_json(),
+                    status_code=200,
+                    mimetype="application/json",
+                )
+            return json_error(
+                "conflict",
+                "Room is not accepting submissions for the requested round.",
+                409,
+            )
+
+        expected_chain_id = get_player_assignment(game, player_id)
+        if submit_req.chain_id != expected_chain_id:
+            return json_error(
+                "conflict",
+                "Submitted chain_id does not match current assignment.",
+                409,
+            )
+
+        if (
+            player_id not in game.submitted_player_ids
+            and game.round_deadline is not None
+            and game.round_deadline < datetime.now(timezone.utc)
+        ):
+            return json_error("conflict", "Round deadline has passed.", 409)
+
+        record_pattern_submission(
+            chain_repo,
+            session_code,
+            player_id,
+            player_name,
+            submit_req,
+        )
+
+        for attempt in range(5):
+            if attempt > 0:
+                room_doc = room_repo.get_room(session_code)
+                if room_doc is None:
+                    return json_error("not_found", f"Room '{session_code}' not found.", 404)
+                game = room_doc_to_game_state(room_doc)
+            if (
+                game.phase != GamePhase.COMPOSING
+                or submit_req.expected_round != game.current_round
+                or player_id in game.submitted_player_ids
+            ):
+                return func.HttpResponse(
+                    build_session_state(room_doc, game).model_dump_json(),
+                    status_code=200,
+                    mimetype="application/json",
+                )
+            all_submitted = record_player_submission(game, player_id)
+            events: list[dict[str, Any]] = []
+            if not all_submitted:
+                events.append(build_state_changed_message(game, "pattern_submitted"))
+            else:
+                begin_round_transition(game)
+                events.append(build_state_changed_message(game, "round_transitioning"))
+                complete_round_transition(game)
+                reason = "game_finished" if game.phase == GamePhase.FINISHED else "round_advanced"
+                events.append(build_state_changed_message(game, reason))
+            updated_room_doc = apply_game_state_to_room_doc(room_doc, game)
+            try:
+                room_repo.save_room(updated_room_doc)
+            except StaleRoomError:
+                if attempt == 4:
+                    raise
+                continue
+            emit_signalr_messages(signalr_out, events)
+            return func.HttpResponse(
+                build_session_state(updated_room_doc, game).model_dump_json(),
+                status_code=200,
+                mimetype="application/json",
+            )
+        return json_error("conflict", "Room state changed concurrently. Please retry.", 409)
+    except ValueError as exc:
+        msg = str(exc)
+        if "instrument" in msg.lower():
+            return json_error("invalid_pattern", msg, 422)
+        return json_error("conflict", msg, 409)
+    except NotFoundError as exc:
+        return json_error("not_found", str(exc), 404)
+    except ConflictError as exc:
+        return json_error("conflict", str(exc), 409)
+    except CosmosStoreError:
+        return json_error("storage_unavailable", "Game storage is unavailable.", 503)
+
+def execute_reveal(
+    req: func.HttpRequest,
+    session_code: str,
+    room_repo: RoomRepository,
+    chain_repo: ChainRepository,
+) -> func.HttpResponse:
+    """GET /api/sessions/{session_code}/reveal"""
+    try:
+        room_doc = room_repo.get_room(session_code)
+        if room_doc is None:
+            return json_error("not_found", f"Room '{session_code}' not found.", 404)
+        auth = authenticate_player(req, room_doc)
+        if isinstance(auth, func.HttpResponse):
+            return auth
+        game = room_doc_to_game_state(room_doc)
+        if game.phase != GamePhase.FINISHED:
+            return json_error("conflict", "Game has not finished yet.", 409)
+        reveal_response = get_session_reveal(chain_repo, session_code)
+        return func.HttpResponse(
+            reveal_response.model_dump_json(),
+            status_code=200,
+            mimetype="application/json",
+        )
+    except NotFoundError as exc:
+        return json_error("not_found", str(exc), 404)
+    except ConflictError as exc:
+        return json_error("conflict", str(exc), 409)
+    except CosmosStoreError:
+        return json_error("storage_unavailable", "Game storage is unavailable.", 503)

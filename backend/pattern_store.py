@@ -128,8 +128,7 @@ class CosmosChainRepository:
         self._container = container_client
 
     @property
-    def container_client(self):
-        """Expose the existing Cosmos container client for shared storage."""
+    def container_client(self) -> Any:
         return self._container
 
     def check_ready(self) -> None:
