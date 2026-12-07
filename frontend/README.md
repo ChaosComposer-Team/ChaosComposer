@@ -5,8 +5,8 @@ Person 6's standalone React prototype runs at the frontend's main URL.
 ## Phase 2 music editor
 
 Select **Open game editor** to connect with a room code, player ID and player
-token returned by the room create/join APIs. Credentials stay in React memory
-and are sent in `X-Player-Token` headers. The connection form is a manual handoff
+token returned by the room create/join APIs. Credentials stay in React memory.
+Requests send the token in the `X-Player-Token` header. The form is a manual handoff
 while the other team members build the room, lobby and prompt pages.
 
 The lobby can mount the editor directly with its authenticated session:
@@ -46,27 +46,29 @@ Retries, including after reloading and reconnecting with the same credentials
 in the same tab, reuse the saved ID and payload. Validation rejection unlocks
 editing. Tokens are excluded from the saved submission and pattern export.
 
-**Backend dependency as of the Phase 2 implementation:** the cloned `main` at
-`ef77f56` still returns HTTP 501 for all three gameplay routes above. Domain
-rotation and pattern storage code exist, but the HTTP handlers still need
-authentication and persistence wiring by their owners. The editor displays
-the 501 error and offers an explicit retry. Live Cosmos DB, Azure hosting and
-multi-browser game-cycle verification require those endpoints to be enabled.
-SignalR broadcasts belong to Paul's task; this page currently refreshes state
-through polling.
+All three editor routes have backend handlers in `backend/function_app.py`
+at `392332a`. Starting a new game through the public API still depends on
+`POST /api/sessions/{session_code}/start` and
+`POST /api/sessions/{session_code}/prompts`, which return HTTP 501 at that
+revision. The editor polls room state to detect round changes.
 
+### Verify the editor independently
+
+From `frontend`, run `npm test` without Azure credentials or a running game.
 The React integration tests use mocked HTTP responses to verify prompt privacy,
 incoming pattern editing, added instruments, round changes, progress, duplicate
 protection, validation errors and network retry/reload behaviour. Audio tests
-and pattern round-trip tests also run with `npm test`.
+and pattern round-trip tests run in the same suite. For real browser audio,
+run the standalone sequencer checks below.
 
 For the team integration check, open the hosted frontend in at least two
 browsers with different players. Complete the prompt phase, then check each
 editor's round-one prompt. Submit all players' patterns and verify that round
 2 loads the saved incoming notes and tempo while hiding the original prompt.
 Repeat through the final round and confirm the completed-game message. Test
-an interrupted submission and retry with the same ID. These live checks remain
-pending until the backend endpoints are available.
+an interrupted submission and retry with the same ID. This checks deployment,
+Cosmos persistence and the browser handoff together once a room can reach
+the composing phase.
 
 ## Run and check
 
@@ -128,7 +130,8 @@ instrument IDs and fixed-pitch sounds with Earl when integrating with gameplay.
    again. Check the notes and tempo.
 4. Export JSON and reimport it. Import the backend sample file and confirm its
    three tracks, then try malformed JSON and check that the grid is preserved.
-5. At a narrow viewport, scroll the grid sideways and use the controls. Switch
+5. At a narrow viewport, scroll to step 16. Instrument names should stay
+   visible while you edit the last column. Switch
    tabs during playback and confirm that playback stops.
 
 Vitest covers immutable note editing, backend fixture round-trips, malformed
