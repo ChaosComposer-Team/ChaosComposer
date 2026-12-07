@@ -1,6 +1,7 @@
 """ChaosComposer HTTP API and proposed gameplay contracts."""
 import json
 import logging
+import secrets
 from copy import deepcopy
 import azure.functions as func
 from azure_functions_openapi.decorator import openapi
@@ -16,6 +17,7 @@ from models import (
 from typing import Any, Literal
 from pydantic import BaseModel
 from pattern_store import CosmosStoreError, get_chain_repository, json_error
+
 from cosmos_room_repository import get_room_repository
 from player_http import (
     handle_join_http,
@@ -24,6 +26,13 @@ from player_http import (
     handle_leave_http,
 )
 from room_store import handle_create_room_http, handle_room_status_http
+from game.realtime import SIGNALR_HUB_NAME
+from gameplay_service import (
+    execute_get_assignment,
+    execute_reveal,
+    execute_submit_pattern,
+    get_room_repository as get_gameplay_room_repository,
+)
 
 app = func.FunctionApp()
 logger = logging.getLogger(__name__)
@@ -33,6 +42,12 @@ PLAYER_TOKEN = [{
     "description": "Room-scoped player credential returned by create/join. Validate membership and permissions in the handler.",
     "schema": {"type": "string", "minLength": 1},
 }]
+
+ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def _generate_room_code(length: int = 4) -> str:
+    return "".join(secrets.choice(ROOM_CODE_ALPHABET) for _ in range(length))
 
 
 def inline_schema(model):
@@ -221,7 +236,7 @@ def leave_session(req: func.HttpRequest) -> func.HttpResponse:
     responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422)),
     tags=['game'],
 )
-def start_game(req: func.HttpRequest) -> func.HttpResponse:
+def start_session(req: func.HttpRequest) -> func.HttpResponse:
     return not_implemented('start_game')
 
 
@@ -249,10 +264,22 @@ def submit_prompt(req: func.HttpRequest) -> func.HttpResponse:
     tags=['game'],
 )
 def get_assignment(req: func.HttpRequest) -> func.HttpResponse:
-    return not_implemented('get_assignment')
+    session_code = req.route_params.get("session_code", "")
+    return execute_get_assignment(
+        req=req,
+        session_code=session_code,
+        room_repo=get_gameplay_room_repository(),
+        chain_repo=get_chain_repository(),
+    )
 
 
 @app.route(route='sessions/{session_code}/submissions', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
+@app.generic_output_binding(
+    arg_name="signalRMessages",
+    type="signalR",
+    hubName=SIGNALR_HUB_NAME,
+    connectionStringSetting="AzureSignalRConnectionString",
+)
 @openapi(
     summary='Submit my musical pattern',
     description='Validate token, composing state, expected_round and assigned chain_id. Validate pattern and unique instrument IDs; persist an immutable contribution before counting it accepted. Same submission_id with identical content returns current state without another contribution; conflicting reuse or a second contribution conflicts. Retried accepted submissions remain idempotent after round advancement. Once all N contributions persist, advance exactly once, rotate assignments, clear current submission progress, or finish after round N. Use atomic/conditional persistence; never trust client identity.',
@@ -262,8 +289,15 @@ def get_assignment(req: func.HttpRequest) -> func.HttpResponse:
     responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422)),
     tags=['patterns'],
 )
-def submit_pattern(req: func.HttpRequest) -> func.HttpResponse:
-    return not_implemented('submit_pattern')
+def submit_pattern(req: func.HttpRequest, signalRMessages: func.Out[str]) -> func.HttpResponse:
+    session_code = req.route_params.get("session_code", "")
+    return execute_submit_pattern(
+        req=req,
+        session_code=session_code,
+        signalr_out=signalRMessages,
+        room_repo=get_gameplay_room_repository(),
+        chain_repo=get_chain_repository(),
+    )
 
 
 @app.route(route='sessions/{session_code}/advance', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
@@ -290,10 +324,22 @@ def advance_round(req: func.HttpRequest) -> func.HttpResponse:
     tags=['game'],
 )
 def reveal(req: func.HttpRequest) -> func.HttpResponse:
-    return not_implemented('reveal')
+    session_code = req.route_params.get("session_code", "")
+    return execute_reveal(
+        req=req,
+        session_code=session_code,
+        room_repo=get_gameplay_room_repository(),
+        chain_repo=get_chain_repository(),
+    )
 
 
 @app.route(route='negotiate', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
+@app.generic_input_binding(
+    arg_name="connectionInfo", 
+    type="signalRConnectionInfo", 
+    hubName="gamehub", 
+    connectionStringSetting="AzureSignalRConnectionString"
+)
 @openapi(
     summary='Get room-scoped SignalR connection details',
     description='Optional live-update transport. Authenticate player membership in requested room and scope delivery server-side to that room. Publish only state-change notifications, never tokens, hidden prompts or musical histories. Clients refetch state/assignment; polling remains a valid MVP alternative.',
@@ -303,5 +349,14 @@ def reveal(req: func.HttpRequest) -> func.HttpResponse:
     responses=documented_responses(NegotiateResponse, success=200, errors=(401, 403, 404, 422)),
     tags=['realtime'],
 )
-def negotiate(req: func.HttpRequest) -> func.HttpResponse:
-    return not_implemented('negotiate')
+
+def negotiate(req: func.HttpRequest, connectionInfo) -> func.HttpResponse:
+    info = json.loads(connectionInfo)
+    return func.HttpResponse(
+        body=json.dumps({
+            "url": info["url"],
+            "access_token": info["accessToken"],
+        }),
+        mimetype="application/json",
+        status_code=200,
+    )
