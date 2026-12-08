@@ -1,4 +1,3 @@
-"""ChaosComposer HTTP API and proposed gameplay contracts."""
 import json
 import logging
 import secrets
@@ -25,7 +24,12 @@ from player_http import (
     handle_ready_http,
     handle_leave_http,
 )
-from room_store import handle_create_room_http, handle_room_status_http
+from room_store import (
+    ROOM_CODE_PATTERN,
+    handle_create_room_http,
+    handle_room_status_http,
+    normalize_room_code,
+)
 from game.realtime import SIGNALR_HUB_NAME
 from gameplay_service import (
     execute_get_assignment,
@@ -92,17 +96,33 @@ def not_implemented(name: str) -> func.HttpResponse:
     )
 
 
+
 def run_player_handler(req: func.HttpRequest, handler) -> func.HttpResponse:
-    """Pass a player request to its HTTP handler using the shared room repository."""
+    session_code = normalize_room_code(
+        req.route_params.get("session_code", "")
+    )
+
+    if not ROOM_CODE_PATTERN.fullmatch(session_code):
+        return json_error(
+            "not_found",
+            "Room not found.",
+            404
+        )
+
     try:
         repository = get_room_repository()
-        session_code = req.route_params["session_code"]
         return handler(req, repository, session_code)
+
     except CosmosStoreError as exc:
-        logger.warning("Player room storage unavailable: %s", exc)
-        return json_error(
-            "storage_unavailable", "Room storage is unavailable.", 503
+        logger.warning(
+            "Player room storage unavailable: %s", exc
         )
+        return json_error(
+            "storage_unavailable",
+            "Room storage is unavailable.",
+            503,
+        )
+
 
 
 @app.route(route="health", methods=["GET"], auth_level=func.AuthLevel.ANONYMOUS)
