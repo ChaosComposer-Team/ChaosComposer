@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { SubmitEvent } from 'react'
 import type { PlayerSession } from '../game/api'
 import { LobbyApi } from './api'
 
@@ -27,7 +27,7 @@ export default function LobbyEntry({ onJoined }: LobbyEntryProps) {
     setError('')
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
     const playerName = name.trim()
