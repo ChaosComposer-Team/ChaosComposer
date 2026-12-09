@@ -87,7 +87,6 @@
   box-shadow: 4px 4px 0 var(--arcade-shadow);
 }
 .arcade-brand-highlight { color: var(--arcade-lime); }
-/* Simple navigation links; no competing filled "Play" button. */
 .arcade-nav { display: flex; align-items: center; gap: 28px; }
 .arcade-nav button {
   min-height: 48px;
@@ -108,7 +107,6 @@
   border-bottom-color: var(--arcade-lilac);
 }
 
-/* Welcome: fit a normal desktop viewport without scrolling. */
 .arcade-entry-layout {
   width: min(100%, 1480px);
   min-height: calc(100dvh - 94px);
@@ -136,7 +134,6 @@
   color: var(--arcade-muted);
 }
 
-/* Original, CSS-built 8-bit radio sprite. No image assets or game IP. */
 .arcade-art {
   width: min(100%, 620px);
   height: clamp(260px, 37vh, 365px);
@@ -220,7 +217,6 @@
 .arcade-spark-two { right: 14%; top: 24px; background: var(--arcade-blue); box-shadow: -10px 10px 0 #a78bf9; }
 .arcade-spark-three { left: 49%; top: 8px; width: 5px; height: 5px; background: var(--arcade-coral); }
 
-/* Create/Join panel: pixel edges, readable forms. */
 .arcade-entry-panel {
   min-width: 0;
   width: 100%;
@@ -322,7 +318,6 @@
   font: 600 14px/1.4 var(--ui-font);
 }
 
-/* Temporary connected screen; full multiplayer roster arrives in Commit 3. */
 .arcade-room {
   width: min(100% - 36px, 560px);
   min-height: calc(100dvh - 94px);
@@ -348,7 +343,6 @@
 .arcade-secondary, .arcade-back { padding: 13px 19px; color: var(--arcade-ink); border: 3px solid var(--arcade-outline); background: #20395e; }
 .arcade-secondary:hover:enabled, .arcade-back:hover:enabled { color: #fff; background: #34527d; }
 
-/* Keep the team's existing sequencer and editor styles untouched. */
 .arcade-legacy { margin: 26px auto 48px; color: #30293c; }
 .arcade-legacy-heading { margin-bottom: 18px; color: var(--arcade-ink); }
 .arcade-legacy-heading h1 { font: 400 19px/1.6 var(--pixel-font); color: var(--arcade-ink); }
@@ -411,7 +405,6 @@
   .arcade-nav button { font-size: 11px; padding: 8px 7px; }
 }
 
-/* Compact very short desktop viewports without sacrificing readable text. */
 @media (min-width: 901px) and (max-height: 630px) {
   .arcade-header { height: 82px; }
   .arcade-entry-layout { min-height: calc(100dvh - 76px); }
@@ -427,7 +420,6 @@
   .arcade-hero h1 { font-size: clamp(29px, 2.7vw, 38px); }
 }
 
-/* Motion is decorative, and entirely disabled for reduced-motion users. */
 @media (prefers-reduced-motion: no-preference) {
   .arcade-eq i { transform-origin: center; animation: arcade-wave 1.6s steps(4, end) infinite; }
   .arcade-eq i:nth-child(2n) { animation-delay: -.48s; }
@@ -439,11 +431,6 @@
   @keyframes arcade-float-right { 0%,100% { transform: rotate(8deg) translateY(0); } 50% { transform: rotate(8deg) translateY(-10px); } }
 }
 
-/* ================================================================
-   Beat Lab / music editor — Pixel Music Arcade
-   Scoped to the existing BeatSequencer so no game logic changes.
-   This is intentionally after the original App.css import.
-   ================================================================ */
 .arcade-app .arcade-legacy {
   width: min(100%, 1470px);
   max-width: 1470px;
@@ -767,7 +754,6 @@
 }
 .arcade-legacy .submit-pattern { margin-top: 19px; }
 
-/* Style the related game editor and the developer connection drawer too. */
 .arcade-legacy .round-status {
   align-items: center;
   gap: 12px;
@@ -858,9 +844,6 @@
   .arcade-legacy .sequencer button { transition: none; }
 }
 
-
-/* Connected-room screen: balanced, centred pixel-arcade panel.
-   This is a layout-only override: no player/session behaviour changes. */
 .arcade-room-stage {
   min-height: calc(100dvh - 94px);
   width: min(100%, 1480px);
@@ -1006,7 +989,6 @@
   border-color: rgba(190, 165, 255, .45);
   box-shadow: inset 0 -2px 0 var(--arcade-lilac);
 }
-/* Reserve space for the panel without introducing a desktop scrollbar. */
 @media (min-width: 901px) {
   .arcade-app .arcade-entry-layout,
   .arcade-app .arcade-room-stage { min-height: calc(100dvh - 104px); }
@@ -1276,3 +1258,56 @@
   .arcade-lobby-bottom-actions { flex-wrap: wrap; }
   .arcade-lobby-bottom-actions button { flex: 1; }
 }
+.arcade-lobby-heading-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 15px;
+  row-gap: 5px;
+  margin-bottom: 11px;
+}
+.arcade-lobby-heading-meta .arcade-lobby-kicker { margin-bottom: 0; }
+.arcade-lobby-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 8px;
+  border: 1px solid #45678d;
+  background: #091a31dd;
+  color: #c7d4ea;
+  font: 700 13px/1.4 var(--ui-font);
+}
+.arcade-lobby-sync-dot {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  background: var(--arcade-blue);
+  box-shadow: 0 0 0 2px #72d8f522;
+}
+.arcade-lobby-sync.is-connected .arcade-lobby-sync-dot { background: var(--arcade-lime); }
+.arcade-lobby-sync.is-reconnecting .arcade-lobby-sync-dot { background: var(--arcade-coral); }
+.arcade-lobby-sync.is-expired .arcade-lobby-sync-dot { background: var(--arcade-coral); }
+.arcade-lobby-sync-warning {
+  margin: 12px 0 0;
+  color: #ffcfbd;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.arcade-lobby-start-area { margin-top: 18px; }
+.arcade-lobby-start-button {
+  width: 100%;
+  min-height: 56px;
+  padding: 13px 16px;
+  border: 3px solid #eaffad;
+  border-radius: 0;
+  background: var(--arcade-lime);
+  color: #0b1a30;
+  box-shadow: 4px 4px 0 var(--arcade-shadow);
+  font: 800 16px/1.5 var(--ui-font);
+  cursor: pointer;
+}
+.arcade-lobby-start-button:hover:not(:disabled) { background: #eeffb2; }
+.arcade-lobby-start-button:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--arcade-shadow); }
+.arcade-lobby-start-button:disabled { opacity: .5; cursor: not-allowed; }
+.arcade-lobby-start-hint { margin: 9px 0 0; color: var(--arcade-muted); font-size: 13px; line-height: 1.45; }

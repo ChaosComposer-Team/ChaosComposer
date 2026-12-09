@@ -6,21 +6,24 @@ import MusicEditor from './game/MusicEditor'
 import type { PlayerSession } from './game/api'
 import LobbyEntry from './lobby/LobbyEntry'
 import LobbyRoom from './lobby/LobbyRoom'
+import { clearLobbySession, readLobbySession, saveLobbySession } from './lobby/session'
 
 type Screen = 'home' | 'room' | 'studio' | 'editor'
 
 function App() {
-  const [screen, setScreen] = useState<Screen>('home')
-  const [session, setSession] = useState<PlayerSession | null>(null)
+  const [session, setSession] = useState<PlayerSession | null>(readLobbySession)
+  const [screen, setScreen] = useState<Screen>(session ? 'room' : 'home')
 
   function onJoined(next: PlayerSession) {
+    saveLobbySession(next)
     setSession(next)
     setScreen('room')
   }
 
   function exitRoom() {
-  setSession(null)
-  setScreen('home')
+    clearLobbySession()
+    setSession(null)
+    setScreen('home')
   }
 
   return (
@@ -54,9 +57,10 @@ function App() {
       </header>
 
       {screen === 'home' && <LobbyEntry onJoined={onJoined} />}
-      
+
       {screen === 'room' && session && (
         <LobbyRoom
+          key={`${session.session_code}:${session.player_id}`}
           session={session}
           onExit={exitRoom}
           onOpenEditor={() => setScreen('editor')}
@@ -76,7 +80,7 @@ function App() {
               <form className="connect-form" onSubmit={(event) => {
                 event.preventDefault()
                 const data = new FormData(event.currentTarget)
-                setSession({
+                onJoined({
                   session_code: String(data.get('room')).trim().toUpperCase(),
                   player_id: String(data.get('player')).trim(),
                   player_token: String(data.get('token')).trim(),

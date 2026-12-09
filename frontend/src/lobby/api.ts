@@ -104,6 +104,24 @@ export class LobbyApi {
     )
   }
 
+  async startGame(session: PlayerSession, expectedStateVersion: number, signal?: AbortSignal): Promise<LobbyState> {
+    try {
+      return await this.request<LobbyState>(
+        'POST', `/sessions/${normaliseRoomCode(session.session_code)}/start`,
+        {
+          token: session.player_token,
+          body: { expected_state_version: expectedStateVersion },
+          signal,
+        },
+      )
+    } catch (error) {
+      if (error instanceof LobbyApiError && error.status === 501) {
+        throw new LobbyApiError('Starting games is not enabled on the backend yet.', 501)
+      }
+      throw error
+    }
+  }
+
   leaveRoom(session: PlayerSession, signal?: AbortSignal): Promise<LobbyState> {
     return this.request<LobbyState>(
       'DELETE', `/sessions/${normaliseRoomCode(session.session_code)}/players/me`,
