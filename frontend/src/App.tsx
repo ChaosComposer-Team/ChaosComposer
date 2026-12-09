@@ -5,48 +5,22 @@ import BeatSequencer from './sequencer/BeatSequencer'
 import MusicEditor from './game/MusicEditor'
 import type { PlayerSession } from './game/api'
 import LobbyEntry from './lobby/LobbyEntry'
-import { LobbyApi } from './lobby/api'
+import LobbyRoom from './lobby/LobbyRoom'
 
 type Screen = 'home' | 'room' | 'studio' | 'editor'
-const lobbyApi = new LobbyApi()
 
 function App() {
   const [screen, setScreen] = useState<Screen>('home')
   const [session, setSession] = useState<PlayerSession | null>(null)
-  const [leaving, setLeaving] = useState(false)
-  const [leaveError, setLeaveError] = useState('')
-  const [copyMessage, setCopyMessage] = useState('')
 
   function onJoined(next: PlayerSession) {
     setSession(next)
-    setLeaveError('')
-    setCopyMessage('')
     setScreen('room')
   }
 
-  async function copyRoomCode() {
-    if (!session) return
-    try {
-      await navigator.clipboard.writeText(session.session_code)
-      setCopyMessage('Room code copied!')
-    } catch {
-      setCopyMessage('Copy the code above to invite friends.')
-    }
-  }
-
-  async function leaveRoom() {
-    if (!session || leaving) return
-    setLeaving(true)
-    setLeaveError('')
-    try {
-      await lobbyApi.leaveRoom(session)
-      setSession(null)
-      setScreen('home')
-    } catch (cause) {
-      setLeaveError(cause instanceof Error ? cause.message : 'Could not leave the room. Please retry.')
-    } finally {
-      setLeaving(false)
-    }
+  function exitRoom() {
+  setSession(null)
+  setScreen('home')
   }
 
   return (
@@ -80,32 +54,13 @@ function App() {
       </header>
 
       {screen === 'home' && <LobbyEntry onJoined={onJoined} />}
-
+      
       {screen === 'room' && session && (
-        <main className="arcade-room-stage" aria-labelledby="arcade-room-heading">
-          <section className="arcade-room">
-            <span className="arcade-room-icon" aria-hidden="true">♫</span>
-            <h1 id="arcade-room-heading">You're in!</h1>
-            <p>Share this code to invite your friends.</p>
-            <div className="arcade-room-code">
-              <span>Room code</span>
-              <strong>{session.session_code}</strong>
-            </div>
-            <button type="button" className="arcade-copy" onClick={() => void copyRoomCode()}>
-              Copy room code
-            </button>
-            {copyMessage && <p className="arcade-copy-message" role="status">{copyMessage}</p>}
-            <div className="arcade-room-actions">
-              <button type="button" className="arcade-primary" onClick={() => setScreen('editor')}>
-                Open music editor
-              </button>
-              <button type="button" className="arcade-secondary" onClick={() => void leaveRoom()} disabled={leaving}>
-                {leaving ? 'Leaving…' : 'Leave room'}
-              </button>
-            </div>
-            {leaveError && <p role="alert" className="arcade-error">{leaveError}</p>}
-          </section>
-        </main>
+        <LobbyRoom
+          session={session}
+          onExit={exitRoom}
+          onOpenEditor={() => setScreen('editor')}
+        />
       )}
 
       {screen === 'studio' && (
