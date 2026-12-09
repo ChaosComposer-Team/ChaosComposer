@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import type { PlayerSession } from '../game/api'
 import { LobbyApi, LobbyApiError } from './api'
 import type { LobbyState } from './api'
+import { connectLobbyRealtime } from './realtime'
 
 const api = new LobbyApi()
 const REFRESH_INTERVAL_MS = 5000
+const REALTIME_SAFETY_SYNC_MS = 30000
 
 type LobbyRoomProps = {
   session: PlayerSession
@@ -32,26 +34,42 @@ export default function LobbyRoom({ session, onExit, onOpenEditor }: LobbyRoomPr
   const [copyFeedback, setCopyFeedback] = useState('')
   const [syncState, setSyncState] = useState<SyncState>('connecting')
   const [syncError, setSyncError] = useState('')
+  const [liveUpdates, setLiveUpdates] = useState(false)
 
-  // Avoid polling during a write, and stop trying an invalid room token.
   const mutationInFlight = useRef(false)
   const invalidSessionRef = useRef(false)
+  const liveUpdatesRef = useRef(false)
+  const pendingRefresh = useRef(false)
+  const refreshFromEventRef = useRef<(() => void) | null>(null)
+
+  function finishMutation() {
+    mutationInFlight.current = false
+    if (pendingRefresh.current) {
+      pendingRefresh.current = false
+      refreshFromEventRef.current?.()
+    }
+  }
 
   useEffect(() => {
     let disposed = false
     let reading = false
+    let lastFetchStarted = 0
     const current = { request: null as AbortController | null }
 
-    async function fetchRoom() {
-      if (disposed || reading || mutationInFlight.current || invalidSessionRef.current || document.hidden) return
+    async function fetchRoom(fromEvent = false) {
+      if (disposed || invalidSessionRef.current || document.hidden) return
+      if (reading || mutationInFlight.current) {
+        if (fromEvent) pendingRefresh.current = true
+        return
+      }
       reading = true
+      lastFetchStarted = Date.now()
       const controller = new AbortController()
       current.request = controller
 
       try {
         const latest = await api.getRoom(session, controller.signal)
         if (disposed || controller.signal.aborted || invalidSessionRef.current) return
-        // Do not let a slower GET overwrite a newer readiness update.
         setRoom(previous => previous && previous.state_version > latest.state_version ? previous : latest)
         setSyncState('connected')
         setSyncError('')
@@ -68,17 +86,40 @@ export default function LobbyRoom({ session, onExit, onOpenEditor }: LobbyRoomPr
         reading = false
         if (current.request === controller) current.request = null
         if (!disposed) setLoading(false)
+        if (!disposed && pendingRefresh.current && !mutationInFlight.current) {
+          pendingRefresh.current = false
+          void fetchRoom(true)
+        }
       }
     }
 
-    // No overlapping requests. Avoid unnecessary network calls in hidden tabs.
-    const interval = window.setInterval(() => void fetchRoom(), REFRESH_INTERVAL_MS)
+    refreshFromEventRef.current = () => void fetchRoom(true)
+    const stopRealtime = connectLobbyRealtime(session, {
+      onRoomChanged: () => void fetchRoom(true),
+      onConnectedChange: online => {
+        if (disposed) return
+        liveUpdatesRef.current = online
+        setLiveUpdates(online)
+        if (!online) void fetchRoom(true)
+      },
+    })
+
+    // just do poll every 5s when offline, with a 30s safety reconciliation when live
+    const interval = window.setInterval(() => {
+      if (!liveUpdatesRef.current || Date.now() - lastFetchStarted >= REALTIME_SAFETY_SYNC_MS) {
+        void fetchRoom()
+      }
+    }, REFRESH_INTERVAL_MS)
     const onVisibility = () => { if (!document.hidden) void fetchRoom() }
     document.addEventListener('visibilitychange', onVisibility)
     void fetchRoom()
 
     return () => {
       disposed = true
+      stopRealtime()
+      liveUpdatesRef.current = false
+      refreshFromEventRef.current = null
+      pendingRefresh.current = false
       current.request?.abort()
       window.clearInterval(interval)
       document.removeEventListener('visibilitychange', onVisibility)
@@ -120,7 +161,7 @@ export default function LobbyRoom({ session, onExit, onOpenEditor }: LobbyRoomPr
     } catch (cause) {
       handleRequestError(cause)
     } finally {
-      mutationInFlight.current = false
+      finishMutation()
       setAction(null)
     }
   }
@@ -135,13 +176,12 @@ export default function LobbyRoom({ session, onExit, onOpenEditor }: LobbyRoomPr
     } catch (cause) {
       handleRequestError(cause)
     } finally {
-      mutationInFlight.current = false
+      finishMutation()
       setAction(null)
     }
   }
 
   async function startGame() {
-    // The backend is authoritative: it checks host identity, readiness, and state version.
     if (!canStart || !room || mutationInFlight.current || invalidSessionRef.current) return
     mutationInFlight.current = true
     setAction('start')
@@ -149,7 +189,6 @@ export default function LobbyRoom({ session, onExit, onOpenEditor }: LobbyRoomPr
     try {
       updateRoom(await api.startGame(session, room.state_version))
     } catch (cause) {
-      // Another player may have changed readiness while the host clicked Start.
       if (cause instanceof LobbyApiError && cause.status === 409) {
         try {
           updateRoom(await api.getRoom(session))
@@ -157,7 +196,7 @@ export default function LobbyRoom({ session, onExit, onOpenEditor }: LobbyRoomPr
       }
       handleRequestError(cause)
     } finally {
-      mutationInFlight.current = false
+      finishMutation()
       setAction(null)
     }
   }
@@ -169,11 +208,11 @@ export default function LobbyRoom({ session, onExit, onOpenEditor }: LobbyRoomPr
     setError('')
     try {
       await api.leaveRoom(session)
-      onExit()  // Also clears the saved credentials in App.tsx.
+      onExit()  
     } catch (cause) {
       handleRequestError(cause)
     } finally {
-      mutationInFlight.current = false
+      finishMutation()
       setAction(null)
     }
   }
@@ -197,7 +236,7 @@ export default function LobbyRoom({ session, onExit, onOpenEditor }: LobbyRoomPr
               <span className={`arcade-lobby-sync is-${syncState}`} role="status">
                 <span className="arcade-lobby-sync-dot" aria-hidden="true" />
                 {syncState === 'connecting' ? 'Connecting…'
-                  : syncState === 'connected' ? 'Auto-sync · 5s'
+                  : syncState === 'connected' ? (liveUpdates ? 'Live updates' : 'Auto-sync · 5s')
                   : syncState === 'expired' ? 'Session expired' : 'Reconnecting…'}
               </span>
             </div>

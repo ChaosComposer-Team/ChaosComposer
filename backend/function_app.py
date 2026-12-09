@@ -31,6 +31,13 @@ from room_store import (
     normalize_room_code,
 )
 from game.realtime import SIGNALR_HUB_NAME
+from lobby_realtime import (
+    realtime_available,
+    subscribe_player,
+    unsubscribe_player,
+    notify_room_changed,
+)
+from player_service import authenticate_player, LobbyError
 from gameplay_service import (
     execute_get_assignment,
     execute_reveal,
@@ -68,8 +75,6 @@ def inline_schema(model):
             merged = deepcopy(definitions[name])
             merged.update({k: v for k, v in value.items() if k != "$ref"})
             return expand(merged)
-        # Mapping discriminator is optional; its local refs would dangle after
-        # inlining. Preserve propertyName and the discriminated oneOf branches.
         return {k: expand(v) for k, v in value.items() if k != "mapping"}
     return expand(root)
 
@@ -191,7 +196,10 @@ def create_session(req: func.HttpRequest) -> func.HttpResponse:
     tags=['players'],
 )
 def join_session(req: func.HttpRequest) -> func.HttpResponse:
-    return run_player_handler(req, handle_join_http)
+    response = run_player_handler(req, handle_join_http)
+    if response.status_code == 201 and realtime_available():
+        notify_room_changed(normalize_room_code(req.route_params["session_code"]), "player_joined")
+    return response
 
 
 @app.route(route='sessions/{session_code}', methods=['GET'], auth_level=func.AuthLevel.ANONYMOUS)
@@ -230,7 +238,11 @@ def get_session_status(req: func.HttpRequest) -> func.HttpResponse:
     tags=['players'],
 )
 def set_ready(req: func.HttpRequest) -> func.HttpResponse:
-    return run_player_handler(req, handle_ready_http)
+    response = run_player_handler(req, handle_ready_http)
+    if response.status_code == 200 and realtime_available():
+        state = json.loads(response.get_body())
+        notify_room_changed(state["session_code"], "readiness_changed", state["state_version"])
+    return response
 
 
 @app.route(route='sessions/{session_code}/players/me', methods=['DELETE'], auth_level=func.AuthLevel.ANONYMOUS)
@@ -243,7 +255,26 @@ def set_ready(req: func.HttpRequest) -> func.HttpResponse:
     tags=['players'],
 )
 def leave_session(req: func.HttpRequest) -> func.HttpResponse:
-    return run_player_handler(req, handle_leave_http)
+    # Capture the player ID before the successful leave invalidates their token.
+    leaving_player_id = None
+    if realtime_available():
+        try:
+            code = normalize_room_code(req.route_params["session_code"])
+            stored = get_room_repository().get_room(code)
+            if stored is not None:
+                leaving_player_id = authenticate_player(
+                    stored, req.headers.get("X-Player-Token", "")
+                ).player_id
+        except (LobbyError, CosmosStoreError):
+            pass  # The HTTP handler returns the authoritative error.
+
+    response = run_player_handler(req, handle_leave_http)
+    if response.status_code == 200 and realtime_available():
+        state = json.loads(response.get_body())
+        if leaving_player_id:
+            unsubscribe_player(state["session_code"], leaving_player_id)
+        notify_room_changed(state["session_code"], "player_left", state["state_version"])
+    return response
 
 
 @app.route(route='sessions/{session_code}/start', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
@@ -350,6 +381,72 @@ def reveal(req: func.HttpRequest) -> func.HttpResponse:
         session_code=session_code,
         room_repo=get_gameplay_room_repository(),
         chain_repo=get_chain_repository(),
+    )
+
+@app.route(route='realtime/status', methods=['GET'], auth_level=func.AuthLevel.ANONYMOUS)
+def realtime_status(req: func.HttpRequest) -> func.HttpResponse:
+    return func.HttpResponse(
+        json.dumps({"enabled": realtime_available()}),
+        mimetype="application/json",
+    )
+
+
+def _validate_realtime_member(req: func.HttpRequest):
+    """Validate room membership before issuing a SignalR credential or subscription."""
+    code = normalize_room_code(req.route_params.get("session_code", ""))
+    if not ROOM_CODE_PATTERN.fullmatch(code):
+        return None, None, json_error("not_found", "Room not found.", 404)
+    try:
+        stored = get_room_repository().get_room(code)
+        if stored is None:
+            return None, None, json_error("not_found", "Room not found.", 404)
+        member = authenticate_player(stored, req.headers.get("X-Player-Token", ""))
+        return code, member, None
+    except LobbyError as exc:
+        return None, None, json_error("unauthorized", str(exc), exc.status_code)
+    except CosmosStoreError:
+        return None, None, json_error("storage_unavailable", "Room storage unavailable.", 503)
+
+
+@app.route(
+    route='sessions/{session_code}/realtime/negotiate',
+    methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS,
+)
+@app.generic_input_binding(
+    arg_name='connectionInfo', type='signalRConnectionInfo',
+    hubName=SIGNALR_HUB_NAME,
+    connectionStringSetting='AzureSignalRConnectionString',
+    userId='{query.player_id}',
+)
+def lobby_negotiate(req: func.HttpRequest, connectionInfo) -> func.HttpResponse:
+    if not realtime_available():
+        return json_error('realtime_disabled', 'SignalR is not configured.', 503)
+    code, member, error = _validate_realtime_member(req)
+    if error is not None:
+        return error
+    if req.params.get('player_id') != member.player_id:
+        return json_error('forbidden', 'Player identity does not match token.', 403)
+    info = json.loads(connectionInfo)
+    return func.HttpResponse(
+        json.dumps({'url': info['url'], 'accessToken': info['accessToken']}),
+        mimetype='application/json',
+    )
+
+
+@app.route(
+    route='sessions/{session_code}/realtime/subscribe',
+    methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS,
+)
+def lobby_subscribe(req: func.HttpRequest) -> func.HttpResponse:
+    if not realtime_available():
+        return json_error('realtime_disabled', 'SignalR is not configured.', 503)
+    code, member, error = _validate_realtime_member(req)
+    if error is not None:
+        return error
+    if not subscribe_player(code, member.player_id):
+        return json_error('realtime_unavailable', 'Unable to subscribe to room updates.', 503)
+    return func.HttpResponse(
+        json.dumps({'subscribed': True}), mimetype='application/json',
     )
 
 
