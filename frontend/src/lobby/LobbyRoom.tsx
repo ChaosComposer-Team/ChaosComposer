@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { PlayerSession } from '../game/api'
 import { LobbyApi, LobbyApiError } from './api'
 import type { LobbyState } from './api'
 
 const api = new LobbyApi()
+const REFRESH_INTERVAL_MS = 5000
 
 type LobbyRoomProps = {
   session: PlayerSession
@@ -11,7 +12,8 @@ type LobbyRoomProps = {
   onOpenEditor: () => void
 }
 
-type Action = 'refresh' | 'ready' | 'leave' | null
+type Action = 'refresh' | 'ready' | 'leave' | 'start' | null
+type SyncState = 'connecting' | 'connected' | 'reconnecting' | 'expired'
 
 function messageFrom(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
@@ -28,31 +30,77 @@ export default function LobbyRoom({ session, onExit, onOpenEditor }: LobbyRoomPr
   const [error, setError] = useState('')
   const [invalidSession, setInvalidSession] = useState(false)
   const [copyFeedback, setCopyFeedback] = useState('')
+  const [syncState, setSyncState] = useState<SyncState>('connecting')
+  const [syncError, setSyncError] = useState('')
+
+  // Avoid polling during a write, and stop trying an invalid room token.
+  const mutationInFlight = useRef(false)
+  const invalidSessionRef = useRef(false)
 
   useEffect(() => {
-    const controller = new AbortController()
+    let disposed = false
+    let reading = false
+    const current = { request: null as AbortController | null }
 
-    async function loadInitialRoom() {
+    async function fetchRoom() {
+      if (disposed || reading || mutationInFlight.current || invalidSessionRef.current || document.hidden) return
+      reading = true
+      const controller = new AbortController()
+      current.request = controller
+
       try {
-        const result = await api.getRoom(session, controller.signal)
-        if (!controller.signal.aborted) {
-          setRoom(result)
-          setError('')
-          setInvalidSession(false)
-        }
+        const latest = await api.getRoom(session, controller.signal)
+        if (disposed || controller.signal.aborted || invalidSessionRef.current) return
+        // Do not let a slower GET overwrite a newer readiness update.
+        setRoom(previous => previous && previous.state_version > latest.state_version ? previous : latest)
+        setSyncState('connected')
+        setSyncError('')
       } catch (cause) {
-        if (!controller.signal.aborted) {
-          setError(messageFrom(cause))
-          setInvalidSession(isInvalidSession(cause))
+        if (disposed || controller.signal.aborted) return
+        const invalid = isInvalidSession(cause)
+        if (invalid) {
+          invalidSessionRef.current = true
+          setInvalidSession(true)
         }
+        setSyncState(invalid ? 'expired' : 'reconnecting')
+        setSyncError(messageFrom(cause))
       } finally {
-        if (!controller.signal.aborted) setLoading(false)
+        reading = false
+        if (current.request === controller) current.request = null
+        if (!disposed) setLoading(false)
       }
     }
 
-    void loadInitialRoom()
-    return () => controller.abort()
+    // No overlapping requests. Avoid unnecessary network calls in hidden tabs.
+    const interval = window.setInterval(() => void fetchRoom(), REFRESH_INTERVAL_MS)
+    const onVisibility = () => { if (!document.hidden) void fetchRoom() }
+    document.addEventListener('visibilitychange', onVisibility)
+    void fetchRoom()
+
+    return () => {
+      disposed = true
+      current.request?.abort()
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
   }, [session])
+
+  function updateRoom(latest: LobbyState) {
+    setRoom(previous => previous && previous.state_version > latest.state_version ? previous : latest)
+    setSyncState('connected')
+    setSyncError('')
+  }
+
+  function handleRequestError(cause: unknown) {
+    setError(messageFrom(cause))
+    if (isInvalidSession(cause)) {
+      invalidSessionRef.current = true
+      setInvalidSession(true)
+      setSyncState('expired')
+    } else if (!(cause instanceof LobbyApiError) || cause.status === 0 || (cause.status >= 500 && cause.status !== 501)) {
+      setSyncState('reconnecting')
+    }
+  }
 
   const me = room?.players.find((player) => player.player_id === session.player_id)
   const isLobby = room?.status === 'lobby'
@@ -60,49 +108,72 @@ export default function LobbyRoom({ session, onExit, onOpenEditor }: LobbyRoomPr
   const capacity = room?.max_players ?? 6
   const slots = Array.from({ length: capacity }, (_, index) => players[index] ?? null)
   const allReady = players.length >= 4 && players.every((player) => player.is_ready)
+  const canStart = Boolean(isLobby && me?.is_host && allReady && syncState === 'connected' && !action)
 
   async function refresh() {
-    if (loading || action) return
+    if (loading || action || mutationInFlight.current || invalidSessionRef.current) return
+    mutationInFlight.current = true
     setAction('refresh')
     setError('')
     try {
-      const latest = await api.getRoom(session)
-      setRoom(latest)
-      setInvalidSession(false)
+      updateRoom(await api.getRoom(session))
     } catch (cause) {
-      setError(messageFrom(cause))
-      setInvalidSession(isInvalidSession(cause))
+      handleRequestError(cause)
     } finally {
+      mutationInFlight.current = false
       setAction(null)
     }
   }
 
   async function toggleReady() {
-    if (!isLobby || !me || loading || action) return
+    if (!isLobby || !me || loading || action || mutationInFlight.current || invalidSessionRef.current) return
+    mutationInFlight.current = true
     setAction('ready')
     setError('')
     try {
-      const latest = await api.setReady(session, !me.is_ready)
-      setRoom(latest)
+      updateRoom(await api.setReady(session, !me.is_ready))
     } catch (cause) {
-      setError(messageFrom(cause))
-      setInvalidSession(isInvalidSession(cause))
+      handleRequestError(cause)
     } finally {
+      mutationInFlight.current = false
+      setAction(null)
+    }
+  }
+
+  async function startGame() {
+    // The backend is authoritative: it checks host identity, readiness, and state version.
+    if (!canStart || !room || mutationInFlight.current || invalidSessionRef.current) return
+    mutationInFlight.current = true
+    setAction('start')
+    setError('')
+    try {
+      updateRoom(await api.startGame(session, room.state_version))
+    } catch (cause) {
+      // Another player may have changed readiness while the host clicked Start.
+      if (cause instanceof LobbyApiError && cause.status === 409) {
+        try {
+          updateRoom(await api.getRoom(session))
+        } catch { /* Display the original conflict and allow auto-sync to recover. */ }
+      }
+      handleRequestError(cause)
+    } finally {
+      mutationInFlight.current = false
       setAction(null)
     }
   }
 
   async function leave() {
-    if (!isLobby || loading || action) return
+    if (!isLobby || loading || action || mutationInFlight.current || invalidSessionRef.current) return
+    mutationInFlight.current = true
     setAction('leave')
     setError('')
     try {
       await api.leaveRoom(session)
-      onExit()
+      onExit()  // Also clears the saved credentials in App.tsx.
     } catch (cause) {
-      setError(messageFrom(cause))
-      setInvalidSession(isInvalidSession(cause))
+      handleRequestError(cause)
     } finally {
+      mutationInFlight.current = false
       setAction(null)
     }
   }
@@ -121,7 +192,15 @@ export default function LobbyRoom({ session, onExit, onOpenEditor }: LobbyRoomPr
       <section className="arcade-live-lobby">
         <div className="arcade-lobby-top">
           <div>
-            <span className="arcade-lobby-kicker">MULTIPLAYER LOBBY</span>
+            <div className="arcade-lobby-heading-meta">
+              <span className="arcade-lobby-kicker">MULTIPLAYER LOBBY</span>
+              <span className={`arcade-lobby-sync is-${syncState}`} role="status">
+                <span className="arcade-lobby-sync-dot" aria-hidden="true" />
+                {syncState === 'connecting' ? 'Connecting…'
+                  : syncState === 'connected' ? 'Auto-sync · 5s'
+                  : syncState === 'expired' ? 'Session expired' : 'Reconnecting…'}
+              </span>
+            </div>
             <h1 id="arcade-lobby-heading">Your room</h1>
           </div>
           <div className="arcade-lobby-invite">
@@ -141,7 +220,7 @@ export default function LobbyRoom({ session, onExit, onOpenEditor }: LobbyRoomPr
           <div className="arcade-lobby-message" role="status">Loading room…</div>
         ) : !room || invalidSession ? (
           <div className="arcade-lobby-message">
-            <p role="alert">{error || 'This room is no longer available.'}</p>
+            <p role="alert">{error || syncError || 'This room is no longer available.'}</p>
             <div className="arcade-lobby-message-actions">
               {!invalidSession && <button type="button" className="arcade-primary" onClick={() => void refresh()} disabled={!!action}>Retry</button>}
               <button type="button" className="arcade-secondary" onClick={onExit}>Back to rooms</button>
@@ -202,6 +281,20 @@ export default function LobbyRoom({ session, onExit, onOpenEditor }: LobbyRoomPr
                       ? `Waiting for ${4 - players.length} more ${4 - players.length === 1 ? 'player' : 'players'}.`
                       : allReady ? 'Everyone is ready!' : 'Waiting for everyone to get ready.'}
                   </p>
+                  {me?.is_host && (
+                    <div className="arcade-lobby-start-area">
+                      <button
+                        type="button"
+                        className="arcade-lobby-start-button"
+                        onClick={() => void startGame()}
+                        disabled={!canStart}
+                        title={!allReady ? 'Requires 4–6 players, all ready' : undefined}
+                      >
+                        {action === 'start' ? 'Starting…' : 'Start game →'}
+                      </button>
+                      {!allReady && <p className="arcade-lobby-start-hint">4–6 players must be ready to start.</p>}
+                    </div>
+                  )}
                   <div className="arcade-lobby-divider" />
                   <div className="arcade-lobby-bottom-actions">
                     <button type="button" className="arcade-secondary" onClick={() => void refresh()} disabled={!!action}>
@@ -214,7 +307,15 @@ export default function LobbyRoom({ session, onExit, onOpenEditor }: LobbyRoomPr
                 </>
               ) : (
                 <>
-                  <p className="arcade-lobby-hint">The game has started. Readiness is now locked.</p>
+                  <p className="arcade-lobby-hint">
+                    {room.status === 'prompt_submission'
+                      ? 'Game started! Prompt submission is the next stage.'
+                      : room.status === 'composing'
+                        ? `Round ${room.current_round} of ${room.total_rounds} is in progress.`
+                        : room.status === 'transitioning'
+                          ? 'Waiting for the next round…'
+                          : 'Game finished.'}
+                  </p>
                   {room.status === 'composing' && (
                     <button type="button" className="arcade-primary" onClick={onOpenEditor}>Open music editor</button>
                   )}
@@ -224,6 +325,7 @@ export default function LobbyRoom({ session, onExit, onOpenEditor }: LobbyRoomPr
                 </>
               )}
               {error && <p className="arcade-error" role="alert">{error}</p>}
+              {syncState === 'reconnecting' && syncError && <p className="arcade-lobby-sync-warning" role="status">Connection lost. Trying again automatically.</p>}
             </aside>
           </div>
         )}
