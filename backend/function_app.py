@@ -43,7 +43,9 @@ from gameplay_service import (
     execute_reveal,
     execute_submit_pattern,
     get_room_repository as get_gameplay_room_repository,
-    execute_start_game
+    execute_start_game,
+    execute_advance_round,
+    execute_submit_prompt,
 )
 
 app = func.FunctionApp()
@@ -307,6 +309,12 @@ def start_session(req: func.HttpRequest, signalRMessages: func.Out[str]) -> func
 
 
 @app.route(route='sessions/{session_code}/prompts', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
+@app.generic_output_binding(
+    arg_name="signalRMessages",
+    type="signalR",
+    hubName = SIGNALR_HUB_NAME,
+    connectionStringSetting="AzureSignalRConnectionString"
+)
 @openapi(
     summary='Submit my starting prompt',
     description='Accept one prompt per frozen player during prompt_submission. Exact retries return current state; changed duplicate prompts conflict. After all prompts persist, create N chains, assign each player a different player original prompt, and atomically enter composing round 1. Later rotations visit every chain once per player. Never expose other original prompts in room state.',
@@ -316,8 +324,17 @@ def start_session(req: func.HttpRequest, signalRMessages: func.Out[str]) -> func
     responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422)),
     tags=['prompts'],
 )
-def submit_prompt(req: func.HttpRequest) -> func.HttpResponse:
-    return not_implemented('submit_prompt')
+def submit_prompt(req: func.HttpRequest, signalRMessages: func.Out[str]) -> func.HttpResponse:
+    session_code = normalize_room_code(req.route_params.get("session_code", ""))
+    if not ROOM_CODE_PATTERN.fullmatch(session_code):
+        return json_error("not_found", "Room not found.", 404)
+    return execute_submit_prompt(
+        req=req,
+        session_code=session_code,
+        signalr_out=signalRMessages,
+        room_repo=get_gameplay_room_repository(),
+        chain_repo=get_chain_repository(),
+    )
 
 
 @app.route(route='sessions/{session_code}/assignment', methods=['GET'], auth_level=func.AuthLevel.ANONYMOUS)
@@ -367,6 +384,12 @@ def submit_pattern(req: func.HttpRequest, signalRMessages: func.Out[str]) -> fun
 
 
 @app.route(route='sessions/{session_code}/advance', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
+@app.generic_output_binding(
+    arg_name="signalRMessages",
+    type="signalR",
+    hubName=SIGNALR_HUB_NAME,
+    connectionStringSetting="AzureSignalRConnectionString",
+)
 @openapi(
     summary='Advance a completed round (host only)',
     description='Optional recovery endpoint, not a forced skip. Require composing, matching expected_round and expected_state_version, and all N contributions persisted. Advance exactly once or finish after round N. Reject stale/duplicate advancement; do not invent missing versions. Normal submissions auto-advance, so clients usually do not call this.',
@@ -376,8 +399,16 @@ def submit_pattern(req: func.HttpRequest, signalRMessages: func.Out[str]) -> fun
     responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422)),
     tags=['game'],
 )
-def advance_round(req: func.HttpRequest) -> func.HttpResponse:
-    return not_implemented('advance_round')
+def advance_round(req: func.HttpRequest, signalRMessages: func.Out[str]) -> func.HttpResponse:
+    session_code = normalize_room_code(req.route_params.get("session_code", ""))
+    if not ROOM_CODE_PATTERN.fullmatch(session_code):
+        return json_error("not_found", "Room not found.", 404)
+    return execute_advance_round(
+        req=req,
+        session_code=session_code,
+        signalr_out=signalRMessages,
+        room_repo=get_gameplay_room_repository(),
+    )
 
 
 @app.route(route='sessions/{session_code}/reveal', methods=['GET'], auth_level=func.AuthLevel.ANONYMOUS)
