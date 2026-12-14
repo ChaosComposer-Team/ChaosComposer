@@ -43,6 +43,7 @@ from gameplay_service import (
     execute_reveal,
     execute_submit_pattern,
     get_room_repository as get_gameplay_room_repository,
+    execute_start_game
 )
 
 app = func.FunctionApp()
@@ -278,6 +279,12 @@ def leave_session(req: func.HttpRequest) -> func.HttpResponse:
 
 
 @app.route(route='sessions/{session_code}/start', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
+@app.generic_output_binding(
+    arg_name="signalRMessages",
+    type="signalR",
+    hubName = SIGNALR_HUB_NAME,
+    connectionStringSetting="AzureSignalRConnectionString"
+)
 @openapi(
     summary='Start prompt submission (host only)',
     description='Require lobby, 4-6 players, all ready and matching expected_state_version. Freeze player order and total_rounds=N; enter prompt_submission with current_round=0. Conditional persistence must reject concurrent or stale starts.',
@@ -287,8 +294,16 @@ def leave_session(req: func.HttpRequest) -> func.HttpResponse:
     responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422)),
     tags=['game'],
 )
-def start_session(req: func.HttpRequest) -> func.HttpResponse:
-    return not_implemented('start_game')
+def start_session(req: func.HttpRequest, signalRMessages: func.Out[str]) -> func.HttpResponse:
+    session_code = normalize_room_code(req.route_params.get("session_code", ""))
+    if not ROOM_CODE_PATTERN.fullmatch(session_code):
+        return json_error("not_found", "Room not found.", 404)
+    return execute_start_game(
+        req=req,
+        session_code=session_code,
+        signalr_out=signalRMessages,
+        room_repo=get_gameplay_room_repository(),
+    )
 
 
 @app.route(route='sessions/{session_code}/prompts', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)

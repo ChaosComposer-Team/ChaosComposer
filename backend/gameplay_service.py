@@ -20,6 +20,7 @@ from game.lifecycle import (
     complete_round_transition,
     get_player_assignment,
     record_player_submission,
+    start_game
 )
 from game.realtime import build_state_changed_message, emit_signalr_messages
 from game.state import GamePhase, GameState
@@ -41,6 +42,11 @@ from pattern_store import (
     get_session_reveal,
     json_error,
     record_pattern_submission,
+)
+
+from models import (
+    MAX_PLAYERS,
+    StartGameRequest,
 )
 
 
@@ -188,6 +194,7 @@ def build_session_state(room_doc: dict[str, Any], game: GameState) -> SessionSta
         session_code=game.id,
         status=GameStatus(game.phase.value),
         state_version=game.state_version,
+        max_players=int(state_block.get("max_players", MAX_PLAYERS)),
         current_round=game.current_round,
         total_rounds=game.total_rounds,
         players=players,
@@ -420,3 +427,58 @@ def execute_reveal(
         return json_error("conflict", str(exc), 409)
     except CosmosStoreError:
         return json_error("storage_unavailable", "Game storage is unavailable.", 503)
+
+
+def execute_start_game(req: func.HttpRequest, session_code, signalr_out, room_repo) -> func.HttpResponse:
+    try:
+        start_request = StartGameRequest.model_validate(req.get_json())
+    except (ValueError, ValidationError) as exc:
+        return json_error("invalid_req", str(exc), 422)
+
+    try:
+        room_doc = room_repo.get_room(session_code)
+    except CosmosStoreError as exc:
+        return json_error("storage_unavailable", "Game storage unavailable", 503)
+    
+    if room_doc is None:
+        return json_error("not_found", f"Room {session_code} not found.", 404)
+
+    auth = authenticate_player(req, room_doc)
+    if isinstance(auth, func.HttpResponse):
+        return auth
+
+    player_id, player_name = auth
+    game_state = room_doc_to_game_state(room_doc)
+    state_block = room_doc.get("state") or room_doc
+    players = state_block.get("players", [])
+    
+    if game_state.phase != GamePhase.LOBBY:
+        return json_error("conflict", "Game can only be started from lobby", 409)
+    if player_id != game_state.host_id:
+        return json_error("forbidden", "Game can only be started by the host", 403)
+    if not (4 <= len(players) <= 6 and all(p.get("is_ready") for p in players)):
+        return json_error("conflict", "Wrong number of players, or not all players ready.", 409)
+    if game_state.state_version != start_request.expected_state_version:
+        return json_error("conflict", "State was not as expected.", 409)
+
+    game_state.player_order = [p.get("player_id") or p["id"] for p in players]
+    start_game(game_state, player_id)
+    updated_room_doc = apply_game_state_to_room_doc(room_doc, game_state)
+
+    try:
+        room_repo.save_room(updated_room_doc)
+    except (StaleRoomError, CosmosStoreError) as exc:
+        if isinstance(exc, StaleRoomError):
+            return json_error("conflict", "Room state is stale.", 409)
+        else:
+            return json_error("storage_unavailable", "Game storage unavailable", 503)
+    
+    events = [build_state_changed_message(game_state, "prompt_submission_started")]
+    emit_signalr_messages(signalr_out, events)
+    return func.HttpResponse(
+        build_session_state(updated_room_doc, game_state).model_dump_json(),
+        status_code=200,
+        mimetype="application/json",
+    )
+
+    
