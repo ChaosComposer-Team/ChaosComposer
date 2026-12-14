@@ -89,3 +89,36 @@ def test_openapi_lists_health_and_marks_gameplay_as_planned(functions):
     assert "200" in spec["paths"]["/api/health"]["get"]["responses"]
     assert "501" in spec["paths"]["/api/sessions"]["post"]["responses"]
     assert "return 501" in spec["info"]["description"]
+
+
+def test_start_prompt_and_advance_routes_are_wired_with_signalr_bindings(functions, monkeypatch):
+    for fn_name in ("start_session", "submit_prompt", "advance_round"):
+        bindings = [b.get_dict_repr() for b in functions[fn_name].get_bindings()]
+        assert any(b.get("type") == "signalR" and b.get("name") == "signalRMessages" for b in bindings)
+
+    monkeypatch.setattr(function_app, "get_gameplay_room_repository", lambda: Mock())
+    monkeypatch.setattr(function_app, "get_chain_repository", lambda: Mock())
+
+    start_mock = Mock(return_value=func.HttpResponse("{}", status_code=200, mimetype="application/json"))
+    prompt_mock = Mock(return_value=func.HttpResponse("{}", status_code=200, mimetype="application/json"))
+    advance_mock = Mock(return_value=func.HttpResponse("{}", status_code=200, mimetype="application/json"))
+    monkeypatch.setattr(function_app, "execute_start_game", start_mock)
+    monkeypatch.setattr(function_app, "execute_submit_prompt", prompt_mock)
+    monkeypatch.setattr(function_app, "execute_advance_round", advance_mock)
+
+    out = Mock()
+    req = func.HttpRequest(method="POST", url="/api/sessions/k7qx/start", route_params={"session_code": "k7qx"}, body=b"{}")
+
+    assert functions["start_session"].get_user_function()(req, out).status_code == 200
+    assert start_mock.call_args.kwargs["session_code"] == "K7QX"
+
+    assert functions["submit_prompt"].get_user_function()(req, out).status_code == 200
+    assert prompt_mock.call_args.kwargs["session_code"] == "K7QX"
+
+    assert functions["advance_round"].get_user_function()(req, out).status_code == 200
+    assert advance_mock.call_args.kwargs["session_code"] == "K7QX"
+
+    bad_req = func.HttpRequest(method="POST", url="/api/sessions/bad!/start", route_params={"session_code": "bad!"}, body=b"{}")
+    assert functions["start_session"].get_user_function()(bad_req, out).status_code == 404
+    assert functions["submit_prompt"].get_user_function()(bad_req, out).status_code == 404
+    assert functions["advance_round"].get_user_function()(bad_req, out).status_code == 404
