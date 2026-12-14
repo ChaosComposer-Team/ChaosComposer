@@ -20,7 +20,8 @@ from game.lifecycle import (
     complete_round_transition,
     get_player_assignment,
     record_player_submission,
-    start_game
+    start_game,
+    start_composing
 )
 from game.realtime import build_state_changed_message, emit_signalr_messages
 from game.state import GamePhase, GameState
@@ -30,6 +31,10 @@ from models import (
     PlayerInfo,
     SessionState,
     SubmitPatternRequest,
+    MAX_PLAYERS,
+    StartGameRequest,
+    AdvanceRoundRequest,
+    SubmitPromptRequest,
 )
 from pattern_store import (
     ChainRepository,
@@ -42,11 +47,7 @@ from pattern_store import (
     get_session_reveal,
     json_error,
     record_pattern_submission,
-)
-
-from models import (
-    MAX_PLAYERS,
-    StartGameRequest,
+    create_chain_document,
 )
 
 
@@ -480,5 +481,166 @@ def execute_start_game(req: func.HttpRequest, session_code, signalr_out, room_re
         status_code=200,
         mimetype="application/json",
     )
+
+    
+def execute_advance_round(req, session_code, signalr_out, room_repo):
+    try:
+        advance_request = AdvanceRoundRequest.model_validate(req.get_json())
+    except (ValueError, ValidationError) as exc:
+        return json_error("invalid_req", str(exc), 422)
+
+    try:
+        room_doc = room_repo.get_room(session_code)
+    except CosmosStoreError as exc:
+        return json_error("storage_unavailable", "Game storage unavailable", 503)
+
+    if room_doc is None:
+        return json_error("not_found", f"Room {session_code} not found.", 404)
+
+    auth = authenticate_player(req, room_doc)
+    if isinstance(auth, func.HttpResponse):
+        return auth
+
+    game_state = room_doc_to_game_state(room_doc)
+    player_id, player_name = auth
+
+    if player_id != game_state.host_id:
+        return json_error("forbidden", "Round can only be advanced by the host.", 403)
+    if game_state.phase != GamePhase.COMPOSING:
+        return json_error("conflict", "Round can only be advanced from composing.", 409)
+    if game_state.current_round != advance_request.expected_round:
+        return json_error("conflict", "Not the expected round number.", 409)
+    if game_state.state_version != advance_request.expected_state_version:
+        return json_error("conflict", "Not the expected state version.", 409)
+    if set(game_state.submitted_player_ids) != set(game_state.player_order):
+        return json_error("conflict", "Not the expected player ids.", 409)
+
+    begin_round_transition(
+        game_state,
+        expected_round=advance_request.expected_round,
+        expected_state_version=advance_request.expected_state_version,
+    )
+    events = [build_state_changed_message(game_state, "round_transitioning")]
+    complete_round_transition(game_state)
+    reason = "game_finished" if game_state.phase == GamePhase.FINISHED else "round_advanced"
+    events.append(build_state_changed_message(game_state, reason))
+
+    updated_room_doc = apply_game_state_to_room_doc(room_doc, game_state)
+
+    try:
+        room_repo.save_room(updated_room_doc)
+    except StaleRoomError:
+        return json_error("conflict", "Room state is stale.", 409)
+    except CosmosStoreError:
+        return json_error("storage_unavailable", "Game storage unavailable.", 503)
+
+    emit_signalr_messages(signalr_out, events)
+
+    return func.HttpResponse(
+        build_session_state(updated_room_doc, game_state).model_dump_json(),
+        status_code=200,
+        mimetype="application/json",
+    )
+
+
+def execute_submit_prompt(
+        req: func.HttpRequest,
+        session_code: str,
+        signalr_out: func.Out[str],
+        room_repo: RoomRepository,
+        chain_repo: ChainRepository,
+) -> func.HttpResponse:
+    try:
+        exc_prompt_request = SubmitPromptRequest.model_validate(req.get_json())
+    except (ValueError, ValidationError) as exc:
+        return json_error("unprocessable_content", str(exc), 422)
+
+    try:
+        room_doc = room_repo.get_room(session_code)
+    except CosmosStoreError as exc:
+        return json_error("storage_unavailable", "Game storage unavailable.", 503)
+
+    if room_doc is None:
+        return json_error("not_found", f"The room with code ${session_code} was not found.", 404)
+
+    auth = authenticate_player(req, room_doc)
+    if isinstance(auth, func.HttpResponse):
+        return auth
+
+    game_state = room_doc_to_game_state(room_doc)
+    player_id, player_name = auth
+
+    if player_id not in game_state.player_order:
+        return json_error("forbidden", "Player can't submit prompt because they aren't authed.", 403)
+
+    chain_id = f"chain_{game_state.player_order.index(player_id) + 1}"
+
+    if player_id in game_state.prompt_chain_ids:
+        chain = chain_repo.get_chain(session_code, game_state.prompt_chain_ids[player_id])
+
+        if chain is not None and chain.get("original_prompt") == exc_prompt_request.prompt:
+            return func.HttpResponse(
+                build_session_state(room_doc, game_state).model_dump_json(),
+                status_code=200,
+                mimetype="application/json",
+            )
+        return json_error("conflict", "Player has already submitted a different prompt.", 409)
+
+    if game_state.phase != GamePhase.PROMPT_SUBMISSION:
+        return json_error("conflict", "Prompts can only be submitted during prompt_submission.", 409)
+
+    try:
+        create_chain_document(chain_repo, session_code, chain_id, exc_prompt_request.prompt)
+    except ConflictError:
+        existing = chain_repo.get_chain(session_code, chain_id)
+        if existing is None or existing.get("original_prompt") != exc_prompt_request.prompt:
+            return json_error("conflict", "Player has already submitted a different prompt", 409)
+    except CosmosStoreError as exc:
+        return json_error("storage_unavailable", "Game storage not available.", 503)
+
+    for attempt in range(5):
+        if attempt > 0:
+            room_doc = room_repo.get_room(session_code)
+            if room_doc is None:
+                return json_error("not_found", "Room was not found.", 404)
+            game_state = room_doc_to_game_state(room_doc)
+
+            if player_id in game_state.prompt_chain_ids:
+                return func.HttpResponse(
+                    build_session_state(room_doc, game_state).model_dump_json(),
+                    status_code=200,
+                    mimetype="application/json"
+                )
+
+        game_state.prompt_chain_ids[player_id] = chain_id
+        game_state.state_version += 1
+
+        if set(game_state.prompt_chain_ids) == set(game_state.player_order):
+            start_composing(game_state)
+
+        updated_room_doc = apply_game_state_to_room_doc(room_doc, game_state)
+
+        try:
+            room_repo.save_room(updated_room_doc)
+        except StaleRoomError:
+            if attempt == 4:
+                return json_error("conflict", "Room state changed concurrently. Please retry.", 409)
+            continue
+        except CosmosStoreError:
+            return json_error("storage_unavailable", "Game storage unavailable.", 503)
+
+        reason = "composing_started" if game_state.phase == GamePhase.COMPOSING else "prompt_submitted"
+        emit_signalr_messages(signalr_out, [build_state_changed_message(game_state, reason)])
+
+        return func.HttpResponse(
+            build_session_state(updated_room_doc, game_state).model_dump_json(),
+            status_code=200,
+            mimetype="application/json",
+        )
+
+    return json_error("conflict", "Room state changed concurrently, please retry.", 409)
+
+    
+
 
     

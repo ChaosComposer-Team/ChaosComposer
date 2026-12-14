@@ -10,9 +10,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from gameplay_service import (
     InMemoryRoomRepository,
+    StaleRoomError,
+    execute_advance_round,
     execute_get_assignment,
     execute_reveal,
+    execute_start_game,
     execute_submit_pattern,
+    execute_submit_prompt,
 )
 from pattern_store import InMemoryChainRepository, create_chain_document
 
@@ -259,3 +263,367 @@ def test_expired_round_deadline_returns_409():
         body=json.dumps(body).encode("utf-8"),
     )
     assert execute_submit_pattern(req, session_code, FakeSignalROut(), room_repo, chain_repo).status_code == 409
+
+
+def setup_lobby_room(player_count: int = 4, all_ready: bool = True):
+    room_repo = InMemoryRoomRepository()
+    chain_repo = InMemoryChainRepository()
+    session_code = "K7QX"
+    names = ["Earl", "Paul", "Adrian", "Tharun", "Alex", "Sam"]
+    player_tokens = {f"p{i}": f"tok_p{i}" for i in range(1, player_count + 1)}
+    players = [
+        {
+            "player_id": f"p{i}",
+            "name": names[i - 1],
+            "is_host": i == 1,
+            "is_ready": all_ready or i == 1,
+        }
+        for i in range(1, player_count + 1)
+    ]
+    room_doc = {
+        "id": "room",
+        "roomId": session_code,
+        "type": "room",
+        "state": {
+            "session_code": session_code,
+            "status": "lobby",
+            "state_version": 0,
+            "max_players": 6,
+            "current_round": 0,
+            "total_rounds": 0,
+            "players": players,
+            "prompted_player_ids": [],
+            "submitted_player_ids": [],
+            "round_deadline": None,
+        },
+        "token_hashes": {pid: _hash_token(tok) for pid, tok in player_tokens.items()},
+    }
+    room_repo.save_room(room_doc)
+    return session_code, players, player_tokens, room_repo, chain_repo
+
+
+def _make_json_req(method: str, url: str, token: str, body: dict) -> func.HttpRequest:
+    return func.HttpRequest(
+        method=method,
+        url=url,
+        headers={"X-Player-Token": token},
+        body=json.dumps(body).encode("utf-8"),
+    )
+
+
+def test_start_game_transitions_lobby_to_prompt_submission():
+    session_code, _, player_tokens, room_repo, _ = setup_lobby_room(player_count=4, all_ready=True)
+    signalr_out = FakeSignalROut()
+
+    resp = execute_start_game(
+        _make_json_req("POST", f"/api/sessions/{session_code}/start", player_tokens["p1"], {"expected_state_version": 0}),
+        session_code,
+        signalr_out,
+        room_repo,
+    )
+    assert resp.status_code == 200
+    state = json.loads(resp.get_body())
+    assert state["status"] == "prompt_submission"
+    assert state["current_round"] == 0
+    assert state["total_rounds"] == 4
+    assert state["state_version"] == 1
+    assert len(signalr_out.payloads) == 1
+    assert signalr_out.payloads[0][0]["arguments"][0]["reason"] == "prompt_submission_started"
+
+    stored = room_repo.get_room(session_code)
+    assert stored["player_order"] == ["p1", "p2", "p3", "p4"]
+
+
+def test_start_game_rejects_non_host_403():
+    session_code, _, player_tokens, room_repo, _ = setup_lobby_room()
+    resp = execute_start_game(
+        _make_json_req("POST", f"/api/sessions/{session_code}/start", player_tokens["p2"], {"expected_state_version": 0}),
+        session_code,
+        FakeSignalROut(),
+        room_repo,
+    )
+    assert resp.status_code == 403
+
+
+def test_start_game_rejects_unready_or_too_few_players_409():
+    session_code, _, player_tokens, room_repo, _ = setup_lobby_room(player_count=4, all_ready=False)
+    resp = execute_start_game(
+        _make_json_req("POST", f"/api/sessions/{session_code}/start", player_tokens["p1"], {"expected_state_version": 0}),
+        session_code,
+        FakeSignalROut(),
+        room_repo,
+    )
+    assert resp.status_code == 409
+
+    code_small, _, tokens_small, repo_small, _ = setup_lobby_room(player_count=3, all_ready=True)
+    resp_small = execute_start_game(
+        _make_json_req("POST", f"/api/sessions/{code_small}/start", tokens_small["p1"], {"expected_state_version": 0}),
+        code_small,
+        FakeSignalROut(),
+        repo_small,
+    )
+    assert resp_small.status_code == 409
+
+
+def test_start_game_rejects_stale_state_version_409():
+    session_code, _, player_tokens, room_repo, _ = setup_lobby_room()
+    resp = execute_start_game(
+        _make_json_req("POST", f"/api/sessions/{session_code}/start", player_tokens["p1"], {"expected_state_version": 99}),
+        session_code,
+        FakeSignalROut(),
+        room_repo,
+    )
+    assert resp.status_code == 409
+
+
+def test_submit_prompt_transitions_to_composing_and_rotates_assignments():
+    session_code, players, player_tokens, room_repo, chain_repo = setup_lobby_room()
+    assert execute_start_game(
+        _make_json_req("POST", f"/api/sessions/{session_code}/start", player_tokens["p1"], {"expected_state_version": 0}),
+        session_code,
+        FakeSignalROut(),
+        room_repo,
+    ).status_code == 200
+
+    for idx, p in enumerate(players):
+        signalr_out = FakeSignalROut()
+        resp = execute_submit_prompt(
+            _make_json_req("POST", f"/api/sessions/{session_code}/prompts", player_tokens[p["player_id"]], {"prompt": f"Prompt {idx + 1}"}),
+            session_code,
+            signalr_out,
+            room_repo,
+            chain_repo,
+        )
+        assert resp.status_code == 200
+        state = json.loads(resp.get_body())
+        reason = signalr_out.payloads[0][0]["arguments"][0]["reason"]
+        if idx < 3:
+            assert state["status"] == "prompt_submission"
+            assert reason == "prompt_submitted"
+        else:
+            assert state["status"] == "composing"
+            assert state["current_round"] == 1
+            assert reason == "composing_started"
+
+    # Each player receives a different player's prompt in round 1
+    for idx, p in enumerate(players):
+        assign_req = func.HttpRequest(
+            method="GET",
+            url=f"/api/sessions/{session_code}/assignment",
+            headers={"X-Player-Token": player_tokens[p["player_id"]]},
+            body=b"",
+        )
+        assign_resp = execute_get_assignment(assign_req, session_code, room_repo, chain_repo)
+        assert assign_resp.status_code == 200
+        assignment = json.loads(assign_resp.get_body())["assignment"]
+        assert assignment["kind"] == "prompt"
+        assert assignment["prompt"] != f"Prompt {idx + 1}"
+
+
+def test_submit_prompt_idempotent_retry_and_conflict():
+    session_code, players, player_tokens, room_repo, chain_repo = setup_lobby_room()
+    execute_start_game(
+        _make_json_req("POST", f"/api/sessions/{session_code}/start", player_tokens["p1"], {"expected_state_version": 0}),
+        session_code,
+        FakeSignalROut(),
+        room_repo,
+    )
+    for idx, p in enumerate(players):
+        execute_submit_prompt(
+            _make_json_req("POST", f"/api/sessions/{session_code}/prompts", player_tokens[p["player_id"]], {"prompt": f"Prompt {idx + 1}"}),
+            session_code,
+            FakeSignalROut(),
+            room_repo,
+            chain_repo,
+        )
+
+    retry_signalr = FakeSignalROut()
+    retry_resp = execute_submit_prompt(
+        _make_json_req("POST", f"/api/sessions/{session_code}/prompts", player_tokens["p1"], {"prompt": "Prompt 1"}),
+        session_code,
+        retry_signalr,
+        room_repo,
+        chain_repo,
+    )
+    assert retry_resp.status_code == 200
+    assert retry_signalr.payloads == []
+
+    conflict_resp = execute_submit_prompt(
+        _make_json_req("POST", f"/api/sessions/{session_code}/prompts", player_tokens["p1"], {"prompt": "Changed prompt"}),
+        session_code,
+        FakeSignalROut(),
+        room_repo,
+        chain_repo,
+    )
+    assert conflict_resp.status_code == 409
+
+
+def test_advance_round_validation_and_recovery():
+    session_code, _, player_tokens, room_repo, _ = setup_composing_room()
+
+    # Non-host rejected
+    assert execute_advance_round(
+        _make_json_req("POST", f"/api/sessions/{session_code}/advance", player_tokens["p2"], {"expected_round": 1, "expected_state_version": 2}),
+        session_code,
+        FakeSignalROut(),
+        room_repo,
+    ).status_code == 403
+
+    # Incomplete submissions rejected
+    assert execute_advance_round(
+        _make_json_req("POST", f"/api/sessions/{session_code}/advance", player_tokens["p1"], {"expected_round": 1, "expected_state_version": 2}),
+        session_code,
+        FakeSignalROut(),
+        room_repo,
+    ).status_code == 409
+
+    # Mark all 4 submitted without advancing, then test stale version and successful recovery advance
+    room_doc = room_repo.get_room(session_code)
+    room_doc["state"]["submitted_player_ids"] = ["p1", "p2", "p3", "p4"]
+    room_repo.save_room(room_doc)
+
+    assert execute_advance_round(
+        _make_json_req("POST", f"/api/sessions/{session_code}/advance", player_tokens["p1"], {"expected_round": 1, "expected_state_version": 99}),
+        session_code,
+        FakeSignalROut(),
+        room_repo,
+    ).status_code == 409
+
+    signalr_out = FakeSignalROut()
+    ok_resp = execute_advance_round(
+        _make_json_req("POST", f"/api/sessions/{session_code}/advance", player_tokens["p1"], {"expected_round": 1, "expected_state_version": 2}),
+        session_code,
+        signalr_out,
+        room_repo,
+    )
+    assert ok_resp.status_code == 200
+    state = json.loads(ok_resp.get_body())
+    assert state["status"] == "composing"
+    assert state["current_round"] == 2
+    assert state["submitted_player_ids"] == []
+    assert [m["arguments"][0]["reason"] for m in signalr_out.payloads[0]] == ["round_transitioning", "round_advanced"]
+
+
+def test_simultaneous_final_submissions_advance_round_once():
+    session_code, players, player_tokens, room_repo, chain_repo = setup_composing_room()
+
+    # First 3 players submit normally
+    for p in players[:3]:
+        assign = json.loads(
+            execute_get_assignment(
+                func.HttpRequest(method="GET", url=f"/api/sessions/{session_code}/assignment", headers={"X-Player-Token": player_tokens[p["player_id"]]}, body=b""),
+                session_code,
+                room_repo,
+                chain_repo,
+            ).get_body()
+        )["assignment"]
+        body = {
+            "chain_id": assign["chain_id"],
+            "expected_round": 1,
+            "submission_id": f"sim_{p['player_id']}",
+            "pattern": {"schema_version": "1.0", "tempo": 120.0, "step_count": 16, "tracks": [{"instrument": "kick", "steps": [True] + [False] * 15}]},
+        }
+        assert execute_submit_pattern(
+            _make_json_req("POST", f"/api/sessions/{session_code}/submissions", player_tokens[p["player_id"]], body),
+            session_code,
+            FakeSignalROut(),
+            room_repo,
+            chain_repo,
+        ).status_code == 200
+
+    # Inject a single StaleRoomError on p4's first save attempt to simulate concurrent write
+    original_save = room_repo.save_room
+    calls = {"count": 0}
+
+    def flaky_save(doc):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise StaleRoomError("Concurrent write")
+        original_save(doc)
+
+    room_repo.save_room = flaky_save  # type: ignore[method-assign]
+
+    p4_assign = json.loads(
+        execute_get_assignment(
+            func.HttpRequest(method="GET", url=f"/api/sessions/{session_code}/assignment", headers={"X-Player-Token": player_tokens["p4"]}, body=b""),
+            session_code,
+            room_repo,
+            chain_repo,
+        ).get_body()
+    )["assignment"]
+    p4_body = {
+        "chain_id": p4_assign["chain_id"],
+        "expected_round": 1,
+        "submission_id": "sim_p4",
+        "pattern": {"schema_version": "1.0", "tempo": 120.0, "step_count": 16, "tracks": [{"instrument": "kick", "steps": [True] + [False] * 15}]},
+    }
+    signalr_out = FakeSignalROut()
+    resp = execute_submit_pattern(
+        _make_json_req("POST", f"/api/sessions/{session_code}/submissions", player_tokens["p4"], p4_body),
+        session_code,
+        signalr_out,
+        room_repo,
+        chain_repo,
+    )
+    assert resp.status_code == 200
+    assert calls["count"] == 2
+    state = json.loads(resp.get_body())
+    assert state["current_round"] == 2
+    assert state["submitted_player_ids"] == []
+    assert [m["arguments"][0]["reason"] for m in signalr_out.payloads[0]] == ["round_transitioning", "round_advanced"]
+
+
+def test_end_to_end_lobby_start_prompts_composing_and_reveal():
+    session_code, players, player_tokens, room_repo, chain_repo = setup_lobby_room()
+
+    assert execute_start_game(
+        _make_json_req("POST", f"/api/sessions/{session_code}/start", player_tokens["p1"], {"expected_state_version": 0}),
+        session_code,
+        FakeSignalROut(),
+        room_repo,
+    ).status_code == 200
+
+    for idx, p in enumerate(players):
+        assert execute_submit_prompt(
+            _make_json_req("POST", f"/api/sessions/{session_code}/prompts", player_tokens[p["player_id"]], {"prompt": f"Theme {idx + 1}"}),
+            session_code,
+            FakeSignalROut(),
+            room_repo,
+            chain_repo,
+        ).status_code == 200
+
+    for round_num in range(1, 5):
+        for p in players:
+            token = player_tokens[p["player_id"]]
+            assign = json.loads(
+                execute_get_assignment(
+                    func.HttpRequest(method="GET", url=f"/api/sessions/{session_code}/assignment", headers={"X-Player-Token": token}, body=b""),
+                    session_code,
+                    room_repo,
+                    chain_repo,
+                ).get_body()
+            )["assignment"]
+            body = {
+                "chain_id": assign["chain_id"],
+                "expected_round": round_num,
+                "submission_id": f"e2e_r{round_num}_{p['player_id']}",
+                "pattern": {"schema_version": "1.0", "tempo": 110.0 + round_num, "step_count": 16, "tracks": [{"instrument": "kick", "steps": [True] + [False] * 15}]},
+            }
+            assert execute_submit_pattern(
+                _make_json_req("POST", f"/api/sessions/{session_code}/submissions", token, body),
+                session_code,
+                FakeSignalROut(),
+                room_repo,
+                chain_repo,
+            ).status_code == 200
+
+    reveal_resp = execute_reveal(
+        func.HttpRequest(method="GET", url=f"/api/sessions/{session_code}/reveal", headers={"X-Player-Token": player_tokens["p1"]}, body=b""),
+        session_code,
+        room_repo,
+        chain_repo,
+    )
+    assert reveal_resp.status_code == 200
+    reveal = json.loads(reveal_resp.get_body())
+    assert len(reveal["chains"]) == 4
+    assert all(len(c["stages"]) == 4 for c in reveal["chains"])
