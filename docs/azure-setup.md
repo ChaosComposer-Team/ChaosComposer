@@ -15,6 +15,7 @@
 | Cosmos DB database | `chaoscomposer` |
 | Cosmos DB container | `gameState` |
 | Partition key | `/roomId` |
+| SignalR Service | `signalr-groupt-chaoscomposer-dev` (`Free_F1`, `Serverless`) |
 | Function managed identity | `func-groupt-chaoscomposer-dev-uami` (user-assigned) |
 | Resource region | Germany West Central |
 
