@@ -49,14 +49,41 @@ deliberately against the existing Serverless account.
 | Setting | Local development | Existing Function App |
 | --- | --- | --- |
 | `COSMOS_AUTH_MODE` | `azure_cli` | `managed_identity` |
-| `COSMOS_ENDPOINT` | Account HTTPS URI from Cosmos DB **Overview** | Account HTTPS URI from Cosmos DB **Overview** |
+| `COSMOS_ENDPOINT` | `https://cosmos-groupt-chaoscomposer-dev.documents.azure.com` (no `:443` port) | Account HTTPS URI without port |
 | `COSMOS_DATABASE_NAME` | `chaoscomposer` | `chaoscomposer` |
 | `COSMOS_CHAINS_CONTAINER` | `gameState` | `gameState` |
 | `AZURE_CLIENT_ID` | Leave empty | Client ID of `func-groupt-chaoscomposer-dev-uami` |
+| `AzureSignalRConnectionString` | Connection string from `signalr-groupt-chaoscomposer-dev` (required for SignalR bindings) | Connection string of `signalr-groupt-chaoscomposer-dev` |
 
 Leave the Cosmos placeholders empty for liveness-only local development.
 The Cosmos repository requires explicit settings and uses Entra ID. Local
 host storage uses `UseDevelopmentStorage=true` with Azurite.
+
+To grant your local `az login` user Cosmos DB data-plane access (resource-group
+IAM roles alone do not grant Cosmos NoSQL read/write access):
+
+```zsh
+# Confirm you are on the team's Azure for Students subscription
+az account list -o table
+az account set --subscription "<SubscriptionId>"
+
+# Grant Cosmos DB Built-in Data Contributor on gameState
+PRINCIPAL_ID=$(az ad signed-in-user show --query id -o tsv)
+az cosmosdb sql role assignment create \
+  --account-name cosmos-groupt-chaoscomposer-dev \
+  --resource-group rg-groupt-chaoscomposer-dev \
+  --role-definition-id 00000000-0000-0000-0000-000000000002 \
+  --principal-id "$PRINCIPAL_ID" \
+  --scope "/dbs/chaoscomposer/colls/gameState"
+
+# Fetch the SignalR connection string for local.settings.json
+az signalr key list \
+  --name signalr-groupt-chaoscomposer-dev \
+  --resource-group rg-groupt-chaoscomposer-dev \
+  --query primaryConnectionString -o tsv
+```
+
+For the frontend, run `cd frontend && npm install` before `npm run build` or `npm test` so `@microsoft/signalr`, `@testing-library/react`, and `jsdom` are installed.
 
 ## HTTP routes
 

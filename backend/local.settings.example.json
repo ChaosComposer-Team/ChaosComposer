@@ -8,6 +8,7 @@
     "COSMOS_ENDPOINT": "",
     "COSMOS_DATABASE_NAME": "",
     "COSMOS_CHAINS_CONTAINER": "",
-    "AZURE_CLIENT_ID": ""
+    "AZURE_CLIENT_ID": "",
+    "AzureSignalRConnectionString": ""
   }
 }
