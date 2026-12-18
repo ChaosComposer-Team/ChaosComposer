@@ -38,7 +38,7 @@ Invoke-RestMethod http://127.0.0.1:7071/api/health
 Confirm that Core Tools reports `Found Python version 3.14.x`. If it selects
 an older version, use `Get-Command python, python3, py` to check which
 interpreter or launcher takes precedence in the terminal. Check Windows
-**Settings** â†’ **Apps** â†’ **Advanced app settings** â†’ **App execution aliases**
+**Settings** → **Apps** → **Advanced app settings** → **App execution aliases**
 if one of those commands resolves to an older Windows Apps alias.
 
 Health, API docs and the test suite run without Azure access. To exercise
