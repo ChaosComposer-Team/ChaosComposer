@@ -119,20 +119,15 @@ class StageResult(APIModel):
     player_id: Identifier
     player_name: str
     pattern: MusicalPattern
+    automatically_generated: bool = False
 
 class ChainResult(APIModel):
     chain_id: Identifier
     original_prompt: str
     stages: list[StageResult]
     final_version_id: Identifier
+    prompt_automatically_generated: bool = False
 
 class RevealResponse(APIModel):
     session_code: str
     chains: list[ChainResult]
-
-class NegotiateRequest(APIModel):
-    session_code: Identifier
-
-class NegotiateResponse(APIModel):
-    url: str
-    access_token: str

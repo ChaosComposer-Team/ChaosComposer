@@ -19,7 +19,10 @@ def _connection_parts() -> tuple[str, str] | None:
     parts = dict(item.split('=', 1) for item in value.split(';') if '=' in item)
     endpoint = parts.get('Endpoint', '').rstrip('/')
     key = parts.get('AccessKey', '')
-    parsed = urlsplit(endpoint)
+    try:
+        parsed = urlsplit(endpoint)
+    except ValueError:
+        return None
     if parsed.scheme != 'https' or not parsed.hostname or not key:
         return None
     return endpoint, key
@@ -87,3 +90,12 @@ def notify_room_changed(session_code: str, reason: str, state_version: int | Non
         event['state_version'] = state_version
     path = f'/groups/{quote(session_code, safe="")}'
     return _request('POST', path, {'target': 'roomChanged', 'arguments': [event]})
+
+
+class GameNotifications:
+    """Deliver the existing gameplay messages without failing persisted HTTP operations."""
+
+    def set(self, value: str) -> None:
+        for message in json.loads(value):
+            path = f'/groups/{quote(message["groupName"], safe="")}'
+            _request('POST', path, {'target': message['target'], 'arguments': message['arguments']})

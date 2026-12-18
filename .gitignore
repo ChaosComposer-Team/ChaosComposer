@@ -28,6 +28,7 @@ settings.json
 
 # Python environments
 .venv
+.venv*/
 venv/
 venv.bak/
 env/

@@ -1311,3 +1311,18 @@
 .arcade-lobby-start-button:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--arcade-shadow); }
 .arcade-lobby-start-button:disabled { opacity: .5; cursor: not-allowed; }
 .arcade-lobby-start-hint { margin: 9px 0 0; color: var(--arcade-muted); font-size: 13px; line-height: 1.45; }
+
+.arcade-prompt { display: grid; gap: 12px; }
+.arcade-prompt h2, .arcade-prompt p { margin: 0; }
+.arcade-prompt form { display: grid; gap: 10px; }
+.arcade-prompt label { font-weight: 800; }
+.arcade-prompt textarea {
+  width: 100%; min-width: 0; box-sizing: border-box; resize: vertical;
+  padding: 12px; border: 2px solid #56749c; background: #091a31;
+  color: var(--arcade-ink); font: inherit;
+}
+.arcade-prompt textarea:focus { outline: 2px solid var(--arcade-lime); outline-offset: 2px; }
+.arcade-prompt-counter { text-align: right; color: var(--arcade-muted); font-size: 13px; }
+.arcade-prompt-timer { font-weight: 800; color: var(--arcade-lime); }
+.arcade-prompt-confirmation { padding: 14px; border: 2px solid var(--arcade-lime); }
+.arcade-prompt-confirmation p { margin-top: 8px; }

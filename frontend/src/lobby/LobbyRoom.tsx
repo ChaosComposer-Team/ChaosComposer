@@ -3,6 +3,8 @@ import type { PlayerSession } from '../game/api'
 import { LobbyApi, LobbyApiError } from './api'
 import type { LobbyState } from './api'
 import { connectLobbyRealtime } from './realtime'
+import PromptSubmission from '../game/PromptSubmission'
+import { clearPendingPrompt } from './session'
 
 const api = new LobbyApi()
 const REFRESH_INTERVAL_MS = 5000
@@ -12,6 +14,7 @@ type LobbyRoomProps = {
   session: PlayerSession
   onExit: () => void
   onOpenEditor: () => void
+  autoOpenEditor?: boolean
 }
 
 type Action = 'refresh' | 'ready' | 'leave' | 'start' | null
@@ -25,7 +28,7 @@ function isInvalidSession(error: unknown): boolean {
   return error instanceof LobbyApiError && (error.status === 401 || error.status === 404)
 }
 
-export default function LobbyRoom({ session, onExit, onOpenEditor }: LobbyRoomProps) {
+export default function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true }: LobbyRoomProps) {
   const [room, setRoom] = useState<LobbyState | null>(null)
   const [loading, setLoading] = useState(true)
   const [action, setAction] = useState<Action>(null)
@@ -150,6 +153,12 @@ export default function LobbyRoom({ session, onExit, onOpenEditor }: LobbyRoomPr
   const slots = Array.from({ length: capacity }, (_, index) => players[index] ?? null)
   const allReady = players.length >= 4 && players.every((player) => player.is_ready)
   const canStart = Boolean(isLobby && me?.is_host && allReady && syncState === 'connected' && !action)
+
+  useEffect(() => {
+    if (!room || invalidSession) return
+    if (room.status !== 'lobby' && room.status !== 'prompt_submission') clearPendingPrompt(session)
+    if (autoOpenEditor && (room.status === 'composing' || room.status === 'transitioning')) onOpenEditor()
+  }, [room, session, onOpenEditor, invalidSession, autoOpenEditor])
 
   async function refresh() {
     if (loading || action || mutationInFlight.current || invalidSessionRef.current) return
@@ -344,12 +353,13 @@ export default function LobbyRoom({ session, onExit, onOpenEditor }: LobbyRoomPr
                     </button>
                   </div>
                 </>
+              ) : room.status === 'prompt_submission' ? (
+                <PromptSubmission session={session} room={room} onState={updateRoom}
+                  onInvalidSession={() => handleRequestError(new LobbyApiError('Your session has expired.', 401))} />
               ) : (
                 <>
                   <p className="arcade-lobby-hint">
-                    {room.status === 'prompt_submission'
-                      ? 'Game started! Prompt submission is the next stage.'
-                      : room.status === 'composing'
+                    {room.status === 'composing'
                         ? `Round ${room.current_round} of ${room.total_rounds} is in progress.`
                         : room.status === 'transitioning'
                           ? 'Waiting for the next round…'
