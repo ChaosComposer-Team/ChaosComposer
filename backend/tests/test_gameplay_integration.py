@@ -18,7 +18,8 @@ from gameplay_service import (
     execute_submit_pattern,
     execute_submit_prompt,
 )
-from pattern_store import InMemoryChainRepository, create_chain_document
+from pattern_store import InMemoryChainRepository, create_chain_document, record_pattern_submission
+from models import SubmitPatternRequest
 
 
 class FakeSignalROut:
@@ -459,7 +460,7 @@ def test_submit_prompt_idempotent_retry_and_conflict():
 
 
 def test_advance_round_validation_and_recovery():
-    session_code, _, player_tokens, room_repo, _ = setup_composing_room()
+    session_code, players, player_tokens, room_repo, chain_repo = setup_composing_room()
 
     # Non-host rejected
     assert execute_advance_round(
@@ -467,6 +468,7 @@ def test_advance_round_validation_and_recovery():
         session_code,
         FakeSignalROut(),
         room_repo,
+        chain_repo,
     ).status_code == 403
 
     # Incomplete submissions rejected
@@ -475,10 +477,17 @@ def test_advance_round_validation_and_recovery():
         session_code,
         FakeSignalROut(),
         room_repo,
+        chain_repo,
     ).status_code == 409
 
     # Mark all 4 submitted without advancing, then test stale version and successful recovery advance
     room_doc = room_repo.get_room(session_code)
+    for player in players:
+        pid = player["player_id"]
+        record_pattern_submission(chain_repo, session_code, pid, player["name"], SubmitPatternRequest.model_validate({
+            "chain_id": room_doc["initial_assignments"][pid], "expected_round": 1,
+            "submission_id": f"recover_{pid}", "pattern": {"tempo": 120, "tracks": [{"instrument": "kick", "steps": [False] * 16}]},
+        }))
     room_doc["state"]["submitted_player_ids"] = ["p1", "p2", "p3", "p4"]
     room_repo.save_room(room_doc)
 
@@ -487,6 +496,7 @@ def test_advance_round_validation_and_recovery():
         session_code,
         FakeSignalROut(),
         room_repo,
+        chain_repo,
     ).status_code == 409
 
     signalr_out = FakeSignalROut()
@@ -495,6 +505,7 @@ def test_advance_round_validation_and_recovery():
         session_code,
         signalr_out,
         room_repo,
+        chain_repo,
     )
     assert ok_resp.status_code == 200
     state = json.loads(ok_resp.get_body())
