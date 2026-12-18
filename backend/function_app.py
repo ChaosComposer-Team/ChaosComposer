@@ -2,6 +2,7 @@ import json
 import logging
 import secrets
 from copy import deepcopy
+from datetime import datetime, timezone
 import azure.functions as func
 from azure_functions_openapi.decorator import openapi
 from azure_functions_openapi.spec import get_openapi_json
@@ -10,12 +11,12 @@ from models import (
     ErrorResponse, CreateSessionRequest, JoinSessionRequest, SessionCreated,
     PlayerCredentials, SessionState, ReadyRequest, StartGameRequest,
     SubmitPromptRequest, AssignmentResponse, SubmitPatternRequest,
-    AdvanceRoundRequest, RevealResponse, NegotiateRequest, NegotiateResponse,
+    AdvanceRoundRequest, RevealResponse,
     SessionStatus,
 )
 from typing import Any, Literal
 from pydantic import BaseModel
-from pattern_store import CosmosStoreError, get_chain_repository, json_error
+from pattern_store import ConflictError, CosmosStoreError, NotFoundError, get_chain_repository, json_error
 
 from cosmos_room_repository import get_room_repository
 from player_http import (
@@ -30,12 +31,13 @@ from room_store import (
     handle_room_status_http,
     normalize_room_code,
 )
-from game.realtime import SIGNALR_HUB_NAME
+from game.realtime import SIGNALR_HUB_NAME, emit_signalr_messages
 from lobby_realtime import (
     realtime_available,
     subscribe_player,
     unsubscribe_player,
     notify_room_changed,
+    GameNotifications,
 )
 from player_service import authenticate_player, LobbyError
 from gameplay_service import (
@@ -46,6 +48,7 @@ from gameplay_service import (
     execute_start_game,
     execute_advance_round,
     execute_submit_prompt,
+    reconcile_room,
 )
 
 app = func.FunctionApp()
@@ -87,11 +90,11 @@ def documented_responses(model: type[BaseModel], success: int = 200, errors: tup
         200: "Successful response", 201: "Created", 401: "Missing or invalid player token",
         403: "Caller is not permitted to perform this action", 404: "Room not found",
         409: "State, round, assignment or duplicate-request conflict",
-        422: "Invalid request data", 501: "Stub only: endpoint not implemented yet",
+        422: "Invalid request data", 503: "Dependency temporarily unavailable",
     }
     result: dict[int | Literal["default"], Any] = {success: {"description": descriptions[success], "content": {
         "application/json": {"schema": inline_schema(model)}}}}
-    for status in sorted(set(errors) | {501}):
+    for status in sorted(set(errors)):
         result[status] = {"description": descriptions[status], "content": {
             "application/json": {"schema": inline_schema(ErrorResponse)}}}
     return result
@@ -166,7 +169,7 @@ def cosmos_readiness(req: func.HttpRequest) -> func.HttpResponse:
 def openapi_json(req: func.HttpRequest) -> func.HttpResponse:
     spec = get_openapi_json(
         title="ChaosComposer API",
-        description="Session and negotiate operations return 501. Their schemas describe the planned gameplay API.",
+        description="Multiplayer game API with authenticated, room-scoped gameplay and real-time updates.",
     )
     return func.HttpResponse(spec, mimetype="application/json")
 
@@ -215,7 +218,21 @@ def join_session(req: func.HttpRequest) -> func.HttpResponse:
     tags=['sessions'],
 )
 def get_session(req: func.HttpRequest) -> func.HttpResponse:
-    return run_player_handler(req, handle_get_lobby_http)
+    response = run_player_handler(req, handle_get_lobby_http)
+    if response.status_code != 200:
+        return response
+    state = SessionState.model_validate_json(response.get_body())
+    now = datetime.now(timezone.utc)
+    expired = state.round_deadline is not None and state.round_deadline <= now
+    if state.status == "transitioning" or (state.status in ("prompt_submission", "composing") and expired):
+        try:
+            state, events = reconcile_room(state.session_code, get_gameplay_room_repository(),
+                                           get_chain_repository(), expired_only=True, now=now)
+            emit_signalr_messages(GameNotifications(), events)
+            return func.HttpResponse(state.model_dump_json(), mimetype="application/json")
+        except (CosmosStoreError, ConflictError, NotFoundError):
+            logger.warning("Deadline reconciliation deferred until next timer invocation.")
+    return response
 
 
 @app.route(route='sessions/{session_code}/status', methods=['GET'], auth_level=func.AuthLevel.ANONYMOUS)
@@ -237,7 +254,7 @@ def get_session_status(req: func.HttpRequest) -> func.HttpResponse:
     route='/api/sessions/{session_code}/players/me/ready', method='put',
     parameters=PLAYER_TOKEN,
     requests=ReadyRequest,
-    responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422)),
+    responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422, 503)),
     tags=['players'],
 )
 def set_ready(req: func.HttpRequest) -> func.HttpResponse:
@@ -254,7 +271,7 @@ def set_ready(req: func.HttpRequest) -> func.HttpResponse:
     description='Remove the authenticated player only while in lobby. If the host leaves, transfer host to the earliest remaining joiner; return its empty lobby snapshot and delete an empty room. Active-game leaving is out of scope; roster remains frozen.',
     route='/api/sessions/{session_code}/players/me', method='delete',
     parameters=PLAYER_TOKEN,
-    responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409)),
+    responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 503)),
     tags=['players'],
 )
 def leave_session(req: func.HttpRequest) -> func.HttpResponse:
@@ -281,57 +298,45 @@ def leave_session(req: func.HttpRequest) -> func.HttpResponse:
 
 
 @app.route(route='sessions/{session_code}/start', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
-@app.generic_output_binding(
-    arg_name="signalRMessages",
-    type="signalR",
-    hubName = SIGNALR_HUB_NAME,
-    connectionStringSetting="AzureSignalRConnectionString"
-)
 @openapi(
     summary='Start prompt submission (host only)',
     description='Require lobby, 4-6 players, all ready and matching expected_state_version. Freeze player order and total_rounds=N; enter prompt_submission with current_round=0. Conditional persistence must reject concurrent or stale starts.',
     route='/api/sessions/{session_code}/start', method='post',
     parameters=PLAYER_TOKEN,
     requests=StartGameRequest,
-    responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422)),
+    responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422, 503)),
     tags=['game'],
 )
-def start_session(req: func.HttpRequest, signalRMessages: func.Out[str]) -> func.HttpResponse:
+def start_session(req: func.HttpRequest) -> func.HttpResponse:
     session_code = normalize_room_code(req.route_params.get("session_code", ""))
     if not ROOM_CODE_PATTERN.fullmatch(session_code):
         return json_error("not_found", "Room not found.", 404)
     return execute_start_game(
         req=req,
         session_code=session_code,
-        signalr_out=signalRMessages,
+        signalr_out=GameNotifications(),
         room_repo=get_gameplay_room_repository(),
     )
 
 
 @app.route(route='sessions/{session_code}/prompts', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
-@app.generic_output_binding(
-    arg_name="signalRMessages",
-    type="signalR",
-    hubName = SIGNALR_HUB_NAME,
-    connectionStringSetting="AzureSignalRConnectionString"
-)
 @openapi(
     summary='Submit my starting prompt',
-    description='Accept one prompt per frozen player during prompt_submission. Exact retries return current state; changed duplicate prompts conflict. After all prompts persist, create N chains, assign each player a different player original prompt, and atomically enter composing round 1. Later rotations visit every chain once per player. Never expose other original prompts in room state.',
+    description='Accept one prompt per frozen player during prompt_submission. Exact retries return current state; changed duplicate prompts conflict. Create one chain per player, then conditionally enter composing round 1 after every chain persists. Assign another player’s prompt. If the deadline expires, persist labelled fallback prompts. Later rotations visit every chain once per player. Never expose other original prompts in room state.',
     route='/api/sessions/{session_code}/prompts', method='post',
     parameters=PLAYER_TOKEN,
     requests=SubmitPromptRequest,
-    responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422)),
+    responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422, 503)),
     tags=['prompts'],
 )
-def submit_prompt(req: func.HttpRequest, signalRMessages: func.Out[str]) -> func.HttpResponse:
+def submit_prompt(req: func.HttpRequest) -> func.HttpResponse:
     session_code = normalize_room_code(req.route_params.get("session_code", ""))
     if not ROOM_CODE_PATTERN.fullmatch(session_code):
         return json_error("not_found", "Room not found.", 404)
     return execute_submit_prompt(
         req=req,
         session_code=session_code,
-        signalr_out=signalRMessages,
+        signalr_out=GameNotifications(),
         room_repo=get_gameplay_room_repository(),
         chain_repo=get_chain_repository(),
     )
@@ -343,11 +348,13 @@ def submit_prompt(req: func.HttpRequest, signalRMessages: func.Out[str]) -> func
     description='Composing only. Return kind=prompt and assigned text in round 1; return kind=pattern, previous_version_id and the previous saved pattern in rounds 2..N. Never return original prompts or full history in later rounds. Resolve assignment from authenticated player identity.',
     route='/api/sessions/{session_code}/assignment', method='get',
     parameters=PLAYER_TOKEN,
-    responses=documented_responses(AssignmentResponse, success=200, errors=(401, 403, 404, 409)),
+    responses=documented_responses(AssignmentResponse, success=200, errors=(401, 403, 404, 409, 503)),
     tags=['game'],
 )
 def get_assignment(req: func.HttpRequest) -> func.HttpResponse:
-    session_code = req.route_params.get("session_code", "")
+    session_code = normalize_room_code(req.route_params.get("session_code", ""))
+    if not ROOM_CODE_PATTERN.fullmatch(session_code):
+        return json_error("not_found", "Room not found.", 404)
     return execute_get_assignment(
         req=req,
         session_code=session_code,
@@ -357,57 +364,48 @@ def get_assignment(req: func.HttpRequest) -> func.HttpResponse:
 
 
 @app.route(route='sessions/{session_code}/submissions', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
-@app.generic_output_binding(
-    arg_name="signalRMessages",
-    type="signalR",
-    hubName=SIGNALR_HUB_NAME,
-    connectionStringSetting="AzureSignalRConnectionString",
-)
 @openapi(
     summary='Submit my musical pattern',
-    description='Validate token, composing state, expected_round and assigned chain_id. Validate pattern and unique instrument IDs; persist an immutable contribution before counting it accepted. Same submission_id with identical content returns current state without another contribution; conflicting reuse or a second contribution conflicts. Retried accepted submissions remain idempotent after round advancement. Once all N contributions persist, advance exactly once, rotate assignments, clear current submission progress, or finish after round N. Use atomic/conditional persistence; never trust client identity.',
+    description='Validate token, composing state, expected_round and assigned chain_id. Validate pattern and unique instrument IDs; persist an immutable contribution before counting it accepted. Same submission_id with identical content returns current state without another contribution; conflicting reuse or a second contribution conflicts. Retried accepted submissions remain idempotent after round advancement. After all N contributions persist or the server deadline expires, reconcile durable versions using conditional room updates, rotate assignments, clear submission progress or finish. Missing versions receive labelled automatic replacements.',
     route='/api/sessions/{session_code}/submissions', method='post',
     parameters=PLAYER_TOKEN,
     requests=SubmitPatternRequest,
-    responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422)),
+    responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422, 503)),
     tags=['patterns'],
 )
-def submit_pattern(req: func.HttpRequest, signalRMessages: func.Out[str]) -> func.HttpResponse:
-    session_code = req.route_params.get("session_code", "")
+def submit_pattern(req: func.HttpRequest) -> func.HttpResponse:
+    session_code = normalize_room_code(req.route_params.get("session_code", ""))
+    if not ROOM_CODE_PATTERN.fullmatch(session_code):
+        return json_error("not_found", "Room not found.", 404)
     return execute_submit_pattern(
         req=req,
         session_code=session_code,
-        signalr_out=signalRMessages,
+        signalr_out=GameNotifications(),
         room_repo=get_gameplay_room_repository(),
         chain_repo=get_chain_repository(),
     )
 
 
 @app.route(route='sessions/{session_code}/advance', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
-@app.generic_output_binding(
-    arg_name="signalRMessages",
-    type="signalR",
-    hubName=SIGNALR_HUB_NAME,
-    connectionStringSetting="AzureSignalRConnectionString",
-)
 @openapi(
     summary='Advance a completed round (host only)',
-    description='Optional recovery endpoint, not a forced skip. Require composing, matching expected_round and expected_state_version, and all N contributions persisted. Advance exactly once or finish after round N. Reject stale/duplicate advancement; do not invent missing versions. Normal submissions auto-advance, so clients usually do not call this.',
+    description='Optional host recovery endpoint. Require composing, matching expected_round and expected_state_version, and all contributions persisted or the server deadline expired. The same reconciliation runs automatically on a timer; missing versions receive labelled fallbacks.',
     route='/api/sessions/{session_code}/advance', method='post',
     parameters=PLAYER_TOKEN,
     requests=AdvanceRoundRequest,
-    responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422)),
+    responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422, 503)),
     tags=['game'],
 )
-def advance_round(req: func.HttpRequest, signalRMessages: func.Out[str]) -> func.HttpResponse:
+def advance_round(req: func.HttpRequest) -> func.HttpResponse:
     session_code = normalize_room_code(req.route_params.get("session_code", ""))
     if not ROOM_CODE_PATTERN.fullmatch(session_code):
         return json_error("not_found", "Room not found.", 404)
     return execute_advance_round(
         req=req,
         session_code=session_code,
-        signalr_out=signalRMessages,
+        signalr_out=GameNotifications(),
         room_repo=get_gameplay_room_repository(),
+        chain_repo=get_chain_repository(),
     )
 
 
@@ -417,11 +415,13 @@ def advance_round(req: func.HttpRequest, signalRMessages: func.Out[str]) -> func
     description='Finished only, room members only. Return every original prompt and immutable pattern stage in ascending round order, plus final_version_id. No rendered audio mix is required.',
     route='/api/sessions/{session_code}/reveal', method='get',
     parameters=PLAYER_TOKEN,
-    responses=documented_responses(RevealResponse, success=200, errors=(401, 403, 404, 409)),
+    responses=documented_responses(RevealResponse, success=200, errors=(401, 403, 404, 409, 503)),
     tags=['game'],
 )
 def reveal(req: func.HttpRequest) -> func.HttpResponse:
-    session_code = req.route_params.get("session_code", "")
+    session_code = normalize_room_code(req.route_params.get("session_code", ""))
+    if not ROOM_CODE_PATTERN.fullmatch(session_code):
+        return json_error("not_found", "Room not found.", 404)
     return execute_reveal(
         req=req,
         session_code=session_code,
@@ -464,6 +464,15 @@ def _validate_realtime_member(req: func.HttpRequest):
     connectionStringSetting='AzureSignalRConnectionString',
     userId='{query.player_id}',
 )
+@openapi(
+    summary="Negotiate an authenticated room connection",
+    description="Validate the player token, room membership and requested player_id before returning a SignalR client token.",
+    route="/api/sessions/{session_code}/realtime/negotiate", method="post",
+    parameters=PLAYER_TOKEN + [{"name": "player_id", "in": "query", "required": True, "schema": {"type": "string"}}],
+    responses={200: {"description": "SignalR client URL and accessToken"}, 401: {"description": "Invalid player token"},
+               403: {"description": "Player mismatch"}, 404: {"description": "Room not found"}, 503: {"description": "Realtime unavailable"}},
+    tags=["realtime"],
+)
 def lobby_negotiate(req: func.HttpRequest, connectionInfo) -> func.HttpResponse:
     if not realtime_available():
         return json_error('realtime_disabled', 'SignalR is not configured.', 503)
@@ -496,30 +505,16 @@ def lobby_subscribe(req: func.HttpRequest) -> func.HttpResponse:
     )
 
 
-@app.route(route='negotiate', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
-@app.generic_input_binding(
-    arg_name="connectionInfo", 
-    type="signalRConnectionInfo", 
-    hubName="gamehub", 
-    connectionStringSetting="AzureSignalRConnectionString"
-)
-@openapi(
-    summary='Get room-scoped SignalR connection details',
-    description='Optional live-update transport. Authenticate player membership in requested room and scope delivery server-side to that room. Publish only state-change notifications, never tokens, hidden prompts or musical histories. Clients refetch state/assignment; polling remains a valid MVP alternative.',
-    route='/api/negotiate', method='post',
-    parameters=PLAYER_TOKEN,
-    requests=NegotiateRequest,
-    responses=documented_responses(NegotiateResponse, success=200, errors=(401, 403, 404, 422)),
-    tags=['realtime'],
-)
-
-def negotiate(req: func.HttpRequest, connectionInfo) -> func.HttpResponse:
-    info = json.loads(connectionInfo)
-    return func.HttpResponse(
-        body=json.dumps({
-            "url": info["url"],
-            "access_token": info["accessToken"],
-        }),
-        mimetype="application/json",
-        status_code=200,
-    )
+@app.timer_trigger(schedule="*/15 * * * * *", arg_name="timer", run_on_startup=False, use_monitor=False)
+def process_expired_games(timer: func.TimerRequest) -> None:
+    """Recover expired phases even when all browsers have disconnected."""
+    now = datetime.now(timezone.utc)
+    room_repo = get_gameplay_room_repository()
+    chain_repo = get_chain_repository()
+    for code in room_repo.expired_room_codes(now):
+        try:
+            _, events = reconcile_room(code, room_repo, chain_repo, expired_only=True, now=now)
+            emit_signalr_messages(GameNotifications(), events)
+        except (CosmosStoreError, ConflictError, NotFoundError, ValueError, KeyError, TypeError) as exc:
+            # A failed room must not prevent the rest of the bounded batch from progressing.
+            logger.warning("Deadline reconciliation deferred (%s).", type(exc).__name__)

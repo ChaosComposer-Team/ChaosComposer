@@ -39,3 +39,22 @@ export function clearLobbySession(): void {
     // Ignore unavailable storage.
   }
 }
+
+function promptStorageKey(session: PlayerSession): string {
+  return `chaoscomposer.prompt:${session.session_code}:${session.player_id}`
+}
+
+export function readPendingPrompt(session: PlayerSession): string {
+  try { return sessionStorage.getItem(promptStorageKey(session)) || '' }
+  catch { return '' }
+}
+
+export function savePendingPrompt(session: PlayerSession, prompt: string): void {
+  try { sessionStorage.setItem(promptStorageKey(session), prompt) }
+  catch { /* The current tab retains the retry in memory. */ }
+}
+
+export function clearPendingPrompt(session: PlayerSession): void {
+  try { sessionStorage.removeItem(promptStorageKey(session)) }
+  catch { /* Storage is optional. */ }
+}
