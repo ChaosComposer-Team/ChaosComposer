@@ -103,6 +103,10 @@ Run Python 3.14 backend tests and dependency checks, then frontend
 or a compatible newer release. Merge reviewed changes to main first. Confirm
 no active shared game or concurrent deployment.
 
+On the Windows x64 development workstation, if `npm config get os` still
+reports `linux`, use `npm ci --os=win32 --cpu=x64` to install the correct
+native build dependencies and run the checks with the compatible Node runtime.
+
 From the repository root, using the approved main commit:
 
 ```powershell
@@ -228,13 +232,14 @@ containers or grant Cosmos access keys.
 
 Run from the repository root, using the approved code and the public API URL
 confirmed above. The build embeds this base URL (exactly one `/api` suffix).
-Local `.env.local` remains separate and can be omitted.
+Local `.env.local` remains separate and can be omitted. The install command
+below targets Windows x64; on macOS or Linux run `npm ci` for the native platform.
 
 ```powershell
 Push-Location frontend
 try {
     $env:VITE_API_BASE_URL = $apiBase
-    npm ci
+    npm ci --os=win32 --cpu=x64
     if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
     npm run build
     if ($LASTEXITCODE -ne 0) { throw 'Frontend build failed.' }
@@ -290,6 +295,11 @@ if the timer fails to start. Existing Cosmos Data Contributor rights allow
 the timer's targeted, bounded room query and conditional updates. Do not
 grant further roles unless diagnosing a real missing permission.
 [Microsoft timer trigger and storage requirements](https://learn.microsoft.com/azure/azure-functions/functions-bindings-timer).
+
+The read-only implementation checks confirmed that the existing user-assigned
+identity already has Storage Blob Data Owner on the host storage account and
+that the Cosmos container uses consistent indexing including the deadline path.
+No new role assignment or index is expected for the timer.
 
 During an agreed hosted test, create a fresh test room using four independent
 browser sessions. Check readiness, prompt validation, same-tab refresh,
