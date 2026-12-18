@@ -131,4 +131,3 @@ class ChainResult(APIModel):
 class RevealResponse(APIModel):
     session_code: str
     chains: list[ChainResult]
-

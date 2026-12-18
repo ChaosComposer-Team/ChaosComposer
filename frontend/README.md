@@ -80,6 +80,12 @@ the composing phase.
 
 Use Node.js 22.22.2 or a compatible newer release, then run these commands from `frontend`.
 
+On Windows, if `npm config get os` reports `linux`, restore native Windows
+optional dependencies by running `npm ci --os=win32 --cpu=x64` on an x64 PC.
+If the global Node installation is older, use
+`npm exec --yes --package=node@22.22.2 -c 'npm test && npm run lint && npm run build'`
+to execute the checks with an isolated compatible runtime.
+
 ```sh
 npm ci
 npm run dev
