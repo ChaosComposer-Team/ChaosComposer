@@ -56,7 +56,7 @@ deliberately against the existing Serverless account.
 | `AZURE_CLIENT_ID` | Leave empty | Client ID of `func-groupt-chaoscomposer-dev-uami` |
 | `AzureSignalRConnectionString` | Optional for polling-only development; required for live SignalR | Connection string of `signalr-groupt-chaoscomposer-dev` |
 
-Leave the Cosmos placeholders empty for liveness-only local development.
+The example leaves the Cosmos endpoint, database and container empty. Set them explicitly in your ignored local.settings.json before connecting to shared cloud development resources. Leave them empty for liveness-only local development.
 The Cosmos repository requires explicit settings and uses Entra ID. Local
 host storage uses `UseDevelopmentStorage=true` with Azurite.
 
