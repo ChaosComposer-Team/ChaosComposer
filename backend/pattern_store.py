@@ -208,7 +208,7 @@ class CosmosChainRepository:
             ))
 
 
-def create_chain_document(repo: ChainRepository, session_code: str, chain_id: str, original_prompt: str) -> dict[str, Any]:
+def create_chain_document(repo: ChainRepository, session_code: str, chain_id: str, original_prompt: str, *, automatically_generated: bool = False) -> dict[str, Any]:
     """Creates a new musical chain matching sample_chain_doc.json."""
     chain_doc = {
         "id": chain_id,
@@ -216,12 +216,13 @@ def create_chain_document(repo: ChainRepository, session_code: str, chain_id: st
         "type": "chain",
         "session_code": session_code,
         "original_prompt": original_prompt,
+        "prompt_automatically_generated": automatically_generated,
         "versions": [],
     }
     repo.save_chain(chain_doc)
     return chain_doc
 
-def record_pattern_submission(repo: ChainRepository, session_code: str, player_id: str, player_name: str, request: SubmitPatternRequest) -> dict[str, Any]:
+def record_pattern_submission(repo: ChainRepository, session_code: str, player_id: str, player_name: str, request: SubmitPatternRequest, *, automatically_generated: bool = False) -> dict[str, Any]:
     """Checks and adds a new pattern version without overwriting previous versions."""
     validate_musical_pattern(request.pattern)
     incoming_pattern = request.pattern.model_dump()
@@ -232,6 +233,7 @@ def record_pattern_submission(repo: ChainRepository, session_code: str, player_i
         "player_id": player_id,
         "player_name": player_name,
         "pattern": incoming_pattern,
+        "automatically_generated": automatically_generated,
     }
     for attempt in range(3):
         chain_doc = repo.get_chain(session_code, request.chain_id)
@@ -239,7 +241,7 @@ def record_pattern_submission(repo: ChainRepository, session_code: str, player_i
             raise NotFoundError(f"Chain '{request.chain_id}' not found in session '{session_code}'.")
         versions: list[dict[str, Any]] = chain_doc["versions"]
         for existing in versions:
-            if existing["submission_id"] == request.submission_id:
+            if existing["submission_id"] == request.submission_id and bool(existing.get("automatically_generated")) == automatically_generated:
                 if (
                     existing["player_id"] == player_id
                     and existing["round"] == request.expected_round
@@ -288,10 +290,10 @@ def get_session_reveal(repo: ChainRepository, session_code: str) -> RevealRespon
         if not versions:
             raise ConflictError(f"Chain '{doc['id']}' has no saved versions to reveal.")
         stages = [
-            StageResult(version_id=v["version_id"], round=v["round"], player_id=v["player_id"], player_name=v["player_name"], pattern=MusicalPattern.model_validate(v["pattern"]))
+            StageResult(version_id=v["version_id"], round=v["round"], player_id=v["player_id"], player_name=v["player_name"], pattern=MusicalPattern.model_validate(v["pattern"]), automatically_generated=v.get("automatically_generated", False))
             for v in sorted(versions, key=lambda x: x["round"])
         ]
-        chain_results.append(ChainResult(chain_id=doc["id"], original_prompt=doc["original_prompt"], stages=stages, final_version_id=stages[-1].version_id))
+        chain_results.append(ChainResult(chain_id=doc["id"], original_prompt=doc["original_prompt"], stages=stages, final_version_id=stages[-1].version_id, prompt_automatically_generated=doc.get("prompt_automatically_generated", False)))
     return RevealResponse(session_code=session_code, chains=chain_results)
 
 def required_cosmos_setting(name: str) -> str:
