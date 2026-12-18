@@ -94,7 +94,7 @@ npm run dev
 Open the local URL printed by Vite. Toggle steps with a mouse, or focus a step
 with Tab and use Space or Enter. Play loops the 16 steps as one bar of 4/4.
 Stop cancels queued notes and the next Play starts from step 1. Tempo accepts
-30â€“300 BPM, including fractional values. Edits affect upcoming audio within
+30–300 BPM, including fractional values. Edits affect upcoming audio within
 the 100 ms scheduling window. Playback stops when the tab is hidden.
 
 Save in browser stores one pattern using localStorage. Load saved restores it,

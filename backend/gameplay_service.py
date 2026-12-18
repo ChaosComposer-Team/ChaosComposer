@@ -648,7 +648,7 @@ def execute_submit_prompt(
     try:
         prompt = SubmitPromptRequest.model_validate(req.get_json()).prompt
     except (ValueError, ValidationError):
-        return json_error("unprocessable_content", "Prompt must contain 1â€“500 characters.", 422)
+        return json_error("unprocessable_content", "Prompt must contain 1-500 characters.", 422)
 
     try:
         room_doc = room_repo.get_room(session_code)

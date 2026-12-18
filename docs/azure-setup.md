@@ -64,16 +64,16 @@ The Azure Functions project lives in **`backend/`**, not the repository root.
 
 ```text
 CloudGroupT/
-â”œâ”€â”€ backend/
-â”‚   â”œâ”€â”€ function_app.py
-â”‚   â”œâ”€â”€ host.json
-â”‚   â”œâ”€â”€ requirements.txt
-â”‚   â”œâ”€â”€ pattern_store.py
-â”‚   â”œâ”€â”€ models.py
-â”‚   â””â”€â”€ .funcignore
-â”œâ”€â”€ frontend/
-â””â”€â”€ docs/
-    â””â”€â”€ azure-setup.md
+├── backend/
+│   ├── function_app.py
+│   ├── host.json
+│   ├── requirements.txt
+│   ├── pattern_store.py
+│   ├── models.py
+│   └── .funcignore
+├── frontend/
+└── docs/
+    └── azure-setup.md
 ```
 
 Cloud Function App settings include these names:
