@@ -147,11 +147,11 @@ def test_deadline_timer_processes_bounded_repository_batch(functions, monkeypatc
 
 def test_expired_state_refresh_reconciles_only_after_membership_check(functions, monkeypatch):
     from datetime import datetime, timedelta, timezone
-    from models import SessionState
+    from models import GameStatus, SessionState
     old = SessionState(session_code="K7QX", status="prompt_submission", state_version=1,
                        current_round=0, total_rounds=4, players=[], prompted_player_ids=[], submitted_player_ids=[],
                        round_deadline=datetime.now(timezone.utc) - timedelta(seconds=1))
-    current = old.model_copy(update={"status": "composing", "state_version": 2, "current_round": 1})
+    current = old.model_copy(update={"status": GameStatus.composing, "state_version": 2, "current_round": 1})
     room_repo, chain_repo = Mock(), Mock()
     reconcile = Mock(return_value=(current, []))
     monkeypatch.setattr(function_app, "get_gameplay_room_repository", lambda: room_repo)
