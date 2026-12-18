@@ -1,13 +1,16 @@
 # ChaosComposer beat sequencer
 
-Person 6's standalone React prototype runs at the frontend's main URL.
+ChaosComposer's React application includes the multiplayer lobby, prompt
+submission and music editor, as well as the standalone Beat lab.
 
-## Phase 2 music editor
+## Phase 2 game flow
 
-Select **Open game editor** to connect with a room code, player ID and player
-token returned by the room create/join APIs. Credentials stay in React memory.
-Requests send the token in the `X-Player-Token` header. The form is a manual handoff
-while the other team members build the room, lobby and prompt pages.
+Create or join a room, ready up, and let the host start the game. The prompt
+screen validates trimmed prompts of 1–500 characters, shows the server deadline
+and submission progress, and opens the existing music editor when composing
+starts. Requests send the player token in the `X-Player-Token` header.
+Credentials and unresolved prompt retries are stored for the current tab;
+the backend remains authoritative.
 
 The lobby can mount the editor directly with its authenticated session:
 
@@ -46,11 +49,14 @@ Retries, including after reloading and reconnecting with the same credentials
 in the same tab, reuse the saved ID and payload. Validation rejection unlocks
 editing. Tokens are excluded from the saved submission and pattern export.
 
-All three editor routes have backend handlers in `backend/function_app.py`
-at `392332a`. Starting a new game through the public API still depends on
-`POST /api/sessions/{session_code}/start` and
-`POST /api/sessions/{session_code}/prompts`, which return HTTP 501 at that
-revision. The editor polls room state to detect round changes.
+The backend implements start, prompt submission, assignments and pattern
+submission. All genuine submissions advance immediately; expired phases are
+reconciled by the server's timer using labelled fallbacks. The editor polls
+room state to detect round changes.
+
+Hosted frontend deployment uses the existing public `VITE_API_BASE_URL`
+configuration and the Azure Storage static website described in the
+[Azure setup runbook](../docs/azure-setup.md).
 
 ### Verify the editor independently
 
@@ -72,7 +78,7 @@ the composing phase.
 
 ## Run and check
 
-Use Node.js 22.12 or newer, then run these commands from `frontend`.
+Use Node.js 22.22.2 or a compatible newer release, then run these commands from `frontend`.
 
 ```sh
 npm ci
@@ -82,7 +88,7 @@ npm run dev
 Open the local URL printed by Vite. Toggle steps with a mouse, or focus a step
 with Tab and use Space or Enter. Play loops the 16 steps as one bar of 4/4.
 Stop cancels queued notes and the next Play starts from step 1. Tempo accepts
-30–300 BPM, including fractional values. Edits affect upcoming audio within
+30â€“300 BPM, including fractional values. Edits affect upcoming audio within
 the 100 ms scheduling window. Playback stops when the tab is hidden.
 
 Save in browser stores one pattern using localStorage. Load saved restores it,
