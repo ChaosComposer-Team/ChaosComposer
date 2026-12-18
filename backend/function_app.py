@@ -515,6 +515,6 @@ def process_expired_games(timer: func.TimerRequest) -> None:
         try:
             _, events = reconcile_room(code, room_repo, chain_repo, expired_only=True, now=now)
             emit_signalr_messages(GameNotifications(), events)
-        except (CosmosStoreError, ConflictError, NotFoundError, ValueError) as exc:
+        except (CosmosStoreError, ConflictError, NotFoundError, ValueError, KeyError, TypeError) as exc:
             # A failed room must not prevent the rest of the bounded batch from progressing.
             logger.warning("Deadline reconciliation deferred (%s).", type(exc).__name__)

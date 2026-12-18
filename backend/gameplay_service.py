@@ -317,6 +317,8 @@ def _reconcile_patterns(game: GameState, room_doc: dict[str, Any], chain_repo: C
         if chain is None:
             raise NotFoundError(f"Chain '{chain_id}' not found.")
         versions = chain["versions"]
+        if len(versions) < game.current_round - 1:
+            raise ConflictError("A previous round's pattern version is missing.")
         if len(versions) < game.current_round and expired:
             pattern = (
                 MusicalPattern(tempo=120, tracks=[PatternTrack(instrument="kick", steps=[False] * 16)])
@@ -361,7 +363,15 @@ def _reconcile_patterns(game: GameState, room_doc: dict[str, Any], chain_repo: C
     return [build_state_changed_message(game, "pattern_submitted")] if added else []
 
 
-def reconcile_room(session_code: str, room_repo: RoomRepository, chain_repo: ChainRepository, *, expired_only: bool = False, now: datetime | None = None, expected_version: int | None = None) -> tuple[SessionState, list[dict[str, Any]]]:
+def reconcile_room(
+    session_code: str,
+    room_repo: RoomRepository,
+    chain_repo: ChainRepository,
+    *,
+    expired_only: bool = False,
+    now: datetime | None = None,
+    expected_version: int | None = None,
+) -> tuple[SessionState, list[dict[str, Any]]]:
     """Reconcile durable contributions before conditionally advancing room state.
 
     Each chain slot is immutable once created. A failed room save can be retried
