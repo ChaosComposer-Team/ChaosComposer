@@ -79,7 +79,7 @@ def test_readiness_returns_safe_error_for_failed_credentials(functions, monkeypa
 
 
 
-def test_openapi_lists_health_and_marks_gameplay_as_planned(functions):
+def test_openapi_lists_current_gameplay_and_authenticated_negotiate(functions):
     request = func.HttpRequest(method="GET", url="/api/openapi.json", body=b"")
 
     response = functions["openapi_json"].get_user_function()(request)
@@ -87,8 +87,10 @@ def test_openapi_lists_health_and_marks_gameplay_as_planned(functions):
 
     assert response.status_code == 200
     assert "200" in spec["paths"]["/api/health"]["get"]["responses"]
-    assert "501" in spec["paths"]["/api/sessions"]["post"]["responses"]
-    assert "return 501" in spec["info"]["description"]
+    assert "201" in spec["paths"]["/api/sessions"]["post"]["responses"]
+    assert "/api/negotiate" not in spec["paths"]
+    assert "/api/sessions/{session_code}/realtime/negotiate" in spec["paths"]
+    assert "negotiate" not in functions
 
 
 def test_start_prompt_and_advance_routes_are_wired_with_signalr_bindings(functions, monkeypatch):

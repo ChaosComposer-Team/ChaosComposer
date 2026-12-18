@@ -10,7 +10,7 @@ from models import (
     ErrorResponse, CreateSessionRequest, JoinSessionRequest, SessionCreated,
     PlayerCredentials, SessionState, ReadyRequest, StartGameRequest,
     SubmitPromptRequest, AssignmentResponse, SubmitPatternRequest,
-    AdvanceRoundRequest, RevealResponse, NegotiateRequest, NegotiateResponse,
+    AdvanceRoundRequest, RevealResponse,
     SessionStatus,
 )
 from typing import Any, Literal
@@ -87,11 +87,11 @@ def documented_responses(model: type[BaseModel], success: int = 200, errors: tup
         200: "Successful response", 201: "Created", 401: "Missing or invalid player token",
         403: "Caller is not permitted to perform this action", 404: "Room not found",
         409: "State, round, assignment or duplicate-request conflict",
-        422: "Invalid request data", 501: "Stub only: endpoint not implemented yet",
+        422: "Invalid request data", 503: "Dependency temporarily unavailable",
     }
     result: dict[int | Literal["default"], Any] = {success: {"description": descriptions[success], "content": {
         "application/json": {"schema": inline_schema(model)}}}}
-    for status in sorted(set(errors) | {501}):
+    for status in sorted(set(errors)):
         result[status] = {"description": descriptions[status], "content": {
             "application/json": {"schema": inline_schema(ErrorResponse)}}}
     return result
@@ -166,7 +166,7 @@ def cosmos_readiness(req: func.HttpRequest) -> func.HttpResponse:
 def openapi_json(req: func.HttpRequest) -> func.HttpResponse:
     spec = get_openapi_json(
         title="ChaosComposer API",
-        description="Session and negotiate operations return 501. Their schemas describe the planned gameplay API.",
+        description="Multiplayer game API with authenticated, room-scoped gameplay and real-time updates.",
     )
     return func.HttpResponse(spec, mimetype="application/json")
 
@@ -464,6 +464,15 @@ def _validate_realtime_member(req: func.HttpRequest):
     connectionStringSetting='AzureSignalRConnectionString',
     userId='{query.player_id}',
 )
+@openapi(
+    summary="Negotiate an authenticated room connection",
+    description="Validate the player token, room membership and requested player_id before returning a SignalR client token.",
+    route="/api/sessions/{session_code}/realtime/negotiate", method="post",
+    parameters=PLAYER_TOKEN + [{"name": "player_id", "in": "query", "required": True, "schema": {"type": "string"}}],
+    responses={200: {"description": "SignalR client URL and accessToken"}, 401: {"description": "Invalid player token"},
+               403: {"description": "Player mismatch"}, 404: {"description": "Room not found"}, 503: {"description": "Realtime unavailable"}},
+    tags=["realtime"],
+)
 def lobby_negotiate(req: func.HttpRequest, connectionInfo) -> func.HttpResponse:
     if not realtime_available():
         return json_error('realtime_disabled', 'SignalR is not configured.', 503)
@@ -493,33 +502,4 @@ def lobby_subscribe(req: func.HttpRequest) -> func.HttpResponse:
         return json_error('realtime_unavailable', 'Unable to subscribe to room updates.', 503)
     return func.HttpResponse(
         json.dumps({'subscribed': True}), mimetype='application/json',
-    )
-
-
-@app.route(route='negotiate', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
-@app.generic_input_binding(
-    arg_name="connectionInfo", 
-    type="signalRConnectionInfo", 
-    hubName="gamehub", 
-    connectionStringSetting="AzureSignalRConnectionString"
-)
-@openapi(
-    summary='Get room-scoped SignalR connection details',
-    description='Optional live-update transport. Authenticate player membership in requested room and scope delivery server-side to that room. Publish only state-change notifications, never tokens, hidden prompts or musical histories. Clients refetch state/assignment; polling remains a valid MVP alternative.',
-    route='/api/negotiate', method='post',
-    parameters=PLAYER_TOKEN,
-    requests=NegotiateRequest,
-    responses=documented_responses(NegotiateResponse, success=200, errors=(401, 403, 404, 422)),
-    tags=['realtime'],
-)
-
-def negotiate(req: func.HttpRequest, connectionInfo) -> func.HttpResponse:
-    info = json.loads(connectionInfo)
-    return func.HttpResponse(
-        body=json.dumps({
-            "url": info["url"],
-            "access_token": info["accessToken"],
-        }),
-        mimetype="application/json",
-        status_code=200,
     )
