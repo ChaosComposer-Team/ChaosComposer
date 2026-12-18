@@ -6,24 +6,32 @@ import MusicEditor from './game/MusicEditor'
 import type { PlayerSession } from './game/api'
 import LobbyEntry from './lobby/LobbyEntry'
 import LobbyRoom from './lobby/LobbyRoom'
-import { clearLobbySession, readLobbySession, saveLobbySession } from './lobby/session'
+import { clearLobbySession, clearPendingPrompt, readLobbySession, saveLobbySession } from './lobby/session'
 
 type Screen = 'home' | 'room' | 'studio' | 'editor'
 
 function App() {
   const [session, setSession] = useState<PlayerSession | null>(readLobbySession)
   const [screen, setScreen] = useState<Screen>(session ? 'room' : 'home')
+  const [autoOpenEditor, setAutoOpenEditor] = useState(true)
 
   function onJoined(next: PlayerSession) {
     saveLobbySession(next)
     setSession(next)
+    setAutoOpenEditor(true)
     setScreen('room')
   }
 
   function exitRoom() {
+    if (session) clearPendingPrompt(session)
     clearLobbySession()
     setSession(null)
     setScreen('home')
+  }
+
+  function openRoom() {
+    if (screen === 'editor') setAutoOpenEditor(false)
+    setScreen(session ? 'room' : 'home')
   }
 
   return (
@@ -32,7 +40,7 @@ function App() {
         <button
           type="button"
           className="arcade-brand"
-          onClick={() => setScreen(session ? 'room' : 'home')}
+          onClick={openRoom}
           aria-label="ChaosComposer home"
         >
           <span className="arcade-brand-symbol" aria-hidden="true">♫</span>
@@ -42,7 +50,7 @@ function App() {
           <button
             type="button"
             className={screen !== 'studio' ? 'arcade-nav-active' : ''}
-            onClick={() => setScreen(session ? 'room' : 'home')}
+            onClick={openRoom}
           >
             Rooms
           </button>
@@ -64,6 +72,7 @@ function App() {
           session={session}
           onExit={exitRoom}
           onOpenEditor={() => setScreen('editor')}
+          autoOpenEditor={autoOpenEditor}
         />
       )}
 
@@ -99,7 +108,7 @@ function App() {
 
       {screen === 'editor' && session && (
         <main className="container arcade-legacy">
-          <button type="button" className="arcade-back" onClick={() => setScreen('room')}>
+          <button type="button" className="arcade-back" onClick={openRoom}>
             ← Back to room
           </button>
           <MusicEditor session={session} />
