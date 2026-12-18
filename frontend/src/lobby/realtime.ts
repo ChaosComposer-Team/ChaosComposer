@@ -58,13 +58,18 @@ export function connectLobbyRealtime(session: PlayerSession, handlers: Handlers)
       })
       if (!response.ok) throw new Error('Real-time status unavailable')
       const config = (await response.json()) as { enabled?: boolean }
-      if (!config.enabled || stopped) return
+      if (stopped) return
+      if (!config.enabled) {
+        scheduleRetry()
+        return
+      }
 
       // Azure Functions uses query.player_id to set the SignalR user ID,
       // but only returns an access token after authenticating X-Player-Token.
       const conn = new HubConnectionBuilder()
         .withUrl(`${base}?player_id=${encodeURIComponent(session.player_id)}`, {
           headers: { 'X-Player-Token': session.player_token },
+          withCredentials: false,
         })
         .withAutomaticReconnect([0, 2000, 5000, 10000])
         .configureLogging(LogLevel.Error)

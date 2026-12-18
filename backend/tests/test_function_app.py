@@ -79,7 +79,7 @@ def test_readiness_returns_safe_error_for_failed_credentials(functions, monkeypa
 
 
 
-def test_openapi_lists_health_and_marks_gameplay_as_planned(functions):
+def test_openapi_lists_current_gameplay_and_authenticated_negotiate(functions):
     request = func.HttpRequest(method="GET", url="/api/openapi.json", body=b"")
 
     response = functions["openapi_json"].get_user_function()(request)
@@ -87,14 +87,16 @@ def test_openapi_lists_health_and_marks_gameplay_as_planned(functions):
 
     assert response.status_code == 200
     assert "200" in spec["paths"]["/api/health"]["get"]["responses"]
-    assert "501" in spec["paths"]["/api/sessions"]["post"]["responses"]
-    assert "return 501" in spec["info"]["description"]
+    assert "201" in spec["paths"]["/api/sessions"]["post"]["responses"]
+    assert "/api/negotiate" not in spec["paths"]
+    assert "/api/sessions/{session_code}/realtime/negotiate" in spec["paths"]
+    assert "negotiate" not in functions
 
 
-def test_start_prompt_and_advance_routes_are_wired_with_signalr_bindings(functions, monkeypatch):
+def test_start_prompt_and_advance_routes_send_best_effort_notifications(functions, monkeypatch):
     for fn_name in ("start_session", "submit_prompt", "advance_round"):
         bindings = [b.get_dict_repr() for b in functions[fn_name].get_bindings()]
-        assert any(b.get("type") == "signalR" and b.get("name") == "signalRMessages" for b in bindings)
+        assert not any(b.get("type") == "signalR" for b in bindings)
 
     monkeypatch.setattr(function_app, "get_gameplay_room_repository", lambda: Mock())
     monkeypatch.setattr(function_app, "get_chain_repository", lambda: Mock())
@@ -107,18 +109,60 @@ def test_start_prompt_and_advance_routes_are_wired_with_signalr_bindings(functio
     monkeypatch.setattr(function_app, "execute_advance_round", advance_mock)
 
     out = Mock()
+    monkeypatch.setattr(function_app, "GameNotifications", lambda: out)
     req = func.HttpRequest(method="POST", url="/api/sessions/k7qx/start", route_params={"session_code": "k7qx"}, body=b"{}")
 
-    assert functions["start_session"].get_user_function()(req, out).status_code == 200
+    assert functions["start_session"].get_user_function()(req).status_code == 200
     assert start_mock.call_args.kwargs["session_code"] == "K7QX"
+    assert start_mock.call_args.kwargs["signalr_out"] is out
 
-    assert functions["submit_prompt"].get_user_function()(req, out).status_code == 200
+    assert functions["submit_prompt"].get_user_function()(req).status_code == 200
     assert prompt_mock.call_args.kwargs["session_code"] == "K7QX"
+    assert prompt_mock.call_args.kwargs["signalr_out"] is out
 
-    assert functions["advance_round"].get_user_function()(req, out).status_code == 200
+    assert functions["advance_round"].get_user_function()(req).status_code == 200
     assert advance_mock.call_args.kwargs["session_code"] == "K7QX"
+    assert advance_mock.call_args.kwargs["signalr_out"] is out
 
     bad_req = func.HttpRequest(method="POST", url="/api/sessions/bad!/start", route_params={"session_code": "bad!"}, body=b"{}")
-    assert functions["start_session"].get_user_function()(bad_req, out).status_code == 404
-    assert functions["submit_prompt"].get_user_function()(bad_req, out).status_code == 404
-    assert functions["advance_round"].get_user_function()(bad_req, out).status_code == 404
+    assert functions["start_session"].get_user_function()(bad_req).status_code == 404
+    assert functions["submit_prompt"].get_user_function()(bad_req).status_code == 404
+    assert functions["advance_round"].get_user_function()(bad_req).status_code == 404
+
+
+def test_deadline_timer_processes_bounded_repository_batch(functions, monkeypatch):
+    trigger = functions["process_expired_games"].get_trigger().get_dict_repr()
+    assert trigger["type"] == "timerTrigger"
+    assert trigger["schedule"] == "*/15 * * * * *"
+    rooms, chains = Mock(), Mock()
+    rooms.expired_room_codes.return_value = ["K7QX", "ABCD"]
+    reconciliation = Mock(side_effect=[CosmosAccessError("temporary error"), (Mock(), [])])
+    monkeypatch.setattr(function_app, "get_gameplay_room_repository", lambda: rooms)
+    monkeypatch.setattr(function_app, "get_chain_repository", lambda: chains)
+    monkeypatch.setattr(function_app, "reconcile_room", reconciliation)
+    functions["process_expired_games"].get_user_function()(Mock())
+    assert [call.args[0] for call in reconciliation.call_args_list] == ["K7QX", "ABCD"]
+    assert all(call.kwargs["expired_only"] for call in reconciliation.call_args_list)
+
+
+def test_expired_state_refresh_reconciles_only_after_membership_check(functions, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from models import GameStatus, SessionState
+    old = SessionState(session_code="K7QX", status="prompt_submission", state_version=1,
+                       current_round=0, total_rounds=4, players=[], prompted_player_ids=[], submitted_player_ids=[],
+                       round_deadline=datetime.now(timezone.utc) - timedelta(seconds=1))
+    current = old.model_copy(update={"status": GameStatus.composing, "state_version": 2, "current_round": 1})
+    room_repo, chain_repo = Mock(), Mock()
+    reconcile = Mock(return_value=(current, []))
+    monkeypatch.setattr(function_app, "get_gameplay_room_repository", lambda: room_repo)
+    monkeypatch.setattr(function_app, "get_chain_repository", lambda: chain_repo)
+    monkeypatch.setattr(function_app, "reconcile_room", reconcile)
+    handler = Mock(side_effect=[func.HttpResponse(status_code=401), func.HttpResponse(old.model_dump_json(), status_code=200)])
+    monkeypatch.setattr(function_app, "run_player_handler", handler)
+    req = func.HttpRequest(method="GET", url="/api/sessions/K7QX", body=b"")
+    assert functions["get_session"].get_user_function()(req).status_code == 401
+    reconcile.assert_not_called()
+    response = functions["get_session"].get_user_function()(req)
+    assert json.loads(response.get_body())["status"] == "composing"
+    assert reconcile.call_args.args == ("K7QX", room_repo, chain_repo)
+    assert reconcile.call_args.kwargs["expired_only"] is True

@@ -23,4 +23,5 @@ __azurite_db*__.json
 *.log
 *.zip
 README.md
-swagger.html
+README_macos.md
+scripts/
