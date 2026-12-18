@@ -26,7 +26,7 @@ beforeEach(() => {
   sessionStorage.clear()
   room = {
     session_code: 'BEAT', status: 'composing', state_version: 4,
-    current_round: 1, total_rounds: 4,
+    current_round: 1, total_rounds: 4, max_players: 6, round_deadline: null,
     players: ['sam', 'alex', 'jo', 'riley'].map((player_id) => ({ player_id, name: player_id, is_host: player_id === 'sam', is_ready: true })),
     submitted_player_ids: [], prompted_player_ids: ['sam', 'alex', 'jo', 'riley'],
   }
