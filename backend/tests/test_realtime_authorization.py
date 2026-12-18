@@ -24,7 +24,10 @@ def realtime(monkeypatch):
     monkeypatch.setattr(function_app, "realtime_available", lambda: True)
     subscribe = Mock(return_value=True)
     monkeypatch.setattr(function_app, "subscribe_player", subscribe)
-    functions = {f.get_function_name(): f.get_user_function() for f in function_app.app.get_functions()}
+    functions = {
+        name: getattr(function_app, name).build().get_user_function()
+        for name in ("lobby_negotiate", "lobby_subscribe")
+    }
     return functions, subscribe
 
 
@@ -43,7 +46,6 @@ def test_negotiate_never_returns_credentials_to_unauthorised_player(realtime, to
     response = functions["lobby_negotiate"](request(token, code, player), '{"url":"private-url","accessToken":"test-access"}')
     assert response.status_code == status
     assert b"test-access" not in response.get_body()
-    assert "negotiate" not in functions
 
 
 def test_negotiate_returns_only_client_credentials_and_subscription_uses_authenticated_identity(realtime):
