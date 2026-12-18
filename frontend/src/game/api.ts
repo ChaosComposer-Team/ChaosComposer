@@ -13,6 +13,8 @@ export interface SessionState {
   state_version: number
   current_round: number
   total_rounds: number
+  max_players: number
+  round_deadline: string | null
   players: { player_id: string; name: string; is_host: boolean; is_ready: boolean }[]
   prompted_player_ids: string[]
   submitted_player_ids: string[]
@@ -78,6 +80,10 @@ export class GameApi {
 
   getSession(signal: AbortSignal): Promise<SessionState> {
     return this.request('', signal)
+  }
+
+  submitPrompt(prompt: string, signal: AbortSignal): Promise<SessionState> {
+    return this.request('/prompts', signal, { prompt: prompt.trim() })
   }
 
   async getAssignment(signal: AbortSignal): Promise<Assignment> {

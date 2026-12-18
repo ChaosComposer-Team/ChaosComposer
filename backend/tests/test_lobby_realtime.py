@@ -3,6 +3,7 @@ import json
 from unittest.mock import patch
 
 from lobby_realtime import (
+    GameNotifications,
     _make_jwt, notify_room_changed, realtime_available,
     subscribe_player, unsubscribe_player,
 )
@@ -77,3 +78,4 @@ def test_notification_failure_never_breaks_http_flow(monkeypatch):
     )
     with patch('lobby_realtime.urlopen', side_effect=OSError('service down')):
         assert notify_room_changed('ABCD', 'player_left') is False
+        GameNotifications().set(json.dumps([{"groupName": "ABCD", "target": "stateChanged", "arguments": [{"state_version": 5}]}]))

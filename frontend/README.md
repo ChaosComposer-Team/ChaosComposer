@@ -1,13 +1,16 @@
 # ChaosComposer beat sequencer
 
-Person 6's standalone React prototype runs at the frontend's main URL.
+ChaosComposer's React application includes the multiplayer lobby, prompt
+submission and music editor, as well as the standalone Beat lab.
 
-## Phase 2 music editor
+## Phase 2 game flow
 
-Select **Open game editor** to connect with a room code, player ID and player
-token returned by the room create/join APIs. Credentials stay in React memory.
-Requests send the token in the `X-Player-Token` header. The form is a manual handoff
-while the other team members build the room, lobby and prompt pages.
+Create or join a room, ready up, and let the host start the game. The prompt
+screen validates trimmed prompts of 1–500 characters, shows the server deadline
+and submission progress, and opens the existing music editor when composing
+starts. Requests send the player token in the `X-Player-Token` header.
+Credentials and unresolved prompt retries are stored for the current tab;
+the backend remains authoritative.
 
 The lobby can mount the editor directly with its authenticated session:
 
@@ -46,11 +49,14 @@ Retries, including after reloading and reconnecting with the same credentials
 in the same tab, reuse the saved ID and payload. Validation rejection unlocks
 editing. Tokens are excluded from the saved submission and pattern export.
 
-All three editor routes have backend handlers in `backend/function_app.py`
-at `392332a`. Starting a new game through the public API still depends on
-`POST /api/sessions/{session_code}/start` and
-`POST /api/sessions/{session_code}/prompts`, which return HTTP 501 at that
-revision. The editor polls room state to detect round changes.
+The backend implements start, prompt submission, assignments and pattern
+submission. All genuine submissions advance immediately; expired phases are
+reconciled by the server's timer using labelled fallbacks. The editor polls
+room state to detect round changes.
+
+Hosted frontend deployment uses the existing public `VITE_API_BASE_URL`
+configuration and the Azure Storage static website described in the
+[Azure setup runbook](../docs/azure-setup.md).
 
 ### Verify the editor independently
 
@@ -72,7 +78,13 @@ the composing phase.
 
 ## Run and check
 
-Use Node.js 22.12 or newer, then run these commands from `frontend`.
+Use Node.js 22.22.2 or a compatible newer release, then run these commands from `frontend`.
+
+On Windows, if `npm config get os` reports `linux`, restore native Windows
+optional dependencies by running `npm ci --os=win32 --cpu=x64` on an x64 PC.
+If the global Node installation is older, use
+`npm exec --yes --package=node@22.22.2 -c 'npm test && npm run lint && npm run build'`
+to execute the checks with an isolated compatible runtime.
 
 ```sh
 npm ci
