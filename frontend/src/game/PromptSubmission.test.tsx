@@ -136,6 +136,26 @@ describe('prompt submission', () => {
     await waitFor(() => expect(invalid).toHaveBeenCalledOnce())
   })
 
+  it.each([409, 503])('retains the submitted text and refreshes state on HTTP %s', async (status) => {
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status }))
+    render(<Harness />)
+    change('Original prompt')
+    fireEvent.click(screen.getByRole('button', { name: 'Submit prompt' }))
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(readPendingPrompt(session)).toBe('Original prompt')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect((screen.getByLabelText('Your prompt') as HTMLTextAreaElement).readOnly).toBe(true)
+  })
+
+  it('reports an unauthorised submission without replacing the pending text', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 403 }))
+    render(<Harness />)
+    change('A forest')
+    fireEvent.click(screen.getByRole('button', { name: 'Submit prompt' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('not authorised')
+    expect(readPendingPrompt(session)).toBe('A forest')
+  })
+
   it('shows accepted status when reloaded and never displays the form again', () => {
     accept()
     render(<Harness />)

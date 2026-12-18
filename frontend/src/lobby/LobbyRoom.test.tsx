@@ -3,6 +3,8 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import LobbyRoom from './LobbyRoom'
 import type { SessionState } from '../game/api'
+import App from '../App'
+import { saveLobbySession } from './session'
 
 const realtime = vi.hoisted(() => ({ callback: () => {}, online: (() => {}) as (online: boolean) => void, stop: vi.fn(), connect: vi.fn() }))
 vi.mock('./realtime', () => ({
@@ -13,6 +15,7 @@ vi.mock('./realtime', () => ({
     return realtime.stop
   },
 }))
+vi.mock('../game/MusicEditor', () => ({ default: () => <h1>Music editor connected</h1> }))
 
 const session = { session_code: 'K7QX', player_id: 'p1', player_token: 'test-token' }
 let state: SessionState
@@ -58,4 +61,14 @@ it('polls while SignalR is unavailable and transitions after the final prompt', 
   await act(async () => vi.advanceTimersByTimeAsync(5000))
   expect(openEditor).toHaveBeenCalledOnce()
   expect(fetchMock).toHaveBeenCalledTimes(2)
+})
+
+it('restores an accepted prompt on app refresh and mounts the existing editor when composing begins', async () => {
+  saveLobbySession(session)
+  render(<App />)
+  expect(await screen.findByText('Prompt submitted!')).toBeTruthy()
+  state = { ...state, status: 'composing', current_round: 1, state_version: 4 }
+  await act(async () => realtime.callback())
+  expect(await screen.findByRole('heading', { name: 'Music editor connected' })).toBeTruthy()
+  expect(realtime.stop).toHaveBeenCalledOnce()
 })
