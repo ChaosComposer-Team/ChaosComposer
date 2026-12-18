@@ -19,7 +19,6 @@ from game.lifecycle import (
     begin_round_transition,
     complete_round_transition,
     get_player_assignment,
-    record_player_submission,
     start_game,
     start_composing
 )
@@ -35,6 +34,8 @@ from models import (
     StartGameRequest,
     AdvanceRoundRequest,
     SubmitPromptRequest,
+    MusicalPattern,
+    PatternTrack,
 )
 from pattern_store import (
     ChainRepository,
@@ -114,6 +115,22 @@ class CosmosRoomRepository:
                 )
             except CosmosAccessConditionFailedError:
                 raise StaleRoomError("Room state changed concurrently.") from None
+
+    def expired_room_codes(self, now: datetime) -> list[str]:
+        # The default Cosmos indexing policy covers type, status and deadline.
+        # Limit each pass; the next timer invocation handles remaining rooms.
+        with cosmos_operation():
+            return list(self._container.query_items(
+                query="""SELECT TOP 24 VALUE c.roomId FROM c
+                    WHERE c.type = 'room' AND (
+                        (c.state.status IN ('prompt_submission', 'composing')
+                            AND c.state.round_deadline <= @now)
+                        OR c.state.status = 'transitioning')
+                    ORDER BY c.state.round_deadline""",
+                parameters=[{"name": "@now", "value": now.isoformat()}],
+                enable_cross_partition_query=True,
+                max_item_count=24,
+            ))
 
 
 def get_room_repository() -> CosmosRoomRepository:
@@ -238,7 +255,7 @@ def _is_exact_persisted_retry(
         return False
     incoming_pattern = submit_req.pattern.model_dump()
     for existing in chain_doc.get("versions", []):
-        if existing["submission_id"] == submit_req.submission_id:
+        if existing["submission_id"] == submit_req.submission_id and not existing.get("automatically_generated", False):
             if (
                 existing["player_id"] == player_id
                 and existing["round"] == submit_req.expected_round
@@ -247,6 +264,136 @@ def _is_exact_persisted_retry(
                 return True
             raise ConflictError("Conflicting reuse of submission_id with different data.")
     return False
+
+
+FALLBACK_PROMPT = "Compose a musical adventure through a mysterious world."
+
+
+def deadline_expired(game: GameState, now: datetime) -> bool:
+    return game.round_deadline is not None and game.round_deadline <= now
+
+
+def _prompt_chain_id(game: GameState, player_id: str) -> str:
+    return f"chain_{game.player_order.index(player_id) + 1}"
+
+
+def _reconcile_prompts(game: GameState, chain_repo: ChainRepository, expired: bool) -> list[dict[str, Any]]:
+    previous = len(game.prompt_chain_ids)
+    for player_id in game.player_order:
+        chain_id = game.prompt_chain_ids.get(player_id) or _prompt_chain_id(game, player_id)
+        chain = chain_repo.get_chain(game.id, chain_id)
+        if chain is None and expired:
+            try:
+                create_chain_document(chain_repo, game.id, chain_id, FALLBACK_PROMPT, automatically_generated=True)
+            except ConflictError:
+                # A concurrent genuine submission or timer won the create.
+                if chain_repo.get_chain(game.id, chain_id) is None:
+                    raise
+            chain = chain_repo.get_chain(game.id, chain_id)
+        if chain is not None:
+            game.prompt_chain_ids[player_id] = chain_id
+        elif player_id in game.prompt_chain_ids:
+            raise ConflictError("A recorded prompt chain is missing.")
+    added = len(game.prompt_chain_ids) - previous
+    game.state_version += added
+    if set(game.prompt_chain_ids) == set(game.player_order):
+        start_composing(game)
+        return [build_state_changed_message(game, "composing_started")]
+    return [build_state_changed_message(game, "prompt_submitted")] if added else []
+
+
+def _reconcile_patterns(game: GameState, room_doc: dict[str, Any], chain_repo: ChainRepository, expired: bool) -> list[dict[str, Any]]:
+    recovering = game.phase == GamePhase.TRANSITIONING
+    if recovering:
+        game.phase = GamePhase.COMPOSING  # Resolve the interrupted round's assignments.
+    previous = set(game.submitted_player_ids)
+    persisted = set()
+    for player in (room_doc.get("state") or room_doc)["players"]:
+        player_id = player.get("player_id") or player["id"]
+        if player_id not in game.player_order:
+            continue
+        chain_id = get_player_assignment(game, player_id)
+        chain = chain_repo.get_chain(game.id, chain_id)
+        if chain is None:
+            raise NotFoundError(f"Chain '{chain_id}' not found.")
+        versions = chain["versions"]
+        if len(versions) < game.current_round and expired:
+            pattern = (
+                MusicalPattern(tempo=120, tracks=[PatternTrack(instrument="kick", steps=[False] * 16)])
+                if game.current_round == 1 else MusicalPattern.model_validate(versions[game.current_round - 2]["pattern"])
+            )
+            request = SubmitPatternRequest(
+                chain_id=chain_id, expected_round=game.current_round,
+                submission_id=f"timeout:{game.current_round}:{chain_id}", pattern=pattern,
+            )
+            try:
+                record_pattern_submission(chain_repo, game.id, player_id, player["name"], request, automatically_generated=True)
+            except ConflictError:
+                # Conditional append gives a racing genuine submission precedence if it persisted first.
+                winner = chain_repo.get_chain(game.id, chain_id)
+                if winner is None or len(winner["versions"]) < game.current_round:
+                    raise
+            chain = chain_repo.get_chain(game.id, chain_id)
+            if chain is None:
+                raise NotFoundError(f"Chain '{chain_id}' not found.")
+            versions = chain["versions"]
+        if len(versions) >= game.current_round:
+            version = versions[game.current_round - 1]
+            if version["round"] != game.current_round or version["player_id"] != player_id:
+                raise ConflictError("Persisted version does not match the round assignment.")
+            persisted.add(player_id)
+    if previous - persisted:
+        raise ConflictError("A recorded pattern version is missing.")
+    game.submitted_player_ids = persisted
+    added = len(persisted - previous)
+    game.state_version += added
+    if game.submitted_player_ids == set(game.player_order):
+        events = []
+        if recovering:
+            game.phase = GamePhase.TRANSITIONING
+        else:
+            begin_round_transition(game)
+            events.append(build_state_changed_message(game, "round_transitioning"))
+        complete_round_transition(game)
+        reason = "game_finished" if game.phase == GamePhase.FINISHED else "round_advanced"
+        events.append(build_state_changed_message(game, reason))
+        return events
+    return [build_state_changed_message(game, "pattern_submitted")] if added else []
+
+
+def reconcile_room(session_code: str, room_repo: RoomRepository, chain_repo: ChainRepository, *, expired_only: bool = False, now: datetime | None = None, expected_version: int | None = None) -> tuple[SessionState, list[dict[str, Any]]]:
+    """Reconcile durable contributions before conditionally advancing room state.
+
+    Each chain slot is immutable once created. A failed room save can be retried
+    from those slots, including when a timer and an HTTP request overlap.
+    """
+    for attempt in range(5):
+        room_doc = room_repo.get_room(session_code)
+        if room_doc is None:
+            raise NotFoundError(f"Room '{session_code}' not found.")
+        game = room_doc_to_game_state(room_doc)
+        if expected_version is not None and game.state_version != expected_version:
+            raise StaleRoomError("Room state changed concurrently.")
+        expired = deadline_expired(game, now or datetime.now(timezone.utc))
+        events = []
+        if game.phase == GamePhase.TRANSITIONING:
+            events = _reconcile_patterns(game, room_doc, chain_repo, True)
+        elif expired or not expired_only:
+            if game.phase == GamePhase.PROMPT_SUBMISSION:
+                events = _reconcile_prompts(game, chain_repo, expired)
+            elif game.phase == GamePhase.COMPOSING:
+                events = _reconcile_patterns(game, room_doc, chain_repo, expired)
+        if not events:
+            return build_session_state(room_doc, game), []
+        updated = apply_game_state_to_room_doc(room_doc, game)
+        try:
+            room_repo.save_room(updated)
+        except StaleRoomError:
+            if attempt == 4:
+                raise
+            continue
+        return build_session_state(updated, game), events
+    raise StaleRoomError("Room state changed concurrently.")
 
 def execute_get_assignment(
     req: func.HttpRequest,
@@ -332,61 +479,15 @@ def execute_submit_pattern(
                 409,
             )
 
-        if (
-            player_id not in game.submitted_player_ids
-            and game.round_deadline is not None
-            and game.round_deadline < datetime.now(timezone.utc)
-        ):
-            return json_error("conflict", "Round deadline has passed.", 409)
+        if deadline_expired(game, datetime.now(timezone.utc)):
+            if not _is_exact_persisted_retry(chain_repo, session_code, player_id, submit_req):
+                return json_error("conflict", "Round deadline has passed.", 409)
+        else:
+            record_pattern_submission(chain_repo, session_code, player_id, player_name, submit_req)
 
-        record_pattern_submission(
-            chain_repo,
-            session_code,
-            player_id,
-            player_name,
-            submit_req,
-        )
-
-        for attempt in range(5):
-            if attempt > 0:
-                room_doc = room_repo.get_room(session_code)
-                if room_doc is None:
-                    return json_error("not_found", f"Room '{session_code}' not found.", 404)
-                game = room_doc_to_game_state(room_doc)
-            if (
-                game.phase != GamePhase.COMPOSING
-                or submit_req.expected_round != game.current_round
-                or player_id in game.submitted_player_ids
-            ):
-                return func.HttpResponse(
-                    build_session_state(room_doc, game).model_dump_json(),
-                    status_code=200,
-                    mimetype="application/json",
-                )
-            all_submitted = record_player_submission(game, player_id)
-            events: list[dict[str, Any]] = []
-            if not all_submitted:
-                events.append(build_state_changed_message(game, "pattern_submitted"))
-            else:
-                begin_round_transition(game)
-                events.append(build_state_changed_message(game, "round_transitioning"))
-                complete_round_transition(game)
-                reason = "game_finished" if game.phase == GamePhase.FINISHED else "round_advanced"
-                events.append(build_state_changed_message(game, reason))
-            updated_room_doc = apply_game_state_to_room_doc(room_doc, game)
-            try:
-                room_repo.save_room(updated_room_doc)
-            except StaleRoomError:
-                if attempt == 4:
-                    raise
-                continue
-            emit_signalr_messages(signalr_out, events)
-            return func.HttpResponse(
-                build_session_state(updated_room_doc, game).model_dump_json(),
-                status_code=200,
-                mimetype="application/json",
-            )
-        return json_error("conflict", "Room state changed concurrently. Please retry.", 409)
+        state, events = reconcile_room(session_code, room_repo, chain_repo)
+        emit_signalr_messages(signalr_out, events)
+        return func.HttpResponse(state.model_dump_json(), status_code=200, mimetype="application/json")
     except ValueError as exc:
         msg = str(exc)
         if "instrument" in msg.lower():
@@ -483,7 +584,7 @@ def execute_start_game(req: func.HttpRequest, session_code, signalr_out, room_re
     )
 
     
-def execute_advance_round(req, session_code, signalr_out, room_repo):
+def execute_advance_round(req, session_code, signalr_out, room_repo, chain_repo):
     try:
         advance_request = AdvanceRoundRequest.model_validate(req.get_json())
     except (ValueError, ValidationError) as exc:
@@ -512,135 +613,68 @@ def execute_advance_round(req, session_code, signalr_out, room_repo):
         return json_error("conflict", "Not the expected round number.", 409)
     if game_state.state_version != advance_request.expected_state_version:
         return json_error("conflict", "Not the expected state version.", 409)
-    if set(game_state.submitted_player_ids) != set(game_state.player_order):
-        return json_error("conflict", "Not the expected player ids.", 409)
-
-    begin_round_transition(
-        game_state,
-        expected_round=advance_request.expected_round,
-        expected_state_version=advance_request.expected_state_version,
-    )
-    events = [build_state_changed_message(game_state, "round_transitioning")]
-    complete_round_transition(game_state)
-    reason = "game_finished" if game_state.phase == GamePhase.FINISHED else "round_advanced"
-    events.append(build_state_changed_message(game_state, reason))
-
-    updated_room_doc = apply_game_state_to_room_doc(room_doc, game_state)
+    if game_state.submitted_player_ids != set(game_state.player_order) and not deadline_expired(game_state, datetime.now(timezone.utc)):
+        return json_error("conflict", "Round is still accepting submissions.", 409)
 
     try:
-        room_repo.save_room(updated_room_doc)
-    except StaleRoomError:
-        return json_error("conflict", "Room state is stale.", 409)
+        state, events = reconcile_room(session_code, room_repo, chain_repo, expected_version=advance_request.expected_state_version)
+        emit_signalr_messages(signalr_out, events)
+        return func.HttpResponse(state.model_dump_json(), status_code=200, mimetype="application/json")
+    except (ConflictError, ValueError) as exc:
+        return json_error("conflict", str(exc), 409)
+    except NotFoundError as exc:
+        return json_error("not_found", str(exc), 404)
     except CosmosStoreError:
         return json_error("storage_unavailable", "Game storage unavailable.", 503)
 
-    emit_signalr_messages(signalr_out, events)
-
-    return func.HttpResponse(
-        build_session_state(updated_room_doc, game_state).model_dump_json(),
-        status_code=200,
-        mimetype="application/json",
-    )
-
 
 def execute_submit_prompt(
-        req: func.HttpRequest,
-        session_code: str,
-        signalr_out: func.Out[str],
-        room_repo: RoomRepository,
-        chain_repo: ChainRepository,
+    req: func.HttpRequest,
+    session_code: str,
+    signalr_out: func.Out[str],
+    room_repo: RoomRepository,
+    chain_repo: ChainRepository,
 ) -> func.HttpResponse:
     try:
-        exc_prompt_request = SubmitPromptRequest.model_validate(req.get_json())
-    except (ValueError, ValidationError) as exc:
-        return json_error("unprocessable_content", str(exc), 422)
+        prompt = SubmitPromptRequest.model_validate(req.get_json()).prompt
+    except (ValueError, ValidationError):
+        return json_error("unprocessable_content", "Prompt must contain 1â€“500 characters.", 422)
 
     try:
         room_doc = room_repo.get_room(session_code)
-    except CosmosStoreError as exc:
+        if room_doc is None:
+            return json_error("not_found", "Room not found.", 404)
+        auth = authenticate_player(req, room_doc)
+        if isinstance(auth, func.HttpResponse):
+            return auth
+        player_id, _ = auth
+        game = room_doc_to_game_state(room_doc)
+        if player_id not in game.player_order:
+            return json_error("forbidden", "Player is not part of the active game roster.", 403)
+
+        chain_id = game.prompt_chain_ids.get(player_id) or _prompt_chain_id(game, player_id)
+        chain = chain_repo.get_chain(session_code, chain_id)
+        if chain is None:
+            if game.phase != GamePhase.PROMPT_SUBMISSION:
+                return json_error("conflict", "Prompts can only be submitted during prompt_submission.", 409)
+            if deadline_expired(game, datetime.now(timezone.utc)):
+                return json_error("conflict", "Prompt deadline has passed.", 409)
+            try:
+                chain = create_chain_document(chain_repo, session_code, chain_id, prompt)
+            except ConflictError:
+                chain = chain_repo.get_chain(session_code, chain_id)
+        if chain is None or chain.get("prompt_automatically_generated") or chain.get("original_prompt") != prompt:
+            return json_error("conflict", "A prompt has already been recorded for this player.", 409)
+
+        if game.phase != GamePhase.PROMPT_SUBMISSION:
+            # An exact retry after starting composing still succeeds.
+            return func.HttpResponse(build_session_state(room_doc, game).model_dump_json(), status_code=200, mimetype="application/json")
+        state, events = reconcile_room(session_code, room_repo, chain_repo)
+        emit_signalr_messages(signalr_out, events)
+        return func.HttpResponse(state.model_dump_json(), status_code=200, mimetype="application/json")
+    except NotFoundError as exc:
+        return json_error("not_found", str(exc), 404)
+    except (ConflictError, ValueError) as exc:
+        return json_error("conflict", str(exc), 409)
+    except CosmosStoreError:
         return json_error("storage_unavailable", "Game storage unavailable.", 503)
-
-    if room_doc is None:
-        return json_error("not_found", f"The room with code ${session_code} was not found.", 404)
-
-    auth = authenticate_player(req, room_doc)
-    if isinstance(auth, func.HttpResponse):
-        return auth
-
-    game_state = room_doc_to_game_state(room_doc)
-    player_id, player_name = auth
-
-    if player_id not in game_state.player_order:
-        return json_error("forbidden", "Player can't submit prompt because they aren't authed.", 403)
-
-    chain_id = f"chain_{game_state.player_order.index(player_id) + 1}"
-
-    if player_id in game_state.prompt_chain_ids:
-        chain = chain_repo.get_chain(session_code, game_state.prompt_chain_ids[player_id])
-
-        if chain is not None and chain.get("original_prompt") == exc_prompt_request.prompt:
-            return func.HttpResponse(
-                build_session_state(room_doc, game_state).model_dump_json(),
-                status_code=200,
-                mimetype="application/json",
-            )
-        return json_error("conflict", "Player has already submitted a different prompt.", 409)
-
-    if game_state.phase != GamePhase.PROMPT_SUBMISSION:
-        return json_error("conflict", "Prompts can only be submitted during prompt_submission.", 409)
-
-    try:
-        create_chain_document(chain_repo, session_code, chain_id, exc_prompt_request.prompt)
-    except ConflictError:
-        existing = chain_repo.get_chain(session_code, chain_id)
-        if existing is None or existing.get("original_prompt") != exc_prompt_request.prompt:
-            return json_error("conflict", "Player has already submitted a different prompt", 409)
-    except CosmosStoreError as exc:
-        return json_error("storage_unavailable", "Game storage not available.", 503)
-
-    for attempt in range(5):
-        if attempt > 0:
-            room_doc = room_repo.get_room(session_code)
-            if room_doc is None:
-                return json_error("not_found", "Room was not found.", 404)
-            game_state = room_doc_to_game_state(room_doc)
-
-            if player_id in game_state.prompt_chain_ids:
-                return func.HttpResponse(
-                    build_session_state(room_doc, game_state).model_dump_json(),
-                    status_code=200,
-                    mimetype="application/json"
-                )
-
-        game_state.prompt_chain_ids[player_id] = chain_id
-        game_state.state_version += 1
-
-        if set(game_state.prompt_chain_ids) == set(game_state.player_order):
-            start_composing(game_state)
-
-        updated_room_doc = apply_game_state_to_room_doc(room_doc, game_state)
-
-        try:
-            room_repo.save_room(updated_room_doc)
-        except StaleRoomError:
-            if attempt == 4:
-                return json_error("conflict", "Room state changed concurrently. Please retry.", 409)
-            continue
-        except CosmosStoreError:
-            return json_error("storage_unavailable", "Game storage unavailable.", 503)
-
-        reason = "composing_started" if game_state.phase == GamePhase.COMPOSING else "prompt_submitted"
-        emit_signalr_messages(signalr_out, [build_state_changed_message(game_state, reason)])
-
-        return func.HttpResponse(
-            build_session_state(updated_room_doc, game_state).model_dump_json(),
-            status_code=200,
-            mimetype="application/json",
-        )
-
-    return json_error("conflict", "Room state changed concurrently, please retry.", 409)
-
-    
-
-
-    
