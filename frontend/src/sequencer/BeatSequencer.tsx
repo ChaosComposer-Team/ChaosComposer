@@ -58,6 +58,18 @@ export default function BeatSequencer({
     setError('')
   }
 
+  async function changeStep(instrument: Instrument, step: number, active: boolean) {
+    if (locked || importing) return
+    updatePattern(toggleStep(pattern, instrument, step))
+    const player = playerRef.current
+    if (active || !player) return
+    try {
+      await player.preview(instrument)
+    } catch {
+      if (playerRef.current === player) setError('The step was added, but its sound could not play. Check your browser audio permissions.')
+    }
+  }
+
   function loadPattern(json: string, success: string) {
     const next = parsePattern(json)
     playerRef.current?.stop()
@@ -182,7 +194,7 @@ export default function BeatSequencer({
                   <button type="button" className={`step ${active ? 'active' : ''} ${step % 4 === 0 ? 'beat-start' : ''}`}
                     aria-label={`${INSTRUMENTS[track.instrument]}, step ${step + 1}`}
                     aria-pressed={active} disabled={importing || locked}
-                    onClick={() => updatePattern(toggleStep(pattern, track.instrument, step))}>
+                    onClick={() => void changeStep(track.instrument, step, active)}>
                     <span aria-hidden="true">{active ? '●' : ''}</span>
                   </button>
                 </td>
