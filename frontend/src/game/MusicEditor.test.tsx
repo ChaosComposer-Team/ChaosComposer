@@ -50,6 +50,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -65,6 +66,28 @@ async function nextPoll() {
 }
 
 describe('music editor API integration', () => {
+  it('counts down to the server deadline and waits without submitting or advancing', async () => {
+    vi.useFakeTimers()
+    room.round_deadline = new Date(Date.now() + 2000).toISOString()
+    render(<MusicEditor session={session} apiBaseUrl="https://game.example/api" />)
+    await act(async () => {})
+
+    expect(screen.getByRole('timer').textContent).toBe('0:02')
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(screen.getByRole('timer').textContent).toBe('0:01')
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+
+    expect(screen.getByRole('timer').textContent).toBe('0:00')
+    expect(screen.getByText(/time’s up.*waiting for the server/i).getAttribute('role')).toBe('status')
+    expect(screen.getByText('Round 1 of 4')).toBeTruthy()
+    expect((screen.getByLabelText('Kick, step 1') as HTMLButtonElement).disabled).toBe(true)
+    const submit = screen.getByRole<HTMLButtonElement>('button', { name: 'Submit pattern' })
+    expect(submit.disabled).toBe(true)
+    fireEvent.click(submit)
+    expect(posts).toHaveLength(0)
+    expect(fetchMock.mock.calls.every(([url]) => !String(url).endsWith('/advance'))).toBe(true)
+  })
+
   it('shows the round-one prompt and posts the edited pattern using authenticated server assignment', async () => {
     await openEditor()
     expect(screen.getByText('A robot in a haunted arcade')).toBeTruthy()
