@@ -1,6 +1,8 @@
 import type { Instrument, MusicalPattern } from './pattern'
 import { STEP_COUNT } from './pattern'
 
+const MAX_HIT_DURATION = 0.65
+
 // Each hit owns its nodes so Stop also cancels sounds already scheduled ahead.
 export function scheduleInstrument(
   context: BaseAudioContext,
@@ -109,6 +111,21 @@ export class SequencerPlayer {
     return this.context
   }
 
+  async preview(instrument: Instrument): Promise<void> {
+    const generation = this.generation
+    const context = this.getAudioContext()
+    if (context.state !== 'running') await context.resume()
+    if (generation !== this.generation || !this.output || !this.noise) return
+    if (context.state !== 'running') throw new Error('The browser could not start audio.')
+
+    const time = context.currentTime
+    this.hits = this.hits.filter((hit) => hit.endTime > time)
+    this.hits.push({
+      endTime: time + MAX_HIT_DURATION,
+      cancel: scheduleInstrument(context, this.output, this.noise, instrument, time),
+    })
+  }
+
   async start(pattern: MusicalPattern): Promise<boolean> {
     this.stop()
     const generation = this.generation
@@ -138,7 +155,7 @@ export class SequencerPlayer {
       for (const track of this.pattern.tracks) {
         if (track.steps[this.nextStep]) {
           this.hits.push({
-            endTime: this.nextTime + 0.65,
+            endTime: this.nextTime + MAX_HIT_DURATION,
             cancel: scheduleInstrument(this.context, this.output, this.noise, track.instrument, this.nextTime),
           })
         }
