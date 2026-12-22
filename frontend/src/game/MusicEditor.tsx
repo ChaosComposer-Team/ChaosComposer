@@ -16,6 +16,12 @@ export default function MusicEditor({ session, apiBaseUrl }: MusicEditorProps) {
   const [assignment, setAssignment] = useState<Assignment | null>(null)
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
+  const [now, setNow] = useState(Date.now)
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(interval)
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -53,6 +59,9 @@ export default function MusicEditor({ session, apiBaseUrl }: MusicEditorProps) {
 
   const submitted = room?.submitted_player_ids.includes(session.player_id)
   const currentAssignment = room?.status === 'composing' && assignment?.round === room.current_round ? assignment : null
+  const deadline = room?.status === 'composing' && room.round_deadline ? Date.parse(room.round_deadline) : NaN
+  const secondsLeft = Number.isFinite(deadline) ? Math.max(0, Math.ceil((deadline - now) / 1000)) : null
+  const timeUp = secondsLeft === 0
 
   return (
     <div className="music-editor">
@@ -60,6 +69,9 @@ export default function MusicEditor({ session, apiBaseUrl }: MusicEditorProps) {
         <strong>Room {session.session_code}</strong>
         {room && <span>Round {room.current_round} of {room.total_rounds}</span>}
         {room?.status === 'composing' && <span>{room.submitted_player_ids.length} of {room.players.length} submitted</span>}
+        {secondsLeft !== null && <span>Time left <span role="timer" aria-label="Time left in this round">
+          {Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, '0')}
+        </span></span>}
       </section>
       {error && <div className="connection-error" role="alert">
         <p>{error}</p>
@@ -71,18 +83,20 @@ export default function MusicEditor({ session, apiBaseUrl }: MusicEditorProps) {
       {room?.status === 'transitioning' && <p role="status">Preparing the next round…</p>}
       {room?.status === 'finished' && <p role="status">All rounds complete. Your music is ready for the final reveal.</p>}
       {room?.status === 'composing' && submitted && <p role="status">Pattern submitted. Waiting for the other players.</p>}
-      {room?.status === 'composing' && !submitted && !currentAssignment && <p role="status">Loading your musical assignment…</p>}
+      {timeUp && !submitted && <p role="status">Time’s up. Waiting for the server to advance.</p>}
+      {room?.status === 'composing' && !timeUp && !submitted && !currentAssignment && <p role="status">Loading your musical assignment…</p>}
       {currentAssignment && !submitted && <RoundEditor
         key={`${session.session_code}:${session.player_id}:${currentAssignment.round}:${currentAssignment.chain_id}`}
         session={session} apiBaseUrl={apiBaseUrl} assignment={currentAssignment}
-        connectionError={Boolean(error)} onSubmitted={() => setRefresh((value) => value + 1)}
+        timeUp={timeUp} connectionError={Boolean(error)} onSubmitted={() => setRefresh((value) => value + 1)}
       />}
     </div>
   )
 }
 
-function RoundEditor({ session, apiBaseUrl, assignment, connectionError, onSubmitted }: MusicEditorProps & {
+function RoundEditor({ session, apiBaseUrl, assignment, timeUp, connectionError, onSubmitted }: MusicEditorProps & {
   assignment: Assignment
+  timeUp: boolean
   connectionError: boolean
   onSubmitted: () => void
 }) {
@@ -107,7 +121,7 @@ function RoundEditor({ session, apiBaseUrl, assignment, connectionError, onSubmi
   useEffect(() => () => request.current?.abort(), [])
 
   async function submit() {
-    if (request.current || accepted) return
+    if (request.current || accepted || timeUp) return
     const submission = attempt ?? {
       chain_id: assignment.chain_id,
       expected_round: assignment.round,
@@ -154,12 +168,12 @@ function RoundEditor({ session, apiBaseUrl, assignment, connectionError, onSubmi
         {assignment.kind === 'prompt' ? <p className="assigned-prompt">{assignment.prompt}</p>
           : <p>Listen to the previous player’s pattern, then change the notes and instruments to make your version.</p>}
       </section>
-      <BeatSequencer initialPattern={pattern} locked={Boolean(attempt) || accepted}
+      <BeatSequencer initialPattern={pattern} locked={Boolean(attempt) || accepted || timeUp}
         onPatternChange={setPattern}
-        onSubmit={() => void submit()} submitDisabled={connectionError || busy || accepted}
+        onSubmit={() => void submit()} submitDisabled={connectionError || busy || accepted || timeUp}
         submitLabel={busy ? 'Submitting…' : accepted ? 'Submitted' : attempt ? 'Retry submission' : 'Submit pattern'} />
       {error && <p className="error" role="alert">{error}</p>}
-      {(accepted || attempt) && <p role="status">{accepted
+      {!timeUp && (accepted || attempt) && <p role="status">{accepted
         ? 'Pattern saved. Waiting for the room to advance.'
         : 'This pattern is held for submission. Retry sends the same version to prevent duplicates.'}</p>}
     </>
