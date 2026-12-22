@@ -61,6 +61,34 @@ describe('audio scheduling and lifecycle', () => {
     vi.unstubAllGlobals()
   })
 
+  it('plays one instrument immediately without starting the transport', async () => {
+    await player.preview('snare')
+
+    expect(FakeContext.latest.sources).toHaveLength(2)
+    for (const source of FakeContext.latest.sources) expect(source.start).toHaveBeenCalledWith(0)
+    expect(onStep).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+    player.stop()
+    for (const source of FakeContext.latest.sources) expect(source.stop).toHaveBeenLastCalledWith()
+  })
+
+  it('discards a pending preview if the player is disposed before audio resumes', async () => {
+    await player.preview('kick')
+    const context = FakeContext.latest
+    context.state = 'suspended'
+    let resume!: () => void
+    context.resume.mockImplementationOnce(() => new Promise<void>((resolve) => { resume = resolve }))
+
+    const preview = player.preview('snare')
+    player.dispose()
+    context.state = 'running'
+    resume()
+    await preview
+
+    expect(context.sources).toHaveLength(1)
+    expect(context.close).toHaveBeenCalledOnce()
+  })
+
   it('schedules sixteenth notes against the audio clock and loops after 16 steps', async () => {
     const pattern = toggleStep(toggleStep(createPattern(), 'kick', 0), 'kick', 4)
     await player.start(pattern)

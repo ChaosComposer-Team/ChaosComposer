@@ -5,9 +5,12 @@ import MusicEditor from './MusicEditor'
 import { createPattern } from '../sequencer/pattern'
 import type { Assignment, PatternSubmission, SessionState } from './api'
 
+const previewInstrument = vi.fn(async () => {})
+
 vi.mock('../sequencer/audio', () => ({
   SequencerPlayer: class {
     updatePattern() {}
+    preview = previewInstrument
     stop() {}
     dispose() {}
   },
@@ -22,6 +25,7 @@ let loseResponse: boolean
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>
 
 beforeEach(() => {
+  previewInstrument.mockClear()
   localStorage.clear()
   sessionStorage.clear()
   room = {
@@ -66,6 +70,19 @@ async function nextPoll() {
 }
 
 describe('music editor API integration', () => {
+  it('previews the instrument only when a grid step is switched on', async () => {
+    await openEditor()
+    const step = screen.getByLabelText('Snare, step 3')
+
+    fireEvent.click(step)
+    expect(step.getAttribute('aria-pressed')).toBe('true')
+    expect(previewInstrument).toHaveBeenCalledExactlyOnceWith('snare')
+
+    fireEvent.click(step)
+    expect(step.getAttribute('aria-pressed')).toBe('false')
+    expect(previewInstrument).toHaveBeenCalledOnce()
+  })
+
   it('counts down to the server deadline and waits without submitting or advancing', async () => {
     vi.useFakeTimers()
     room.round_deadline = new Date(Date.now() + 2000).toISOString()
