@@ -90,27 +90,35 @@ export class SequencerPlayer {
     this.pattern = pattern
   }
 
+  private getAudioContext(): AudioContext {
+    if (!this.context) {
+      const context = new AudioContext()
+      const noise = context.createBuffer(1, context.sampleRate, context.sampleRate)
+      const samples = noise.getChannelData(0)
+      for (let index = 0; index < samples.length; index++) samples[index] = Math.random() * 2 - 1
+      const output = context.createGain()
+      output.gain.value = 0.45
+      output.connect(context.destination)
+      context.onstatechange = () => {
+        if (context.state !== 'running') this.stop()
+      }
+      this.context = context
+      this.noise = noise
+      this.output = output
+    }
+    return this.context
+  }
+
   async start(pattern: MusicalPattern): Promise<boolean> {
     this.stop()
     const generation = this.generation
     this.pattern = pattern
     try {
-      if (!this.context) {
-        this.context = new AudioContext()
-        this.noise = this.context.createBuffer(1, this.context.sampleRate, this.context.sampleRate)
-        const samples = this.noise.getChannelData(0)
-        for (let index = 0; index < samples.length; index++) samples[index] = Math.random() * 2 - 1
-        this.context.onstatechange = () => {
-          if (this.context?.state !== 'running') this.stop()
-        }
-      }
-      await this.context.resume()
+      const context = this.getAudioContext()
+      await context.resume()
       if (generation !== this.generation) return false
-      if (this.context.state !== 'running') throw new Error('The browser could not start audio. Try Play again.')
-      this.output = this.context.createGain()
-      this.output.gain.value = 0.45
-      this.output.connect(this.context.destination)
-      this.nextTime = this.context.currentTime + 0.03
+      if (context.state !== 'running') throw new Error('The browser could not start audio. Try Play again.')
+      this.nextTime = context.currentTime + 0.03
       this.tick()
       this.timer = setInterval(() => this.tick(), 25)
       return true
@@ -149,8 +157,6 @@ export class SequencerPlayer {
     this.generation++
     if (this.timer !== null) clearInterval(this.timer)
     this.timer = null
-    this.output?.disconnect()
-    this.output = null
     this.hits.forEach((hit) => hit.cancel())
     this.hits = []
     this.queuedSteps = []
@@ -161,6 +167,9 @@ export class SequencerPlayer {
 
   dispose() {
     this.stop()
+    this.output?.disconnect()
+    this.output = null
+    this.noise = null
     if (this.context) {
       this.context.onstatechange = null
       void this.context.close().catch(() => {})
