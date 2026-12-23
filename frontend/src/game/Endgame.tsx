@@ -38,7 +38,13 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain }: {
           setError('')
         }
       } catch (cause) {
-        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Connection lost. Reconnecting…')
+        if (!controller.signal.aborted) {
+          if (cause instanceof GameApiError && cause.status === 409) {
+            onPlayAgain?.()
+            return
+          }
+          setError(cause instanceof Error ? cause.message : 'Connection lost. Reconnecting…')
+        }
       } finally {
         reading = false
         if (queued && !controller.signal.aborted) { queued = false; void sync() }

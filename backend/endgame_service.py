@@ -98,10 +98,10 @@ def execute_endgame(req, session_code, signalr_out, room_repo, chain_repo, actio
                 return auth
             player_id, _ = auth
             game = room_doc_to_game_state(room_doc)
-            if player_id not in game.player_order:
-                return json_error("forbidden", "Player is not in the frozen game roster.", 403)
             if game.phase not in ENDGAME_PHASES | {GamePhase.FINISHED} or not game.endgame:
                 return json_error("conflict", "The musical ending has not started.", 409)
+            if player_id not in game.player_order:
+                return json_error("forbidden", "Player is not in the frozen game roster.", 403)
             previous_version = game.state_version
             # A deadline wins against a new late contribution. Exact accepted retries still succeed.
             progress_ending(game, now)

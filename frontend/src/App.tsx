@@ -115,7 +115,16 @@ function App() {
           <MusicEditor session={session} onExit={exitRoom} onEnding={() => setScreen('ending')} />
         </div>
       )}
-      {screen === 'ending' && session && <Endgame session={session} onExit={exitRoom} />}
+      {screen === 'ending' && session && (
+        <Endgame
+          session={session}
+          onExit={exitRoom}
+          onPlayAgain={() => {
+            setAutoOpenEditor(true)
+            setScreen('room')
+          }}
+        />
+      )}
     </div>
   )
 }
