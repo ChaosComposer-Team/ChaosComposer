@@ -166,7 +166,7 @@ def test_result_is_not_the_original_assignment_dictionary(four_player_game):
     assert assignments["A"] == "chain_2"
 
 
-@pytest.mark.parametrize("player_count", [0, 1, 2, 3, 7, 8])
+@pytest.mark.parametrize("player_count", [0, 1, 2, 7, 8])
 def test_rejects_unsupported_player_counts(player_count):
     players = [f"player_{i}" for i in range(player_count)]
     assignments = {

@@ -99,7 +99,7 @@ export default function LobbyEntry({ onJoined }: LobbyEntryProps) {
             <>
               <span className="arcade-field-label" id="arcade-capacity-label">Players</span>
               <div className="arcade-capacity-options" role="group" aria-labelledby="arcade-capacity-label">
-                {[4, 5, 6].map((count) => (
+                {[3, 4, 5, 6].map((count) => (
                   <button
                     key={count}
                     type="button"

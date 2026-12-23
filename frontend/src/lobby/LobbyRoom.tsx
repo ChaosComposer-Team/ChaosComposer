@@ -30,11 +30,12 @@ function isInvalidSession(error: unknown): boolean {
   return error instanceof LobbyApiError && (error.status === 401 || error.status === 404)
 }
 
-export default function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true }: LobbyRoomProps) {
+export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true }: LobbyRoomProps) {
   const [room, setRoom] = useState<LobbyState | null>(null)
   const [loading, setLoading] = useState(true)
   const [action, setAction] = useState<Action>(null)
   const [error, setError] = useState('')
+  const [relayCircles, setRelayCircles] = useState(1)
   const [invalidSession, setInvalidSession] = useState(false)
   const [copyFeedback, setCopyFeedback] = useState('')
   const [syncState, setSyncState] = useState<SyncState>('connecting')
@@ -155,7 +156,9 @@ export default function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEdito
   const players = room?.players ?? []
   const capacity = room?.max_players ?? 6
   const slots = Array.from({ length: capacity }, (_, index) => players[index] ?? null)
-  const allReady = players.length >= 4 && players.every((player) => player.is_ready)
+  const allowedCircles = players.length >= 5 ? [1, 2] : [1, 2, 3]
+  const selectedCircles = allowedCircles.includes(relayCircles) ? relayCircles : 1
+  const allReady = players.length >= 3 && players.every((player) => player.is_ready)
   const canStart = Boolean(isLobby && me?.is_host && allReady && syncState === 'connected' && !action)
 
   useEffect(() => {
@@ -200,7 +203,7 @@ export default function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEdito
     setAction('start')
     setError('')
     try {
-      updateRoom(await api.startGame(session, room.state_version))
+      updateRoom(await api.startGame(session, room.state_version, selectedCircles))
     } catch (cause) {
       if (cause instanceof LobbyApiError && cause.status === 409) {
         try {
@@ -331,22 +334,35 @@ export default function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEdito
                     {action === 'ready' ? 'Updating…' : me?.is_ready ? '✓ Ready — change' : "I'm ready!"}
                   </button>
                   <p className="arcade-lobby-hint">
-                    {players.length < 4
-                      ? `Waiting for ${4 - players.length} more ${4 - players.length === 1 ? 'player' : 'players'}.`
+                    {players.length < 3
+                      ? `Waiting for ${3 - players.length} more ${3 - players.length === 1 ? 'player' : 'players'}.`
                       : allReady ? 'Everyone is ready!' : 'Waiting for everyone to get ready.'}
                   </p>
                   {me?.is_host && (
                     <div className="arcade-lobby-start-area">
+                      <label htmlFor="arcade-relay-circles">Relay circles</label>
+                      <select
+                        id="arcade-relay-circles"
+                        value={selectedCircles}
+                        onChange={(event) => setRelayCircles(Number(event.target.value))}
+                        disabled={!!action}
+                      >
+                        {allowedCircles.map((circles) => (
+                          <option key={circles} value={circles}>
+                            {circles}
+                          </option>
+                        ))}
+                      </select>
                       <button
                         type="button"
                         className="arcade-lobby-start-button"
                         onClick={() => void startGame()}
                         disabled={!canStart}
-                        title={!allReady ? 'Requires 4–6 players, all ready' : undefined}
+                        title={!allReady ? 'Requires 3–6 players, all ready' : undefined}
                       >
                         {action === 'start' ? 'Starting…' : 'Start game →'}
                       </button>
-                      {!allReady && <p className="arcade-lobby-start-hint">4–6 players must be ready to start.</p>}
+                      {!allReady && <p className="arcade-lobby-start-hint">3–6 players must be ready to start.</p>}
                     </div>
                   )}
                   <div className="arcade-lobby-divider" />
@@ -388,3 +404,5 @@ export default function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEdito
     </main>
   )
 }
+
+export default LobbyRoom

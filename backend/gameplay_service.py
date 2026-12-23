@@ -16,6 +16,8 @@ import azure.functions as func
 from pydantic import ValidationError
 
 from game.lifecycle import (
+    MIN_PLAYERS,
+    allowed_relay_circles,
     begin_round_transition,
     complete_round_transition,
     get_player_assignment,
@@ -59,14 +61,38 @@ class RoomRepository(Protocol):
     def get_room(self, session_code: str) -> dict[str, Any] | None: ...
     def save_room(self, room_doc: dict[str, Any]) -> None: ...
 
+class _InMemoryRoomDoc(dict):
+    """Dict-compatible room document that also exposes StoredRoom properties."""
+    def __init__(self, data: dict[str, Any]) -> None:
+        super().__init__(data)
+        self._cached_state: SessionState | None = None
+
+    @property
+    def state(self) -> SessionState:
+        if self._cached_state is None:
+            self._cached_state = SessionState.model_validate(self["state"])
+        return self._cached_state
+
+    @property
+    def token_hashes(self) -> dict[str, str]:
+        return self.setdefault("token_hashes", {})
+
+    @property
+    def etag(self) -> str:
+        return str(self.get("_etag", ""))
+
+
 class InMemoryRoomRepository:
     def __init__(self) -> None:
         self._store: dict[str, dict[str, Any]] = {}
         self._lock = Lock()
         self._revision = 0
+
     def get_room(self, session_code: str) -> dict[str, Any] | None:
         with self._lock:
-            return deepcopy(self._store.get(session_code))
+            doc = self._store.get(session_code)
+            return _InMemoryRoomDoc(deepcopy(doc)) if doc is not None else None
+
     def save_room(self, room_doc: dict[str, Any]) -> None:
         room_id = room_doc["roomId"]
         with self._lock:
@@ -76,7 +102,40 @@ class InMemoryRoomRepository:
                     raise ConflictError("Room already exists.")
                 raise StaleRoomError("Room state changed concurrently.")
             self._revision += 1
-            self._store[room_id] = {**deepcopy(room_doc), "_etag": str(self._revision)}
+            self._store[room_id] = {**deepcopy(dict(room_doc)), "_etag": str(self._revision)}
+
+    def create_if_absent(self, room: Any) -> None:
+        code = room.state.session_code
+        with self._lock:
+            if code in self._store:
+                raise ConflictError("Room already exists.")
+            self._revision += 1
+            self._store[code] = {
+                "id": "room",
+                "roomId": code,
+                "type": "room",
+                "state": room.state.model_dump(mode="json"),
+                "token_hashes": dict(room.token_hashes),
+                "_etag": str(self._revision),
+            }
+
+    def replace_room(self, room: Any) -> None:
+        from player_service import VersionConflict
+        code = room.state.session_code
+        with self._lock:
+            current = self._store.get(code)
+            if current is None:
+                raise NotFoundError("Room not found.")
+            if current.get("_etag") != room.etag:
+                raise VersionConflict("Room state changed concurrently.")
+            self._revision += 1
+            updated = deepcopy(current)
+            updated["state"] = room.state.model_dump(mode="json")
+            updated["token_hashes"] = dict(room.token_hashes)
+            updated["_etag"] = str(self._revision)
+            self._store[code] = updated
+
+    save_if_unchanged = replace_room
 
 class CosmosRoomRepository:
     def __init__(self, container_client: Any) -> None:
@@ -163,6 +222,7 @@ def room_doc_to_game_state(room_doc: dict[str, Any]) -> GameState:
         host_id=_resolve_host_id(room_doc, players),
         phase=GamePhase(raw_phase),
         round_index=room_doc.get("round_index"),
+        relay_circles=int(state_block.get("relay_circles", room_doc.get("relay_circles", 1))),
         player_order=list(room_doc.get("player_order", [])),
         chain_ids=list(room_doc.get("chain_ids", [])),
         initial_assignments=dict(room_doc.get("initial_assignments", {})),
@@ -185,11 +245,13 @@ def apply_game_state_to_room_doc(room_doc: dict[str, Any], game: GameState) -> d
     state_block["state_version"] = game.state_version
     state_block["current_round"] = game.current_round
     state_block["total_rounds"] = game.total_rounds
+    state_block["relay_circles"] = game.relay_circles
     state_block["prompted_player_ids"] = sorted(game.prompt_chain_ids.keys())
     state_block["submitted_player_ids"] = sorted(game.submitted_player_ids)
     state_block["round_deadline"] = deadline_iso
     updated["phase"] = game.phase.value.upper()
     updated["round_index"] = game.round_index
+    updated["relay_circles"] = game.relay_circles
     updated["player_order"] = list(game.player_order)
     updated["chain_ids"] = list(game.chain_ids)
     updated["initial_assignments"] = dict(game.initial_assignments)
@@ -217,6 +279,7 @@ def build_session_state(room_doc: dict[str, Any], game: GameState) -> SessionSta
         status=GameStatus(game.phase.value),
         state_version=game.state_version,
         max_players=int(state_block.get("max_players", MAX_PLAYERS)),
+        relay_circles=game.relay_circles,
         current_round=game.current_round,
         total_rounds=game.total_rounds,
         players=players,
@@ -576,13 +639,15 @@ def execute_start_game(req: func.HttpRequest, session_code, signalr_out, room_re
         return json_error("conflict", "Game can only be started from lobby", 409)
     if player_id != game_state.host_id:
         return json_error("forbidden", "Game can only be started by the host", 403)
-    if not (4 <= len(players) <= 6 and all(p.get("is_ready") for p in players)):
+    if not (MIN_PLAYERS <= len(players) <= MAX_PLAYERS and all(p.get("is_ready") for p in players)):
         return json_error("conflict", "Wrong number of players, or not all players ready.", 409)
+    if start_request.relay_circles not in allowed_relay_circles(len(players)):
+        return json_error("conflict", "Invalid number of relay circles for this player count.", 409)
     if game_state.state_version != start_request.expected_state_version:
         return json_error("conflict", "State was not as expected.", 409)
 
     game_state.player_order = [p.get("player_id") or p["id"] for p in players]
-    start_game(game_state, player_id)
+    start_game(game_state, player_id, relay_circles=start_request.relay_circles)
     updated_room_doc = apply_game_state_to_room_doc(room_doc, game_state)
 
     try:

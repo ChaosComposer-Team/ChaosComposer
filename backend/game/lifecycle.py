@@ -3,11 +3,24 @@ from .rotation import create_initial_assignments, get_round_assignments
 from datetime import datetime, timezone, timedelta
 
 
-MIN_PLAYERS = 4
+MIN_PLAYERS = 3
 MAX_PLAYERS = 6
+MAX_RELAY_CIRCLES = 3
+MAX_CONTRIBUTIONS_PER_CHAIN = 12
 
 
-def start_game(game: GameState, requesting_player_id: str) -> None:
+def allowed_relay_circles(player_count: int) -> list[int]:
+    """Return valid relay circle counts for a given player count."""
+    if not MIN_PLAYERS <= player_count <= MAX_PLAYERS:
+        return []
+    return [
+        circles
+        for circles in range(1, MAX_RELAY_CIRCLES + 1)
+        if circles * player_count <= MAX_CONTRIBUTIONS_PER_CHAIN
+    ]
+
+
+def start_game(game: GameState, requesting_player_id: str, relay_circles: int = 1) -> None:
     if game.phase != GamePhase.LOBBY:
         raise ValueError("Game can only be started from the lobby")
 
@@ -15,11 +28,15 @@ def start_game(game: GameState, requesting_player_id: str) -> None:
         raise PermissionError("Only the host can start the game")
 
     if not MIN_PLAYERS <= len(game.player_order) <= MAX_PLAYERS:
-        raise ValueError("Game requires between 4 and 6 players")
+        raise ValueError("Game requires between 3 and 6 players")
 
     if len(set(game.player_order)) != len(game.player_order):
         raise ValueError("Player IDs have to be unique")
 
+    if relay_circles not in allowed_relay_circles(len(game.player_order)):
+        raise ValueError("Invalid relay circles for current player count")
+
+    game.relay_circles = relay_circles
     game.phase = GamePhase.PROMPT_SUBMISSION
     game.state_version += 1
     game.round_started_at = datetime.now(timezone.utc)
@@ -66,7 +83,12 @@ def get_player_assignment(game: GameState, player_id: str) -> str:
     if player_id not in game.initial_assignments:
         raise ValueError("Referenced player not in game")
 
-    round_assignments = get_round_assignments(game.player_order, game.initial_assignments, game.round_index)
+    round_assignments = get_round_assignments(
+        game.player_order,
+        game.initial_assignments,
+        game.round_index,
+        total_rounds=game.total_rounds,
+    )
     return round_assignments[player_id]
 
 

@@ -1,12 +1,13 @@
 def get_round_assignments(
         player_order: list[str],
         initial_assignments: dict[str, str],
-        round_number: int
+        round_number: int,
+        total_rounds: int | None = None,
 ) -> dict[str, str]:
     player_count = len(player_order)
 
-    if not 4 <= player_count <= 6:
-        raise ValueError("The game requires 4–6 players.")
+    if not 3 <= player_count <= 6:
+        raise ValueError("The game requires 3–6 players.")
 
     if len(set(player_order)) != player_count:
         raise ValueError("Player IDs must be unique.")
@@ -17,8 +18,9 @@ def get_round_assignments(
     if len(set(initial_assignments.values())) != player_count:
         raise ValueError("Each player must start with a different chain.")
 
-    if not 0 <= round_number < player_count:
-        raise ValueError("Round number must be between 0 and the player count - 1.")
+    max_rounds = player_count if total_rounds is None else total_rounds
+    if not 0 <= round_number < max_rounds:
+        raise ValueError("Round number must be between 0 and total rounds - 1.")
  
     initial_chains = [ initial_assignments[player] for player in player_order ]
 
