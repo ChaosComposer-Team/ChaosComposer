@@ -245,7 +245,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
     }
   }
 
-  if (room && !invalidSession && endingStages.includes(room.status)) return <Endgame session={session} onExit={onExit} />
+  if (room && !invalidSession && endingStages.includes(room.status)) return <Endgame session={session} onExit={onExit} onPlayAgain={() => void refresh()} />
 
   return (
     <main className="arcade-lobby-stage" aria-labelledby="arcade-lobby-heading">

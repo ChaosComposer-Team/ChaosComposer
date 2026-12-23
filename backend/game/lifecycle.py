@@ -183,3 +183,27 @@ def complete_round_transition(
         game.round_deadline = game.round_started_at + timedelta(0, 60)
 
     game.state_version += 1
+
+
+def reset_game_for_play_again(game: GameState, requesting_player_id: str) -> None:
+    """Reset game-specific state back to the lobby while retaining room membership."""
+    if game.phase != GamePhase.FINISHED:
+        raise ValueError("Play again is only available after the game has finished")
+    if requesting_player_id != game.host_id:
+        raise PermissionError("Only the host can start a new game")
+
+    game.phase = GamePhase.LOBBY
+    game.round_index = None
+    game.relay_circles = 1
+    game.game_mode = "player_created"
+    game.challenge_theme = None
+    game.player_order = []
+    game.chain_ids = []
+    game.initial_assignments = {}
+    game.prompt_chain_ids = {}
+    game.submitted_player_ids.clear()
+    game.round_started_at = None
+    game.round_deadline = None
+    game.endgame = {}
+    game.game_number += 1
+    game.state_version += 1

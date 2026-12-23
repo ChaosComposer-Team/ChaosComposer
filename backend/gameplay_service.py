@@ -21,6 +21,7 @@ from game.lifecycle import (
     begin_round_transition,
     complete_round_transition,
     get_player_assignment,
+    reset_game_for_play_again,
     start_ai_secret_composing,
     start_game,
     start_composing
@@ -31,6 +32,7 @@ from models import (
     AssignmentResponse,
     GameMode,
     GameStatus,
+    PlayAgainRequest,
     PlayerInfo,
     SessionState,
     SubmitPatternRequest,
@@ -236,6 +238,7 @@ def room_doc_to_game_state(room_doc: dict[str, Any]) -> GameState:
         round_started_at=_parse_dt(room_doc.get("round_started_at")),
         round_deadline=_parse_dt(raw_deadline),
         endgame=deepcopy(room_doc.get("endgame", {})),
+        game_number=int(room_doc.get("game_number", 1)),
     )
 
 
@@ -265,8 +268,11 @@ def apply_game_state_to_room_doc(room_doc: dict[str, Any], game: GameState) -> d
     updated["initial_assignments"] = dict(game.initial_assignments)
     updated["prompt_chain_ids"] = dict(game.prompt_chain_ids)
     updated["round_started_at"] = started_iso
+    updated["game_number"] = game.game_number
     if game.endgame:
         updated["endgame"] = deepcopy(game.endgame)
+    else:
+        updated.pop("endgame", None)
     return updated
 
 
@@ -351,7 +357,10 @@ def deadline_expired(game: GameState, now: datetime) -> bool:
 
 
 def _prompt_chain_id(game: GameState, player_id: str) -> str:
-    return f"chain_{game.player_order.index(player_id) + 1}"
+    idx = game.player_order.index(player_id) + 1
+    if game.game_number <= 1:
+        return f"chain_{idx}"
+    return f"g{game.game_number}_chain_{idx}"
 
 
 def _reconcile_prompts(game: GameState, chain_repo: ChainRepository, expired: bool) -> list[dict[str, Any]]:
@@ -608,7 +617,7 @@ def execute_reveal(
         game = room_doc_to_game_state(room_doc)
         if game.phase != GamePhase.FINISHED:
             return json_error("conflict", "Game has not finished yet.", 409)
-        reveal_response = get_session_reveal(chain_repo, session_code)
+        reveal_response = get_session_reveal(chain_repo, session_code, chain_ids=game.chain_ids or None)
         return func.HttpResponse(
             reveal_response.model_dump_json(),
             status_code=200,
@@ -706,7 +715,7 @@ def execute_start_game(
         chain_ids: list[str] = []
         try:
             for pid, prompt in zip(game_state.player_order, cleaned_prompts):
-                chain_id = f"chain_{pid}"
+                chain_id = f"chain_{pid}" if game_state.game_number <= 1 else f"g{game_state.game_number}_chain_{pid}"
                 create_chain_document(chain_repo, session_code, chain_id, prompt, automatically_generated=True)
                 chain_ids.append(chain_id)
         except CosmosStoreError:
@@ -743,6 +752,63 @@ def execute_start_game(
     
     events = [build_state_changed_message(game_state, event_name)]
     emit_signalr_messages(signalr_out, events)
+    return func.HttpResponse(
+        build_session_state(updated_room_doc, game_state).model_dump_json(),
+        status_code=200,
+        mimetype="application/json",
+    )
+
+
+def execute_play_again(
+    req: func.HttpRequest,
+    session_code: str,
+    signalr_out: func.Out[str],
+    room_repo: RoomRepository,
+) -> func.HttpResponse:
+    raw_body = req.get_body()
+    try:
+        if raw_body and raw_body.strip():
+            play_again_req = PlayAgainRequest.model_validate(req.get_json())
+        else:
+            play_again_req = PlayAgainRequest()
+    except (ValueError, ValidationError) as exc:
+        return json_error("invalid_req", str(exc), 422)
+
+    try:
+        room_doc = room_repo.get_room(session_code)
+    except CosmosStoreError:
+        return json_error("storage_unavailable", "Game storage unavailable", 503)
+
+    if room_doc is None:
+        return json_error("not_found", f"Room {session_code} not found.", 404)
+
+    auth = authenticate_player(req, room_doc)
+    if isinstance(auth, func.HttpResponse):
+        return auth
+
+    player_id, _ = auth
+    game_state = room_doc_to_game_state(room_doc)
+    if game_state.phase != GamePhase.FINISHED:
+        return json_error("conflict", "Play again is only available after the game has finished.", 409)
+    if player_id != game_state.host_id:
+        return json_error("forbidden", "Only the host can start a new game.", 403)
+    if play_again_req.expected_state_version is not None and game_state.state_version != play_again_req.expected_state_version:
+        return json_error("conflict", "State was not as expected.", 409)
+
+    reset_game_for_play_again(game_state, player_id)
+    updated_room_doc = apply_game_state_to_room_doc(room_doc, game_state)
+    state_block = updated_room_doc.setdefault("state", {})
+    for player in state_block.get("players", []):
+        player["is_ready"] = False
+
+    try:
+        room_repo.save_room(updated_room_doc)
+    except StaleRoomError:
+        return json_error("conflict", "Room state is stale.", 409)
+    except CosmosStoreError:
+        return json_error("storage_unavailable", "Game storage unavailable", 503)
+
+    emit_signalr_messages(signalr_out, [build_state_changed_message(game_state, "room_returned_to_lobby")])
     return func.HttpResponse(
         build_session_state(updated_room_doc, game_state).model_dump_json(),
         status_code=200,
