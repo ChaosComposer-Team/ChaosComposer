@@ -23,6 +23,7 @@ class GameState:
 
     phase: GamePhase = GamePhase.LOBBY
     round_index: int | None = None
+    relay_circles: int = 1
 
     player_order: list[str] = field(default_factory=list)
     chain_ids: list[str] = field(default_factory=list)
@@ -38,7 +39,7 @@ class GameState:
     def total_rounds(self) -> int:
         if self.phase == GamePhase.LOBBY:
             return 0
-        return len(self.player_order)
+        return len(self.player_order) * self.relay_circles
 
     @property
     def current_round(self) -> int:

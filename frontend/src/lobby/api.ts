@@ -104,13 +104,13 @@ export class LobbyApi {
     )
   }
 
-  async startGame(session: PlayerSession, expectedStateVersion: number, signal?: AbortSignal): Promise<LobbyState> {
+  async startGame(session: PlayerSession, expectedStateVersion: number, relayCircles = 1, signal?: AbortSignal): Promise<LobbyState> {
     try {
       return await this.request<LobbyState>(
         'POST', `/sessions/${normaliseRoomCode(session.session_code)}/start`,
         {
           token: session.player_token,
-          body: { expected_state_version: expectedStateVersion },
+          body: { expected_state_version: expectedStateVersion, relay_circles: relayCircles },
           signal,
         },
       )

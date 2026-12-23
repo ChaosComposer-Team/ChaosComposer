@@ -15,6 +15,7 @@ export interface SessionState {
   current_round: number
   total_rounds: number
   max_players: number
+  relay_circles?: number
   round_deadline: string | null
   players: { player_id: string; name: string; is_host: boolean; is_ready: boolean }[]
   prompted_player_ids: string[]

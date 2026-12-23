@@ -361,7 +361,7 @@ def test_start_game_rejects_unready_or_too_few_players_409():
     )
     assert resp.status_code == 409
 
-    code_small, _, tokens_small, repo_small, _ = setup_lobby_room(player_count=3, all_ready=True)
+    code_small, _, tokens_small, repo_small, _ = setup_lobby_room(player_count=2, all_ready=True)
     resp_small = execute_start_game(
         _make_json_req("POST", f"/api/sessions/{code_small}/start", tokens_small["p1"], {"expected_state_version": 0}),
         code_small,

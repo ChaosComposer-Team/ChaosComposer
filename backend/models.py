@@ -12,8 +12,11 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 PromptText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 Identifier = Annotated[str, StringConstraints(min_length=1)]
 
-MIN_PLAYERS = 4
+MIN_PLAYERS = 3
 MAX_PLAYERS = 6
+MIN_RELAY_CIRCLES = 1
+MAX_RELAY_CIRCLES = 3
+MAX_CONTRIBUTIONS_PER_CHAIN = 12
 
 class APIModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -36,7 +39,7 @@ class GameStatus(str, Enum):
 
 class CreateSessionRequest(APIModel):
     player_name: Name
-    max_players: int = Field(default=MAX_PLAYERS, ge=MIN_PLAYERS, le=MAX_PLAYERS, description="Room capacity. Game needs 4-6 players.")
+    max_players: int = Field(default=MAX_PLAYERS, ge=MIN_PLAYERS, le=MAX_PLAYERS, description="Room capacity. Game needs 3-6 players.")
 
 class JoinSessionRequest(APIModel):
     player_name: Name
@@ -59,8 +62,9 @@ class SessionState(APIModel):
     status: GameStatus
     state_version: int = Field(ge=0, description="Monotonic revision for conditional state-changing requests.")
     max_players: int = Field(default=MAX_PLAYERS, ge=MIN_PLAYERS, le=MAX_PLAYERS)
+    relay_circles: int = Field(default=1, ge=MIN_RELAY_CIRCLES, le=MAX_RELAY_CIRCLES)
     current_round: int = Field(ge=0, description="0 before composing; composing rounds are numbered 1..total_rounds.")
-    total_rounds: int = Field(ge=0, description="0 before start; frozen player count after start.")
+    total_rounds: int = Field(ge=0, description="0 before start; relay_circles * player_count after start.")
     players: list[PlayerInfo]
     prompted_player_ids: list[str]
     submitted_player_ids: list[str] = Field(description="Accepted, persisted contributions for the current composing round only.")
@@ -78,6 +82,7 @@ class ReadyRequest(APIModel):
 
 class StartGameRequest(APIModel):
     expected_state_version: int = Field(ge=0)
+    relay_circles: int = Field(default=1, ge=MIN_RELAY_CIRCLES, le=MAX_RELAY_CIRCLES)
 
 class SubmitPromptRequest(APIModel):
     prompt: PromptText

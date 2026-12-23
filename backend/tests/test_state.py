@@ -77,7 +77,7 @@ def test_start_game_rejects_non_host():
     assert game.state_version == 0
 
 
-@pytest.mark.parametrize("player_count", [0, 1, 2, 3, 7])
+@pytest.mark.parametrize("player_count", [0, 1, 2, 7])
 def test_start_game_rejects_invalid_player_count(player_count):
     game = make_lobby_game(player_count)
     with pytest.raises(ValueError):

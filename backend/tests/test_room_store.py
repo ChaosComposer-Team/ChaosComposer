@@ -94,7 +94,7 @@ def test_create_room_with_custom_capacity(functions, repo):
 
 @pytest.mark.parametrize("body", [
     {}, {"player_name": ""}, {"player_name": "   "}, {"player_name": "x" * 25},
-    {"player_name": "Alex", "max_players": 3}, {"player_name": "Alex", "max_players": 7},
+    {"player_name": "Alex", "max_players": 2}, {"player_name": "Alex", "max_players": 7},
     {"player_name": "Alex", "max_players": "six"}, {"player_name": "Alex", "unexpected": 1}, [],
 ])
 def test_create_room_rejects_invalid_body(functions, repo, body):
