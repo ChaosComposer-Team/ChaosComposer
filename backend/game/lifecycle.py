@@ -128,7 +128,8 @@ def complete_round_transition(
     game.submitted_player_ids.clear()
 
     if game.current_round >= game.total_rounds:
-        game.phase = GamePhase.FINISHED
+        from .ending import begin_ending
+        begin_ending(game)
     else:
         game.round_index += 1
         game.phase = GamePhase.COMPOSING
@@ -136,6 +137,3 @@ def complete_round_transition(
         game.round_deadline = game.round_started_at + timedelta(0, 60)
 
     game.state_version += 1
-
-    
-    

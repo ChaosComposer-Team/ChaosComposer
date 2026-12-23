@@ -5,6 +5,8 @@ import type { LobbyState } from './api'
 import { connectLobbyRealtime } from './realtime'
 import PromptSubmission from '../game/PromptSubmission'
 import { clearPendingPrompt } from './session'
+import Endgame from '../game/Endgame'
+import { endingStages } from '../game/endgameTypes'
 
 const api = new LobbyApi()
 const REFRESH_INTERVAL_MS = 5000
@@ -38,6 +40,7 @@ export default function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEdito
   const [syncState, setSyncState] = useState<SyncState>('connecting')
   const [syncError, setSyncError] = useState('')
   const [liveUpdates, setLiveUpdates] = useState(false)
+  const endingActive = Boolean(room && endingStages.includes(room.status))
 
   const mutationInFlight = useRef(false)
   const invalidSessionRef = useRef(false)
@@ -54,6 +57,7 @@ export default function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEdito
   }
 
   useEffect(() => {
+    if (endingActive) return // The ceremony owns its connection and polling after restoration.
     let disposed = false
     let reading = false
     let lastFetchStarted = 0
@@ -127,7 +131,7 @@ export default function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEdito
       window.clearInterval(interval)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [session])
+  }, [session, endingActive])
 
   function updateRoom(latest: LobbyState) {
     setRoom(previous => previous && previous.state_version > latest.state_version ? previous : latest)
@@ -234,6 +238,8 @@ export default function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEdito
       setCopyFeedback('Select the room code to copy it.')
     }
   }
+
+  if (room && !invalidSession && endingStages.includes(room.status)) return <Endgame session={session} onExit={onExit} />
 
   return (
     <main className="arcade-lobby-stage" aria-labelledby="arcade-lobby-heading">

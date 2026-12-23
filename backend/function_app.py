@@ -50,6 +50,8 @@ from gameplay_service import (
     execute_submit_prompt,
     reconcile_room,
 )
+from endgame_service import EndgameCommand, execute_endgame
+from game.ending import ENDGAME_PHASES
 
 app = func.FunctionApp()
 logger = logging.getLogger(__name__)
@@ -224,7 +226,7 @@ def get_session(req: func.HttpRequest) -> func.HttpResponse:
     state = SessionState.model_validate_json(response.get_body())
     now = datetime.now(timezone.utc)
     expired = state.round_deadline is not None and state.round_deadline <= now
-    if state.status == "transitioning" or (state.status in ("prompt_submission", "composing") and expired):
+    if state.status == "transitioning" or (state.status in {"prompt_submission", "composing"} | {p.value for p in ENDGAME_PHASES} and expired):
         try:
             state, events = reconcile_room(state.session_code, get_gameplay_room_repository(),
                                            get_chain_repository(), expired_only=True, now=now)
@@ -233,6 +235,44 @@ def get_session(req: func.HttpRequest) -> func.HttpResponse:
         except (CosmosStoreError, ConflictError, NotFoundError):
             logger.warning("Deadline reconciliation deferred until next timer invocation.")
     return response
+
+
+@app.route(route='sessions/{session_code}/endgame', methods=['GET'], auth_level=func.AuthLevel.ANONYMOUS)
+@openapi(
+    summary='Get authoritative, stage-filtered musical ending',
+    description='Authenticated frozen roster only. Returns room, stage, active chain, personal submissions and counts. Guesses appear from guess_reveal; prompt/history from prompt_reveal; totals and rankings only when finished. GET also reconciles server deadlines. Cache-Control: no-store.',
+    route='/api/sessions/{session_code}/endgame', method='get', parameters=PLAYER_TOKEN,
+    responses={200: {'description': 'Stage-filtered EndgameState; see docs/endgame.md'},
+               401: {'description': 'Invalid token'}, 409: {'description': 'Ending not started'}},
+    tags=['endgame'],
+)
+def get_endgame(req: func.HttpRequest) -> func.HttpResponse:
+    return _run_endgame(req)
+
+
+@app.route(route='sessions/{session_code}/endgame/{action}', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
+@openapi(
+    summary='Submit guess, favourite or rating; control shared listening',
+    description='Actions: guess (text), favourite (target_player_id), rating (integer 1–5), advance (host listening completion), play (host shared start). Each request includes chain_id and expected_stage. Exact submission retries succeed; changed duplicates conflict. Missing voters expire on server deadlines.',
+    route='/api/sessions/{session_code}/endgame/{action}', method='post', parameters=PLAYER_TOKEN,
+    requests=EndgameCommand,
+    responses={200: {'description': 'Updated stage-filtered EndgameState'},
+               401: {'description': 'Invalid token'}, 403: {'description': 'Ineligible player'},
+               409: {'description': 'Stale or conflicting submission'}, 422: {'description': 'Invalid input'}},
+    tags=['endgame'],
+)
+def submit_endgame(req: func.HttpRequest) -> func.HttpResponse:
+    return _run_endgame(req, req.route_params.get('action'))
+
+
+def _run_endgame(req, action=None):
+    code = normalize_room_code(req.route_params.get('session_code', ''))
+    if not ROOM_CODE_PATTERN.fullmatch(code):
+        return json_error('not_found', 'Room not found.', 404)
+    try:
+        return execute_endgame(req, code, GameNotifications(), get_gameplay_room_repository(), get_chain_repository(), action)
+    except CosmosStoreError:
+        return json_error('storage_unavailable', 'Game storage is unavailable.', 503)
 
 
 @app.route(route='sessions/{session_code}/status', methods=['GET'], auth_level=func.AuthLevel.ANONYMOUS)

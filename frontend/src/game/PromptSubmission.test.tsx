@@ -66,7 +66,7 @@ describe('prompt submission', () => {
     expect(await screen.findByText('Prompt submitted!')).toBeTruthy()
     expect(screen.getByText('2 / 4 players submitted')).toBeTruthy()
     expect(posts).toEqual(['Underwater adventure'])
-    expect(readPendingPrompt(session)).toBe('')
+    await waitFor(() => expect(readPendingPrompt(session)).toBe(''))
   })
 
   it('rejects blank text and overlength input without a request', () => {

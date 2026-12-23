@@ -13,6 +13,7 @@ from gameplay_service import (
 )
 from pattern_store import CosmosUnavailableError
 from test_gameplay_integration import FakeSignalROut, _make_json_req, setup_lobby_room
+from ending_helpers import finish_by_deadlines
 
 
 def start_room():
@@ -81,8 +82,10 @@ def test_missed_prompts_and_rounds_finish_with_complete_attributed_history():
             assert state.current_round == round_number + 1 and state.round_deadline > now
             next_assignment = json.loads(assignment(code, tokens["p1"], rooms, chains).get_body())["assignment"]
             assert next_assignment["kind"] == "pattern" and "prompt" not in next_assignment
-    assert state.status == "finished"
-    assert state.round_deadline is None
+    assert state.status == "listening"
+    assert state.round_deadline > now
+    assert reveal(code, tokens["p1"], rooms, chains).status_code == 409
+    finish_by_deadlines(code, rooms, chains)
     final = json.loads(reveal(code, tokens["p1"], rooms, chains).get_body())
     assert len(final["chains"]) == 4
     for chain in final["chains"]:

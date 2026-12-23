@@ -3,12 +3,13 @@ import './App.css'
 import './lobby/lobby.css'
 import BeatSequencer from './sequencer/BeatSequencer'
 import MusicEditor from './game/MusicEditor'
+import Endgame from './game/Endgame'
 import type { PlayerSession } from './game/api'
 import LobbyEntry from './lobby/LobbyEntry'
 import LobbyRoom from './lobby/LobbyRoom'
 import { clearLobbySession, clearPendingPrompt, readLobbySession, saveLobbySession } from './lobby/session'
 
-type Screen = 'home' | 'room' | 'studio' | 'editor'
+type Screen = 'home' | 'room' | 'studio' | 'editor' | 'ending'
 
 function App() {
   const [session, setSession] = useState<PlayerSession | null>(readLobbySession)
@@ -107,13 +108,14 @@ function App() {
       )}
 
       {screen === 'editor' && session && (
-        <main className="container arcade-legacy">
+        <div className="container arcade-legacy">
           <button type="button" className="arcade-back" onClick={openRoom}>
             ← Back to room
           </button>
-          <MusicEditor session={session} />
-        </main>
+          <MusicEditor session={session} onExit={exitRoom} onEnding={() => setScreen('ending')} />
+        </div>
       )}
+      {screen === 'ending' && session && <Endgame session={session} onExit={exitRoom} />}
     </div>
   )
 }

@@ -123,7 +123,8 @@ class CosmosRoomRepository:
             return list(self._container.query_items(
                 query="""SELECT TOP 24 VALUE c.roomId FROM c
                     WHERE c.type = 'room' AND (
-                        (c.state.status IN ('prompt_submission', 'composing')
+                        (c.state.status IN ('prompt_submission', 'composing',
+                            'listening', 'guessing', 'guess_reveal', 'prompt_reveal', 'voting')
                             AND c.state.round_deadline <= @now)
                         OR c.state.status = 'transitioning')
                     ORDER BY c.state.round_deadline""",
@@ -170,6 +171,7 @@ def room_doc_to_game_state(room_doc: dict[str, Any]) -> GameState:
         state_version=int(state_block.get("state_version", 0)),
         round_started_at=_parse_dt(room_doc.get("round_started_at")),
         round_deadline=_parse_dt(raw_deadline),
+        endgame=deepcopy(room_doc.get("endgame", {})),
     )
 
 
@@ -193,6 +195,8 @@ def apply_game_state_to_room_doc(room_doc: dict[str, Any], game: GameState) -> d
     updated["initial_assignments"] = dict(game.initial_assignments)
     updated["prompt_chain_ids"] = dict(game.prompt_chain_ids)
     updated["round_started_at"] = started_iso
+    if game.endgame:
+        updated["endgame"] = deepcopy(game.endgame)
     return updated
 
 
@@ -357,7 +361,7 @@ def _reconcile_patterns(game: GameState, room_doc: dict[str, Any], chain_repo: C
             begin_round_transition(game)
             events.append(build_state_changed_message(game, "round_transitioning"))
         complete_round_transition(game)
-        reason = "game_finished" if game.phase == GamePhase.FINISHED else "round_advanced"
+        reason = "listening_started" if game.phase == GamePhase.LISTENING else "round_advanced"
         events.append(build_state_changed_message(game, reason))
         return events
     return [build_state_changed_message(game, "pattern_submitted")] if added else []
@@ -386,7 +390,11 @@ def reconcile_room(
             raise StaleRoomError("Room state changed concurrently.")
         expired = deadline_expired(game, now or datetime.now(timezone.utc))
         events = []
-        if game.phase == GamePhase.TRANSITIONING:
+        from game.ending import ENDGAME_PHASES, progress_ending
+        if game.phase in ENDGAME_PHASES:
+            if progress_ending(game, now or datetime.now(timezone.utc)):
+                events = [build_state_changed_message(game, "ending_stage_changed")]
+        elif game.phase == GamePhase.TRANSITIONING:
             events = _reconcile_patterns(game, room_doc, chain_repo, True)
         elif expired or not expired_only:
             if game.phase == GamePhase.PROMPT_SUBMISSION:

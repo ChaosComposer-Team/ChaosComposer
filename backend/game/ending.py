@@ -1,0 +1,133 @@
+"""End-game rules inside the existing room lifecycle; no AI dependency."""
+from datetime import datetime, timedelta, timezone
+from fractions import Fraction
+
+from .state import GamePhase, GameState
+
+ENDGAME_PHASES = {
+    GamePhase.LISTENING, GamePhase.GUESSING, GamePhase.GUESS_REVEAL,
+    GamePhase.PROMPT_REVEAL, GamePhase.VOTING,
+}
+STAGE_SECONDS = {
+    GamePhase.LISTENING: 45, GamePhase.GUESSING: 90,
+    GamePhase.GUESS_REVEAL: 8, GamePhase.PROMPT_REVEAL: 20,
+    GamePhase.VOTING: 90,
+}
+
+
+def enter_stage(game: GameState, phase: GamePhase, now: datetime) -> None:
+    game.phase = phase
+    game.round_started_at = now
+    game.round_deadline = now + timedelta(seconds=STAGE_SECONDS[phase])
+    game.state_version += 1
+
+
+def begin_ending(game: GameState) -> None:
+    game.endgame = {
+        "schema_version": 1, "chain_order": list(game.chain_ids), "chain_index": 0,
+        "tracks": {cid: {"guesses": {}, "favourites": {}, "ratings": {}} for cid in game.chain_ids},
+        # Future AI owner may populate evaluation separately; human completion never reads it.
+        "ai_evaluation": None,
+    }
+    enter_stage(game, GamePhase.LISTENING, datetime.now(timezone.utc))
+
+
+def active_chain_id(game: GameState) -> str:
+    return game.endgame["chain_order"][game.endgame["chain_index"]]
+
+
+def guessers(game: GameState, chain_id: str) -> list[str]:
+    # Owners know their prompt; round-one assignees were shown its text.
+    known = {pid for pid, cid in game.prompt_chain_ids.items() if cid == chain_id}
+    known.update(pid for pid, cid in game.initial_assignments.items() if cid == chain_id)
+    return [pid for pid in game.player_order if pid not in known]
+
+
+def favourite_targets(game: GameState, chain_id: str, player_id: str) -> list[str]:
+    return [pid for pid in game.endgame["tracks"][chain_id]["guesses"] if pid != player_id]
+
+
+def voting_progress(game: GameState, chain_id: str) -> dict:
+    track = game.endgame["tracks"][chain_id]
+    voters = [pid for pid in game.player_order if favourite_targets(game, chain_id, pid)]
+    return {
+        "favourites": {"submitted": len(track["favourites"]), "eligible": len(voters)},
+        "ratings": {"submitted": len(track["ratings"]), "eligible": len(game.player_order)},
+    }
+
+
+def calculate_results(game: GameState) -> dict:
+    tracks = []
+    totals = dict.fromkeys(game.player_order, 0)
+    popular = {pid: [] for pid in game.player_order}
+    for cid in game.endgame["chain_order"]:
+        track = game.endgame["tracks"][cid]
+        ratings = list(track["ratings"].values())
+        tracks.append({"chain_id": cid, "rating_total": sum(ratings), "rating_count": len(ratings),
+                       "average": sum(ratings) / len(ratings) if ratings else None, "rank": None})
+        counts = dict.fromkeys(track["guesses"], 0)
+        for target in track["favourites"].values():
+            totals[target] += 1
+            counts[target] += 1
+        for pid, count in counts.items():
+            popular[pid].append({"chain_id": cid, "text": track["guesses"][pid], "votes": count})
+    # Exact rational comparisons give joint competition ranks without rounded ties.
+    def score(row):
+        return Fraction(row["rating_total"], row["rating_count"]) if row["rating_count"] else Fraction(-1)
+    tracks.sort(key=score, reverse=True)
+    previous = None
+    rank = None
+    for index, row in enumerate(tracks):
+        if row["rating_count"]:
+            if score(row) != previous:
+                rank = index + 1
+            row["rank"] = rank
+            previous = score(row)
+    fans = []
+    previous = None
+    rank = 0
+    for index, pid in enumerate(sorted(game.player_order, key=lambda pid: totals[pid], reverse=True)):
+        if totals[pid] != previous:
+            rank = index + 1
+        previous = totals[pid]
+        best = max(popular[pid], key=lambda item: item["votes"], default=None)
+        fans.append({"player_id": pid, "votes": totals[pid], "rank": rank, "most_popular_guess": best})
+    return {"best_tracks": tracks, "fan_favourites": fans, "ai_evaluation": None}
+
+
+def progress_ending(game: GameState, now: datetime, *, host_advance: bool = False) -> bool:
+    """One effective transition per saved revision; deadlines are server timestamps."""
+    if game.phase not in ENDGAME_PHASES:
+        return False
+    expired = game.round_deadline is not None and now >= game.round_deadline
+    cid = active_chain_id(game)
+    track = game.endgame["tracks"][cid]
+    next_phase = None
+    if game.phase == GamePhase.LISTENING and (expired or host_advance):
+        next_phase = GamePhase.GUESSING
+    elif game.phase == GamePhase.GUESSING and (expired or set(guessers(game, cid)) <= set(track["guesses"])):
+        next_phase = GamePhase.GUESS_REVEAL
+    elif game.phase == GamePhase.GUESS_REVEAL and expired:
+        next_phase = GamePhase.PROMPT_REVEAL
+    elif game.phase == GamePhase.PROMPT_REVEAL and expired:
+        next_phase = GamePhase.VOTING
+    elif game.phase == GamePhase.VOTING:
+        progress = voting_progress(game, cid)
+        if expired or all(p["submitted"] == p["eligible"] for p in progress.values()):
+            track["completed_at"] = now.isoformat()
+            track["expired"] = expired
+            if game.endgame["chain_index"] + 1 < len(game.endgame["chain_order"]):
+                game.endgame["chain_index"] += 1
+                next_phase = GamePhase.LISTENING
+            else:
+                game.phase = GamePhase.FINISHED
+                game.round_deadline = None
+                game.round_started_at = None
+                game.endgame["completed_at"] = now.isoformat()
+                game.endgame["results"] = calculate_results(game)
+                game.state_version += 1
+                return True
+    if next_phase:
+        enter_stage(game, next_phase, now)
+        return True
+    return False

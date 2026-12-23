@@ -8,6 +8,11 @@ class GamePhase(str, Enum):
     PROMPT_SUBMISSION = "prompt_submission"
     COMPOSING = "composing"
     TRANSITIONING = "transitioning"
+    LISTENING = "listening"
+    GUESSING = "guessing"
+    GUESS_REVEAL = "guess_reveal"
+    PROMPT_REVEAL = "prompt_reveal"
+    VOTING = "voting"
     FINISHED = "finished"
 
 
@@ -27,6 +32,7 @@ class GameState:
     state_version: int = 0
     round_started_at: datetime | None = None
     round_deadline: datetime | None = None
+    endgame: dict = field(default_factory=dict)
 
     @property
     def total_rounds(self) -> int:
@@ -39,5 +45,3 @@ class GameState:
         if self.round_index is None:
             return 0
         return self.round_index + 1
-
-    

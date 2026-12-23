@@ -6,6 +6,7 @@ import { createPattern } from '../sequencer/pattern'
 import type { Assignment, PatternSubmission, SessionState } from './api'
 
 const previewInstrument = vi.fn(async () => {})
+vi.mock('./Endgame', () => ({ default: () => <h1>Shared musical ending</h1> }))
 
 vi.mock('../sequencer/audio', () => ({
   SequencerPlayer: class {
@@ -231,14 +232,14 @@ describe('music editor API integration', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
-  it('shows waiting and finished states and never offers an early client-side advance', async () => {
+  it('shows waiting, enters the shared ending and never offers an early client-side advance', async () => {
     room.submitted_player_ids = ['sam']
     render(<MusicEditor session={session} apiBaseUrl="https://game.example/api" />)
     await act(async () => {})
     await screen.findByText('Pattern submitted. Waiting for the other players.')
-    room = { ...room, status: 'finished', state_version: 6 }
+    room = { ...room, status: 'listening', state_version: 6 }
     await nextPoll()
-    expect(screen.getByText(/All rounds complete/)).toBeTruthy()
+    expect(screen.getByText('Shared musical ending')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Submit pattern' })).toBeNull()
     expect(fetchMock.mock.calls.every(([url]) => !String(url).endsWith('/advance'))).toBe(true)
   })

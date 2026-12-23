@@ -1,0 +1,312 @@
+import { useEffect, useRef, useState } from 'react'
+import { connectLobbyRealtime } from '../lobby/realtime'
+import { GameApi, GameApiError } from './api'
+import type { PlayerSession } from './api'
+import type { EndgameCommand, EndgameState, Progress, RevealedChain } from './endgameTypes'
+import CompositionPlayer from './CompositionPlayer'
+import './endgame.css'
+
+const stageTitles = {
+  listening: 'Listen to the chaos.', guessing: 'What inspired this track?',
+  guess_reveal: 'The room has theories.', prompt_reveal: 'The original inspiration.',
+  voting: 'Give out some love.', finished: 'The Chaos Awards',
+}
+
+export default function Endgame({ session, apiBaseUrl, onExit }: {
+  session: PlayerSession; apiBaseUrl?: string; onExit?: () => void
+}) {
+  const [state, setState] = useState<EndgameState | null>(null)
+  const [error, setError] = useState('')
+  const [actionError, setActionError] = useState<{ message: string; stage: string; index: number } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [connected, setConnected] = useState(false)
+  const refresh = useRef<() => void>(() => {})
+  const mutation = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const api = new GameApi(session, apiBaseUrl)
+    let reading = false
+    let queued = false
+    async function sync() {
+      if (reading) { queued = true; return }
+      reading = true
+      try {
+        const latest = await api.getEndgame(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
+        if (!controller.signal.aborted) {
+          setState(previous => previous && previous.room.state_version > latest.room.state_version ? previous : latest)
+          setError('')
+        }
+      } catch (cause) {
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Connection lost. Reconnecting…')
+      } finally {
+        reading = false
+        if (queued && !controller.signal.aborted) { queued = false; void sync() }
+      }
+    }
+    refresh.current = () => void sync()
+    const stopRealtime = connectLobbyRealtime(session, {
+      onRoomChanged: () => void sync(),
+      onConnectedChange: online => { setConnected(online); if (online) void sync() },
+    })
+    const interval = window.setInterval(() => void sync(), 2000)
+    const resume = () => { if (!document.hidden) void sync() }
+    document.addEventListener('visibilitychange', resume)
+    window.addEventListener('online', resume)
+    void sync()
+    return () => {
+      controller.abort(); mutation.current?.abort(); stopRealtime(); window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', resume); window.removeEventListener('online', resume)
+    }
+  }, [session, apiBaseUrl])
+
+  async function submit(action: string, fields: Partial<EndgameCommand> = {}) {
+    if (!state?.chain || mutation.current) return false
+    const controller = new AbortController()
+    mutation.current = controller
+    setBusy(true); setActionError(null)
+    try {
+      const latest = await new GameApi(session, apiBaseUrl).endgameAction(action, {
+        chain_id: state.chain.chain_id, expected_stage: state.stage, ...fields,
+      }, AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
+      if (controller.signal.aborted) return false
+      setState(previous => previous && previous.room.state_version > latest.room.state_version ? previous : latest)
+      return true
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        setActionError({ message: cause instanceof Error ? cause.message : 'Submission failed. Please retry.',
+          stage: state.stage, index: state.chain_index })
+        if (cause instanceof GameApiError && cause.status === 409) refresh.current()
+      }
+      return false
+    } finally {
+      if (!controller.signal.aborted) { mutation.current = null; setBusy(false) }
+    }
+  }
+
+  if (!state) return <main className="ending-shell"><p role="status">Setting the stage…</p>
+    {error && <div role="alert">{error}<button className="arcade-secondary" onClick={() => refresh.current()}>Retry connection</button></div>}</main>
+
+  const visibleError = (actionError?.stage === state.stage && actionError.index === state.chain_index ? actionError.message : '') || error
+  return <main className={`ending-shell ending-${state.stage}`}>
+    <header className="ending-heading">
+      <div className="ending-eyebrow"><span>{state.stage === 'finished' ? 'EVERY NOTE LED HERE' : `TRACK ${String(state.chain_index + 1).padStart(2, '0')} / ${String(state.chain_count).padStart(2, '0')}`}</span>
+        <span className="ending-sync">● {connected ? 'Live' : 'Auto-sync'} · Room {session.session_code}</span></div>
+      <h1 tabIndex={-1}>{stageTitles[state.stage]}</h1>
+      {state.stage !== 'finished' && <ol className="ending-steps" aria-label="Track stages">
+        {(['listening', 'guessing', 'guess_reveal', 'prompt_reveal', 'voting'] as const).map((stage, index) =>
+          <li key={stage} aria-current={state.stage === stage ? 'step' : undefined}>
+            <span>{index + 1}</span>{['Listen', 'Guess', 'Theories', 'Reveal', 'Vote'][index]}</li>)}
+      </ol>}
+    </header>
+    {visibleError && <div className="ending-error" role="alert">{visibleError}
+      <button className="arcade-secondary" onClick={() => refresh.current()}>Retry connection</button></div>}
+    <div aria-live="polite" className="ending-announcement">{stageTitles[state.stage]}</div>
+    {state.stage === 'finished' ? <Awards state={state} onExit={onExit} /> : state.chain &&
+      <TrackCeremony key={state.chain.chain_id} state={state} session={session} busy={busy} submit={submit} />}
+  </main>
+}
+
+type Submit = (action: string, fields?: Partial<EndgameCommand>) => Promise<boolean>
+
+function TrackCeremony({ state, session, busy, submit }: {
+  state: EndgameState; session: PlayerSession; busy: boolean; submit: Submit
+}) {
+  const chain = state.chain!
+  const [versionId, setVersionId] = useState<string | null>(null)
+  const selected = chain.versions?.find(version => version.version_id === versionId)
+  const me = state.room.players.find(player => player.player_id === session.player_id)
+  const showPrompt = state.stage === 'prompt_reveal' || state.stage === 'voting'
+  const owner = state.room.players.find(player => player.player_id === chain.prompt_creator_id)
+
+  return <>
+    {showPrompt && <section className="ending-prompt" key={chain.chain_id} aria-label="Original prompt">
+      <span className="ending-kicker">THE ORIGINAL PROMPT</span>
+      <h2>“{chain.original_prompt}”</h2>
+      <p>{chain.prompt_automatically_generated ? 'Automatic fallback prompt' : `Dreamed up by ${owner?.name ?? 'a room player'}`}</p>
+    </section>}
+    <div className={`ending-track-layout ${state.stage === 'listening' ? 'is-listening' : ''}`}>
+      <div>
+        <CompositionPlayer pattern={selected?.pattern ?? chain.pattern}
+          label={selected ? `Round ${selected.round} · ${selected.player_name}` : 'Final composition'}
+          sharedStart={state.stage === 'listening' ? state.playback_started_at : null} />
+        {state.stage === 'listening' && <section className="ending-listening-note">
+          <p>One idea. A room full of remixes. What do you hear?</p>
+          {me?.is_host ? <div className="ending-actions">
+            <button className="arcade-secondary" disabled={busy || Boolean(state.playback_started_at)} onClick={() => void submit('play')}>
+              {state.playback_started_at ? 'Shared playback started' : '▶ Play together'}</button>
+            <button className="arcade-primary" disabled={busy} onClick={() => void submit('advance')}>Start guessing →</button>
+          </div> : <p className="ending-muted">The host will start guessing, or the room will advance automatically.</p>}
+          <p className="ending-muted">Enable audio above to join shared playback. Replay whenever you like.</p>
+        </section>}
+        {showPrompt && <section className="ending-history" aria-label="Musical transformation history">
+          <h2>The musical journey</h2>
+          <div>{chain.versions?.map((version, index, versions) => <button key={version.version_id}
+            className={`ending-version ${index === versions.length - 1 ? 'is-final' : ''}`}
+            aria-pressed={versionId === version.version_id} onClick={() => setVersionId(version.version_id)}>
+            <span>ROUND {version.round}{index === versions.length - 1 ? ' · FINAL' : ''}</span>
+            <strong>▶ {version.player_name}</strong>{version.automatically_generated && <small>Automatic carry-forward</small>}
+          </button>)}</div>
+        </section>}
+      </div>
+      <div className="ending-participation">
+        {state.stage === 'guessing' && <GuessForm key={chain.chain_id} state={state} busy={busy} submit={submit} />}
+        {state.stage === 'guess_reveal' && <><GuessCards state={state} /><p className="ending-muted">The original prompt is up next. Stay tuned…</p></>}
+        {state.stage === 'prompt_reveal' && <><GuessCards state={state} /><p className="ending-muted">Voting opens together in a moment.</p></>}
+        {state.stage === 'voting' && <Voting state={state} busy={busy} submit={submit} />}
+        {['guess_reveal', 'prompt_reveal', 'voting'].includes(state.stage) && <AIPlaceholder />}
+      </div>
+    </div>
+    <p className="ending-deadline">{state.room.round_deadline && <>Room advances by {new Date(state.room.round_deadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })} · </>}
+      Progress is shared with everyone.</p>
+  </>
+}
+
+function SubmissionProgress({ value, label }: { value?: Progress; label: string }) {
+  return value && <div className="ending-progress"><span>{label}: {value.submitted} of {value.eligible} submitted</span>
+    <progress max={Math.max(1, value.eligible)} value={value.eligible ? value.submitted : 1} aria-label={label} /></div>
+}
+
+function GuessForm({ state, busy, submit }: { state: EndgameState; busy: boolean; submit: Submit }) {
+  const [text, setText] = useState('')
+  const [pendingText, setPendingText] = useState<string | null>(null)
+  const [accepted, setAccepted] = useState(false)
+  const submitted = Boolean(state.my_guess) || accepted
+  return <section className="ending-panel">
+    <span className="ending-kicker">FOLLOW YOUR EARS</span><h2>Your secret theory</h2>
+    {!state.can_guess ? <p>You already knew this prompt. Sit back for the surprise, then join the voting.</p>
+      : submitted ? <div role="status"><p className="ending-saved">✓ Guess saved</p><blockquote>“{state.my_guess ?? pendingText}”</blockquote><p>Waiting for the other guesses…</p></div>
+        : <form onSubmit={event => {
+          event.preventDefault()
+          const guess = pendingText ?? text.trim()
+          setPendingText(guess)
+          void submit('guess', { text: guess }).then(ok => { if (ok) setAccepted(true) })
+        }}>
+          <label htmlFor="ending-guess">What was the original inspiration?</label>
+          <textarea id="ending-guess" value={pendingText ?? text} onChange={event => setText(event.target.value)}
+            disabled={busy || pendingText !== null} maxLength={500} required rows={4} placeholder="An alien nightclub? A haunted disco?" />
+          <small>{(pendingText ?? text).length} / 500 · Private until everyone is done</small>
+          <button className="arcade-primary" disabled={busy || !(pendingText ?? text).trim()} type="submit">
+            {busy ? 'Saving…' : pendingText ? 'Retry same guess' : 'Submit guess →'}</button>
+        </form>}
+    <SubmissionProgress value={state.guess_progress} label="Guesses" />
+  </section>
+}
+
+function PlayerIdentity({ state, playerId }: { state: EndgameState; playerId: string }) {
+  const index = state.room.players.findIndex(player => player.player_id === playerId)
+  const player = state.room.players[index]
+  return <div className="ending-identity"><span className={`arcade-player-avatar arcade-avatar-${Math.max(0, index) % 6}`} aria-hidden="true">{player?.name.charAt(0).toUpperCase()}</span>
+    <strong>{player?.name ?? 'Player'}</strong></div>
+}
+
+function GuessCards({ state, selected, choose, disabled = false }: {
+  state: EndgameState; selected?: string | null; choose?: (id: string) => void; disabled?: boolean
+}) {
+  return <section aria-label="The room's guesses">
+    <h2>{choose ? 'Favourite guess' : 'The room’s theories'}</h2>
+    {!state.guesses?.length && <p>No guesses this time. The music still gets its moment.</p>}
+    <div className="ending-guess-grid">{state.guesses?.map(guess => {
+      const content = <><PlayerIdentity state={state} playerId={guess.player_id} /><blockquote>“{guess.text}”</blockquote></>
+      return choose ? <button type="button" className={`ending-guess-card ${selected === guess.player_id ? 'is-selected' : ''}`}
+        key={guess.player_id} aria-pressed={selected === guess.player_id}
+        disabled={disabled || !state.favourite_targets?.includes(guess.player_id)} onClick={() => choose(guess.player_id)}>
+        {content}{!state.favourite_targets?.includes(guess.player_id) && <small>Your guess</small>}</button>
+        : <article className="ending-guess-card" key={guess.player_id}>{content}</article>
+    })}</div>
+  </section>
+}
+
+function Voting({ state, busy, submit }: { state: EndgameState; busy: boolean; submit: Submit }) {
+  const [target, setTarget] = useState<string | null>(null)
+  const [stars, setStars] = useState(0)
+  const [favouriteAttempt, setFavouriteAttempt] = useState<string | null>(null)
+  const [ratingAttempt, setRatingAttempt] = useState<number | null>(null)
+  const [favouriteAccepted, setFavouriteAccepted] = useState(false)
+  const [ratingAccepted, setRatingAccepted] = useState(false)
+  const favouriteSaved = Boolean(state.my_favourite) || favouriteAccepted
+  const ratingSaved = Boolean(state.my_rating) || ratingAccepted
+  return <>
+    <section className="ending-panel ending-favourite">
+      <p className="ending-muted">The funniest, closest or most unexpected. Pick your favourite.</p>
+      <GuessCards state={state} selected={state.my_favourite ?? favouriteAttempt ?? target} choose={setTarget}
+        disabled={busy || favouriteSaved || favouriteAttempt !== null} />
+      {!state.favourite_targets?.length ? <p role="status">Favourite vote unavailable — no other guess to choose.</p>
+        : favouriteSaved ? <p className="ending-saved" role="status">✓ Favourite guess saved</p>
+          : <button className="arcade-primary" disabled={busy || !(favouriteAttempt ?? target)} onClick={() => {
+            const choice = favouriteAttempt ?? target!
+            setFavouriteAttempt(choice)
+            void submit('favourite', { target_player_id: choice }).then(ok => { if (ok) setFavouriteAccepted(true) })
+          }}>{busy ? 'Saving…' : favouriteAttempt ? 'Retry favourite vote' : 'Submit favourite guess'}</button>}
+      <SubmissionProgress value={state.voting_progress?.favourites} label="Favourite votes" />
+    </section>
+    <section className="ending-panel ending-rating">
+      <span className="ending-kicker">A COLLECTIVE CREATION</span><h2>How does it sound?</h2>
+      <p>Rate the music made by the whole chain.</p>
+      <div className="ending-stars" role="group" aria-label="Composition star rating">{[1, 2, 3, 4, 5].map(value => <button
+        type="button" key={value} aria-label={`${value} ${value === 1 ? 'star' : 'stars'}`}
+        aria-pressed={(state.my_rating ?? ratingAttempt ?? stars) === value}
+        disabled={busy || ratingSaved || ratingAttempt !== null}
+        className={value <= (state.my_rating ?? ratingAttempt ?? stars) ? 'is-lit' : ''} onClick={() => setStars(value)}>★</button>)}</div>
+      <p>{state.my_rating ?? ratingAttempt ?? stars ? `${state.my_rating ?? ratingAttempt ?? stars} of 5 stars selected` : 'Choose 1–5 stars'}</p>
+      {ratingSaved ? <p className="ending-saved" role="status">✓ Composition rating saved</p>
+        : <button className="arcade-primary" disabled={busy || !(ratingAttempt ?? stars)} onClick={() => {
+          const rating = ratingAttempt ?? stars
+          setRatingAttempt(rating)
+          void submit('rating', { rating }).then(ok => { if (ok) setRatingAccepted(true) })
+        }}>{busy ? 'Saving…' : ratingAttempt ? 'Retry composition rating' : 'Submit music rating'}</button>}
+      <SubmissionProgress value={state.voting_progress?.ratings} label="Music ratings" />
+      {ratingSaved && (favouriteSaved || !state.favourite_targets?.length) && <p role="status">All your votes are in. Waiting for the room…</p>}
+    </section>
+  </>
+}
+
+function AIPlaceholder({ award = false }: { award?: boolean }) {
+  return <aside className="ending-ai"><span aria-hidden="true">✧</span><div><strong>{award ? 'Master Guesser' : 'AI guess evaluation'}</strong>
+    <p>{award ? 'AI results not available yet' : 'Coming soon'}</p></div></aside>
+}
+
+function Awards({ state, onExit }: { state: EndgameState; onExit?: () => void }) {
+  const rankings = state.results?.best_tracks ?? []
+  const fans = state.results?.fan_favourites ?? []
+  const [selectedId, setSelectedId] = useState(rankings[0]?.chain_id)
+  const selected = state.chains?.find(chain => chain.chain_id === selectedId)
+  const findChain = (cid: string): RevealedChain | undefined => state.chains?.find(chain => chain.chain_id === cid)
+  const name = (id?: string) => state.room.players.find(player => player.player_id === id)?.name ?? 'Player'
+  const podium = rankings.filter(row => row.rank !== null && row.rank <= 3)
+  return <div className="ending-awards">
+    <section className="ending-best"><span className="ending-kicker">THE ROOM HAS SPOKEN</span><h2>Best Track</h2>
+      <p className="ending-muted">An award for the composition and everyone who shaped it.</p>
+      {podium.length ? <div className="ending-podium">{podium.map(row => <button key={row.chain_id}
+        className={`ending-podium-place place-${row.rank}`} onClick={() => setSelectedId(row.chain_id)}>
+        <span className="ending-medal">{row.rank === 1 ? '♛' : '♫'}</span><span className="ending-place">#{row.rank}</span>
+        <strong>“{findChain(row.chain_id)?.original_prompt}”</strong>
+        <span>★ {row.average!.toFixed(2)} <small>· {row.rating_count} ratings</small></span>
+        <span className="ending-podium-creator">Prompt: {name(findChain(row.chain_id)?.prompt_creator_id)}</span>
+        <span>▶ Listen</span>
+      </button>)}</div> : <p>No submitted ratings. Every track is still here to enjoy.</p>}
+      {selected && <CompositionPlayer key={selected.chain_id} pattern={selected.pattern} label={selected.original_prompt} />}
+      <h3>Every track, every contributor</h3>
+      <div className="ending-track-rankings">{rankings.map(row => {
+        const chain = findChain(row.chain_id)
+        return <article key={row.chain_id} className="ending-track-row">
+          <span className="ending-rank">{row.rank === null ? '—' : `#${row.rank}`}</span>
+          <div><h3>{chain?.original_prompt}</h3><p>Prompt: {name(chain?.prompt_creator_id)}{chain?.prompt_automatically_generated ? ' · Automatic fallback' : ''}</p>
+            <p>Contributors: {[...new Set(chain?.versions?.map(version => version.player_name))].join(' → ')}</p></div>
+          <div className="ending-track-score"><strong>{row.average === null ? 'Unrated' : `★ ${row.average.toFixed(2)}`}</strong><small>{row.rating_count} ratings</small></div>
+          <button className="arcade-secondary" onClick={() => setSelectedId(row.chain_id)}>Listen<span className="ending-announcement"> to {chain?.original_prompt}</span></button>
+        </article>
+      })}</div>
+    </section>
+    <div className="ending-award-sidebar"><section className="ending-panel ending-fans"><span className="ending-kicker">CREATIVITY GETS AN ENCORE</span><h2>Fan Favourite</h2>
+      {fans[0]?.votes ? <p className="ending-fan-winner">{fans.filter(row => row.rank === 1).map(row => name(row.player_id)).join(' & ')} {fans.filter(row => row.rank === 1).length > 1 ? 'take' : 'takes'} the spotlight!</p>
+        : <p>No favourite votes were submitted.</p>}
+      <ol>{fans.map(row => <li key={row.player_id}><span className="ending-rank">#{row.rank}</span><div>
+        <PlayerIdentity state={state} playerId={row.player_id} /><p>{row.votes} favourite-guess {row.votes === 1 ? 'vote' : 'votes'}</p>
+        {row.most_popular_guess && <blockquote>“{row.most_popular_guess.text}” <small>· {row.most_popular_guess.votes} {row.most_popular_guess.votes === 1 ? 'vote' : 'votes'}</small></blockquote>}
+      </div></li>)}</ol>
+    </section><AIPlaceholder award />
+      {onExit && <button className="arcade-primary" onClick={onExit}>Back to rooms →</button>}
+    </div>
+  </div>
+}

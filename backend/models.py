@@ -27,6 +27,11 @@ class GameStatus(str, Enum):
     prompt_submission = "prompt_submission"
     composing = "composing"
     transitioning = "transitioning"
+    listening = "listening"
+    guessing = "guessing"
+    guess_reveal = "guess_reveal"
+    prompt_reveal = "prompt_reveal"
+    voting = "voting"
     finished = "finished"
 
 class CreateSessionRequest(APIModel):
