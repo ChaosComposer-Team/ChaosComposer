@@ -41,6 +41,7 @@ from lobby_realtime import (
 )
 from player_service import authenticate_player, LobbyError
 from gameplay_service import (
+    default_secret_challenge_generator,
     execute_get_assignment,
     execute_reveal,
     execute_submit_pattern,
@@ -337,6 +338,10 @@ def leave_session(req: func.HttpRequest) -> func.HttpResponse:
     return response
 
 
+def get_secret_challenge_generator():
+    return default_secret_challenge_generator
+
+
 @app.route(route='sessions/{session_code}/start', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
 @openapi(
     summary='Start prompt submission (host only)',
@@ -356,6 +361,8 @@ def start_session(req: func.HttpRequest) -> func.HttpResponse:
         session_code=session_code,
         signalr_out=GameNotifications(),
         room_repo=get_gameplay_room_repository(),
+        chain_repo=get_chain_repository(),
+        secret_challenge_generator=get_secret_challenge_generator(),
     )
 
 
@@ -468,6 +475,9 @@ def reveal(req: func.HttpRequest) -> func.HttpResponse:
         room_repo=get_gameplay_room_repository(),
         chain_repo=get_chain_repository(),
     )
+
+
+get_reveal = reveal
 
 @app.route(route='realtime/status', methods=['GET'], auth_level=func.AuthLevel.ANONYMOUS)
 def realtime_status(req: func.HttpRequest) -> func.HttpResponse:

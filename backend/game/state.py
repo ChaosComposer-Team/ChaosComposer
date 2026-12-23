@@ -24,6 +24,8 @@ class GameState:
     phase: GamePhase = GamePhase.LOBBY
     round_index: int | None = None
     relay_circles: int = 1
+    game_mode: str = "player_created"
+    challenge_theme: str | None = None
 
     player_order: list[str] = field(default_factory=list)
     chain_ids: list[str] = field(default_factory=list)

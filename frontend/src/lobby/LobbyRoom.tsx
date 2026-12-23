@@ -36,6 +36,8 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
   const [action, setAction] = useState<Action>(null)
   const [error, setError] = useState('')
   const [relayCircles, setRelayCircles] = useState(1)
+  const [gameMode, setGameMode] = useState<'player_created' | 'ai_secret'>('player_created')
+  const [challengeTheme, setChallengeTheme] = useState('')
   const [invalidSession, setInvalidSession] = useState(false)
   const [copyFeedback, setCopyFeedback] = useState('')
   const [syncState, setSyncState] = useState<SyncState>('connecting')
@@ -203,7 +205,8 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
     setAction('start')
     setError('')
     try {
-      updateRoom(await api.startGame(session, room.state_version, selectedCircles))
+      const normalisedTheme = gameMode === 'ai_secret' ? (challengeTheme.trim() || null) : null
+      updateRoom(await api.startGame(session, room.state_version, selectedCircles, gameMode, normalisedTheme))
     } catch (cause) {
       if (cause instanceof LobbyApiError && cause.status === 409) {
         try {
@@ -340,6 +343,30 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
                   </p>
                   {me?.is_host && (
                     <div className="arcade-lobby-start-area">
+                      <label htmlFor="arcade-game-mode">Game mode</label>
+                      <select
+                        id="arcade-game-mode"
+                        value={gameMode}
+                        onChange={(event) => setGameMode(event.target.value as 'player_created' | 'ai_secret')}
+                        disabled={!!action}
+                      >
+                        <option value="player_created">Player-created challenges</option>
+                        <option value="ai_secret">AI-hosted secret challenges</option>
+                      </select>
+                      {gameMode === 'ai_secret' && (
+                        <>
+                          <label htmlFor="arcade-challenge-theme">Challenge theme</label>
+                          <input
+                            id="arcade-challenge-theme"
+                            type="text"
+                            value={challengeTheme}
+                            onChange={(event) => setChallengeTheme(event.target.value)}
+                            placeholder="Optional theme (leave blank for random)"
+                            maxLength={100}
+                            disabled={!!action}
+                          />
+                        </>
+                      )}
                       <label htmlFor="arcade-relay-circles">Relay circles</label>
                       <select
                         id="arcade-relay-circles"

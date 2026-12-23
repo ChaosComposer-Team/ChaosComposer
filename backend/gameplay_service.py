@@ -21,6 +21,7 @@ from game.lifecycle import (
     begin_round_transition,
     complete_round_transition,
     get_player_assignment,
+    start_ai_secret_composing,
     start_game,
     start_composing
 )
@@ -28,6 +29,7 @@ from game.realtime import build_state_changed_message, emit_signalr_messages
 from game.state import GamePhase, GameState
 from models import (
     AssignmentResponse,
+    GameMode,
     GameStatus,
     PlayerInfo,
     SessionState,
@@ -223,6 +225,8 @@ def room_doc_to_game_state(room_doc: dict[str, Any]) -> GameState:
         phase=GamePhase(raw_phase),
         round_index=room_doc.get("round_index"),
         relay_circles=int(state_block.get("relay_circles", room_doc.get("relay_circles", 1))),
+        game_mode=str(state_block.get("game_mode", room_doc.get("game_mode", "player_created"))),
+        challenge_theme=state_block.get("challenge_theme", room_doc.get("challenge_theme")),
         player_order=list(room_doc.get("player_order", [])),
         chain_ids=list(room_doc.get("chain_ids", [])),
         initial_assignments=dict(room_doc.get("initial_assignments", {})),
@@ -246,12 +250,16 @@ def apply_game_state_to_room_doc(room_doc: dict[str, Any], game: GameState) -> d
     state_block["current_round"] = game.current_round
     state_block["total_rounds"] = game.total_rounds
     state_block["relay_circles"] = game.relay_circles
+    state_block["game_mode"] = game.game_mode
+    state_block["challenge_theme"] = game.challenge_theme
     state_block["prompted_player_ids"] = sorted(game.prompt_chain_ids.keys())
     state_block["submitted_player_ids"] = sorted(game.submitted_player_ids)
     state_block["round_deadline"] = deadline_iso
     updated["phase"] = game.phase.value.upper()
     updated["round_index"] = game.round_index
     updated["relay_circles"] = game.relay_circles
+    updated["game_mode"] = game.game_mode
+    updated["challenge_theme"] = game.challenge_theme
     updated["player_order"] = list(game.player_order)
     updated["chain_ids"] = list(game.chain_ids)
     updated["initial_assignments"] = dict(game.initial_assignments)
@@ -280,6 +288,8 @@ def build_session_state(room_doc: dict[str, Any], game: GameState) -> SessionSta
         state_version=game.state_version,
         max_players=int(state_block.get("max_players", MAX_PLAYERS)),
         relay_circles=game.relay_circles,
+        game_mode=GameMode(game.game_mode),
+        challenge_theme=game.challenge_theme,
         current_round=game.current_round,
         total_rounds=game.total_rounds,
         players=players,
@@ -612,7 +622,39 @@ def execute_reveal(
         return json_error("storage_unavailable", "Game storage is unavailable.", 503)
 
 
-def execute_start_game(req: func.HttpRequest, session_code, signalr_out, room_repo) -> func.HttpResponse:
+_MOCK_SECRET_PROMPTS = (
+    "A neon midnight chase through rain-slicked streets",
+    "A quiet sunrise over an ancient floating temple",
+    "A frantic clockwork factory waking up at dawn",
+    "A mysterious underwater city pulsing with bioluminescence",
+    "A joyful street carnival echoing across a canyon",
+    "A lone astronaut drifting past a ringside nebula",
+)
+
+
+def default_secret_challenge_generator(count: int, theme: str | None) -> list[str]:
+    """Mock secret challenge generator used until Tharun's shared AI service is integrated."""
+    if theme:
+        motifs = (
+            "dawn awakening",
+            "midnight pursuit",
+            "hidden sanctuary",
+            "electric storm",
+            "celebration parade",
+            "distant echo",
+        )
+        return [f"{theme}: {motifs[i]}" for i in range(count)]
+    return list(_MOCK_SECRET_PROMPTS[:count])
+
+
+def execute_start_game(
+    req: func.HttpRequest,
+    session_code,
+    signalr_out,
+    room_repo,
+    chain_repo: ChainRepository | None = None,
+    secret_challenge_generator: Any = None,
+) -> func.HttpResponse:
     try:
         start_request = StartGameRequest.model_validate(req.get_json())
     except (ValueError, ValidationError) as exc:
@@ -647,7 +689,48 @@ def execute_start_game(req: func.HttpRequest, session_code, signalr_out, room_re
         return json_error("conflict", "State was not as expected.", 409)
 
     game_state.player_order = [p.get("player_id") or p["id"] for p in players]
-    start_game(game_state, player_id, relay_circles=start_request.relay_circles)
+    theme = start_request.challenge_theme if start_request.game_mode == GameMode.ai_secret else None
+
+    if start_request.game_mode == GameMode.ai_secret:
+        if chain_repo is None:
+            return json_error("storage_unavailable", "Chain storage unavailable.", 503)
+        generator = secret_challenge_generator or default_secret_challenge_generator
+        try:
+            prompts = list(generator(len(players), theme))
+        except Exception:
+            return json_error("ai_unavailable", "Secret challenge generation is unavailable.", 503)
+        cleaned_prompts = [p.strip() for p in prompts if isinstance(p, str) and p.strip()]
+        if len(cleaned_prompts) != len(players) or len(set(cleaned_prompts)) != len(players):
+            return json_error("ai_unavailable", "Secret challenge generator returned invalid prompts.", 503)
+
+        chain_ids: list[str] = []
+        try:
+            for pid, prompt in zip(game_state.player_order, cleaned_prompts):
+                chain_id = f"chain_{pid}"
+                create_chain_document(chain_repo, session_code, chain_id, prompt, automatically_generated=True)
+                chain_ids.append(chain_id)
+        except CosmosStoreError:
+            return json_error("storage_unavailable", "Game storage unavailable.", 503)
+
+        start_game(
+            game_state,
+            player_id,
+            relay_circles=start_request.relay_circles,
+            game_mode=start_request.game_mode.value,
+            challenge_theme=theme,
+        )
+        start_ai_secret_composing(game_state, chain_ids)
+        event_name = "composing_started"
+    else:
+        start_game(
+            game_state,
+            player_id,
+            relay_circles=start_request.relay_circles,
+            game_mode=start_request.game_mode.value,
+            challenge_theme=None,
+        )
+        event_name = "prompt_submission_started"
+
     updated_room_doc = apply_game_state_to_room_doc(room_doc, game_state)
 
     try:
@@ -658,7 +741,7 @@ def execute_start_game(req: func.HttpRequest, session_code, signalr_out, room_re
         else:
             return json_error("storage_unavailable", "Game storage unavailable", 503)
     
-    events = [build_state_changed_message(game_state, "prompt_submission_started")]
+    events = [build_state_changed_message(game_state, event_name)]
     emit_signalr_messages(signalr_out, events)
     return func.HttpResponse(
         build_session_state(updated_room_doc, game_state).model_dump_json(),
@@ -734,6 +817,8 @@ def execute_submit_prompt(
         game = room_doc_to_game_state(room_doc)
         if player_id not in game.player_order:
             return json_error("forbidden", "Player is not part of the active game roster.", 403)
+        if game.game_mode == GameMode.ai_secret.value:
+            return json_error("conflict", "Prompts are AI-generated in secret challenge mode.", 409)
 
         chain_id = game.prompt_chain_ids.get(player_id) or _prompt_chain_id(game, player_id)
         chain = chain_repo.get_chain(session_code, chain_id)

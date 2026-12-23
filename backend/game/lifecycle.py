@@ -20,7 +20,13 @@ def allowed_relay_circles(player_count: int) -> list[int]:
     ]
 
 
-def start_game(game: GameState, requesting_player_id: str, relay_circles: int = 1) -> None:
+def start_game(
+    game: GameState,
+    requesting_player_id: str,
+    relay_circles: int = 1,
+    game_mode: str = "player_created",
+    challenge_theme: str | None = None,
+) -> None:
     if game.phase != GamePhase.LOBBY:
         raise ValueError("Game can only be started from the lobby")
 
@@ -37,7 +43,25 @@ def start_game(game: GameState, requesting_player_id: str, relay_circles: int = 
         raise ValueError("Invalid relay circles for current player count")
 
     game.relay_circles = relay_circles
+    game.game_mode = game_mode
+    game.challenge_theme = challenge_theme if game_mode == "ai_secret" else None
     game.phase = GamePhase.PROMPT_SUBMISSION
+    game.state_version += 1
+    game.round_started_at = datetime.now(timezone.utc)
+    game.round_deadline = game.round_started_at + timedelta(0, 60)
+
+
+def start_ai_secret_composing(game: GameState, chain_ids: list[str]) -> None:
+    """Start composing round 1 directly for AI-hosted secret challenge mode."""
+    if len(chain_ids) != len(game.player_order) or len(set(chain_ids)) != len(chain_ids):
+        raise ValueError("Each player must be assigned a unique secret challenge chain")
+
+    game.chain_ids = list(chain_ids)
+    game.initial_assignments = create_initial_assignments(game.player_order, chain_ids)
+    game.prompt_chain_ids = {}
+    game.round_index = 0
+    game.submitted_player_ids.clear()
+    game.phase = GamePhase.COMPOSING
     game.state_version += 1
     game.round_started_at = datetime.now(timezone.utc)
     game.round_deadline = game.round_started_at + timedelta(0, 60)

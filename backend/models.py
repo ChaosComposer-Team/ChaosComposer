@@ -5,11 +5,12 @@ Pattern format and instrument identifiers must be agreed with the sequencer owne
 """
 from enum import Enum
 from typing import Annotated, Literal, Union
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from datetime import datetime
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=24)]
 PromptText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+ChallengeTheme = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
 Identifier = Annotated[str, StringConstraints(min_length=1)]
 
 MIN_PLAYERS = 3
@@ -24,6 +25,11 @@ class APIModel(BaseModel):
 class ErrorResponse(APIModel):
     code: str
     detail: str
+
+class GameMode(str, Enum):
+    player_created = "player_created"
+    ai_secret = "ai_secret"
+
 
 class GameStatus(str, Enum):
     lobby = "lobby"
@@ -63,6 +69,8 @@ class SessionState(APIModel):
     state_version: int = Field(ge=0, description="Monotonic revision for conditional state-changing requests.")
     max_players: int = Field(default=MAX_PLAYERS, ge=MIN_PLAYERS, le=MAX_PLAYERS)
     relay_circles: int = Field(default=1, ge=MIN_RELAY_CIRCLES, le=MAX_RELAY_CIRCLES)
+    game_mode: GameMode = GameMode.player_created
+    challenge_theme: str | None = None
     current_round: int = Field(ge=0, description="0 before composing; composing rounds are numbered 1..total_rounds.")
     total_rounds: int = Field(ge=0, description="0 before start; relay_circles * player_count after start.")
     players: list[PlayerInfo]
@@ -83,6 +91,16 @@ class ReadyRequest(APIModel):
 class StartGameRequest(APIModel):
     expected_state_version: int = Field(ge=0)
     relay_circles: int = Field(default=1, ge=MIN_RELAY_CIRCLES, le=MAX_RELAY_CIRCLES)
+    game_mode: GameMode = GameMode.player_created
+    challenge_theme: ChallengeTheme | None = None
+
+    @field_validator("challenge_theme", mode="after")
+    @classmethod
+    def _normalise_theme(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
 
 class SubmitPromptRequest(APIModel):
     prompt: PromptText
