@@ -2,7 +2,7 @@ name: GitHub Pages preview
 
 on:
   push:
-    branches: [feature/github-pages-preview]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'adiboioioi/ChaosComposer' && github.ref == 'refs/heads/feature/github-pages-preview'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
