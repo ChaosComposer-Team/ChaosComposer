@@ -12,10 +12,11 @@ interface MusicEditorProps {
   apiBaseUrl?: string
   onExit?: () => void
   onEnding?: () => void
+  onPlayAgain?: () => void
 }
 
 // The lobby can mount this page directly with the credentials returned by create/join.
-export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding }: MusicEditorProps) {
+export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onPlayAgain }: MusicEditorProps) {
   const [room, setRoom] = useState<SessionState | null>(null)
   const [assignment, setAssignment] = useState<Assignment | null>(null)
   const [error, setError] = useState('')
@@ -68,7 +69,7 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding }: M
   const secondsLeft = Number.isFinite(deadline) ? Math.max(0, Math.ceil((deadline - now) / 1000)) : null
   const timeUp = secondsLeft === 0
 
-  if (room && endingStages.includes(room.status)) return <Endgame session={session} apiBaseUrl={apiBaseUrl} onExit={onExit} />
+  if (room && endingStages.includes(room.status)) return <Endgame session={session} apiBaseUrl={apiBaseUrl} onExit={onExit} onPlayAgain={onPlayAgain} />
 
   return (
     <div className="music-editor">
