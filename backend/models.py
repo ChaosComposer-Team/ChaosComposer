@@ -141,6 +141,10 @@ class AdvanceRoundRequest(APIModel):
     expected_round: int = Field(ge=1)
     expected_state_version: int = Field(ge=0)
 
+
+class PlayAgainRequest(APIModel):
+    expected_state_version: int | None = Field(default=None, ge=0)
+
 class StageResult(APIModel):
     version_id: Identifier
     round: int = Field(ge=1)

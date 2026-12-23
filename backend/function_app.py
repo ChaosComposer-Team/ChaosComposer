@@ -11,7 +11,7 @@ from models import (
     ErrorResponse, CreateSessionRequest, JoinSessionRequest, SessionCreated,
     PlayerCredentials, SessionState, ReadyRequest, StartGameRequest,
     SubmitPromptRequest, AssignmentResponse, SubmitPatternRequest,
-    AdvanceRoundRequest, RevealResponse,
+    AdvanceRoundRequest, RevealResponse, PlayAgainRequest,
     SessionStatus,
 )
 from typing import Any, Literal
@@ -43,6 +43,7 @@ from player_service import authenticate_player, LobbyError
 from gameplay_service import (
     default_secret_challenge_generator,
     execute_get_assignment,
+    execute_play_again,
     execute_reveal,
     execute_submit_pattern,
     get_room_repository as get_gameplay_room_repository,
@@ -363,6 +364,28 @@ def start_session(req: func.HttpRequest) -> func.HttpResponse:
         room_repo=get_gameplay_room_repository(),
         chain_repo=get_chain_repository(),
         secret_challenge_generator=get_secret_challenge_generator(),
+    )
+
+
+@app.route(route='sessions/{session_code}/play-again', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
+@openapi(
+    summary='Reset a finished room to lobby to play again (host only)',
+    description='Retain room membership and reset game state back to lobby after a game finishes.',
+    route='/api/sessions/{session_code}/play-again', method='post',
+    parameters=PLAYER_TOKEN,
+    requests=PlayAgainRequest,
+    responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422, 503)),
+    tags=['game'],
+)
+def play_again(req: func.HttpRequest) -> func.HttpResponse:
+    session_code = normalize_room_code(req.route_params.get("session_code", ""))
+    if not ROOM_CODE_PATTERN.fullmatch(session_code):
+        return json_error("not_found", "Room not found.", 404)
+    return execute_play_again(
+        req=req,
+        session_code=session_code,
+        signalr_out=GameNotifications(),
+        room_repo=get_gameplay_room_repository(),
     )
 
 

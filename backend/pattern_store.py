@@ -279,9 +279,16 @@ def get_chain_assignment_for_round(repo: ChainRepository, session_code: str, cha
     previous_version = versions[current_round - 2]
     return PatternAssignment(chain_id=chain_id, round=current_round, previous_version_id=previous_version["version_id"], pattern=MusicalPattern.model_validate(previous_version["pattern"]))
 
-def get_session_reveal(repo: ChainRepository, session_code: str) -> RevealResponse:
+def get_session_reveal(
+    repo: ChainRepository,
+    session_code: str,
+    chain_ids: list[str] | None = None,
+) -> RevealResponse:
     """Retrieves all chains and their full version history in round order for the final reveal."""
     chain_docs = repo.list_chains_for_session(session_code)
+    if chain_ids is not None:
+        allowed = set(chain_ids)
+        chain_docs = [doc for doc in chain_docs if doc.get("id") in allowed]
     if not chain_docs:
         raise NotFoundError(f"No chains found for session '{session_code}'.")
     chain_results: list[ChainResult] = []

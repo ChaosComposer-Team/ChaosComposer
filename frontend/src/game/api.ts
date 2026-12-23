@@ -119,4 +119,8 @@ export class GameApi {
   submitPattern(submission: PatternSubmission, signal: AbortSignal): Promise<SessionState> {
     return this.request('/submissions', signal, submission)
   }
+
+  playAgain(signal: AbortSignal): Promise<SessionState> {
+    return this.request<SessionState>('/play-again', signal, {})
+  }
 }

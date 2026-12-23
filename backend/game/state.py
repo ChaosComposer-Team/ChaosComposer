@@ -36,6 +36,7 @@ class GameState:
     round_started_at: datetime | None = None
     round_deadline: datetime | None = None
     endgame: dict = field(default_factory=dict)
+    game_number: int = 1
 
     @property
     def total_rounds(self) -> int:

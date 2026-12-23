@@ -12,8 +12,8 @@ const stageTitles = {
   voting: 'Give out some love.', finished: 'The Chaos Awards',
 }
 
-export default function Endgame({ session, apiBaseUrl, onExit }: {
-  session: PlayerSession; apiBaseUrl?: string; onExit?: () => void
+export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain }: {
+  session: PlayerSession; apiBaseUrl?: string; onExit?: () => void; onPlayAgain?: () => void
 }) {
   const [state, setState] = useState<EndgameState | null>(null)
   const [error, setError] = useState('')
@@ -84,25 +84,49 @@ export default function Endgame({ session, apiBaseUrl, onExit }: {
     }
   }
 
+  async function handlePlayAgain() {
+    if (mutation.current) return
+    const controller = new AbortController()
+    mutation.current = controller
+    setBusy(true); setError('')
+    try {
+      await new GameApi(session, apiBaseUrl).playAgain(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
+      if (!controller.signal.aborted) onPlayAgain?.()
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not reset room.')
+    } finally {
+      if (mutation.current === controller) { mutation.current = null; setBusy(false) }
+    }
+  }
+
   if (!state) return <main className="ending-shell"><p role="status">Setting the stage…</p>
     {error && <div role="alert">{error}<button className="arcade-secondary" onClick={() => refresh.current()}>Retry connection</button></div>}</main>
 
-  const visibleError = (actionError?.stage === state.stage && actionError.index === state.chain_index ? actionError.message : '') || error
-  return <main className={`ending-shell ending-${state.stage}`}>
+  const stage = state.stage ?? (state as unknown as { endgame?: { stage?: EndgameState['stage'] } }).endgame?.stage ?? state.room.status
+  const visibleError = (actionError && actionError.stage === stage && actionError.index === state.chain_index ? actionError.message : '') || error
+  return <main className={`ending-shell ending-${stage}`}>
     <header className="ending-heading">
-      <div className="ending-eyebrow"><span>{state.stage === 'finished' ? 'EVERY NOTE LED HERE' : `TRACK ${String(state.chain_index + 1).padStart(2, '0')} / ${String(state.chain_count).padStart(2, '0')}`}</span>
+      <div className="ending-eyebrow"><span>{stage === 'finished' ? 'EVERY NOTE LED HERE' : `TRACK ${String(state.chain_index + 1).padStart(2, '0')} / ${String(state.chain_count).padStart(2, '0')}`}</span>
         <span className="ending-sync">● {connected ? 'Live' : 'Auto-sync'} · Room {session.session_code}</span></div>
-      <h1 tabIndex={-1}>{stageTitles[state.stage]}</h1>
-      {state.stage !== 'finished' && <ol className="ending-steps" aria-label="Track stages">
-        {(['listening', 'guessing', 'guess_reveal', 'prompt_reveal', 'voting'] as const).map((stage, index) =>
-          <li key={stage} aria-current={state.stage === stage ? 'step' : undefined}>
+      <h1 tabIndex={-1}>{stageTitles[stage]}</h1>
+      {stage !== 'finished' && <ol className="ending-steps" aria-label="Track stages">
+        {(['listening', 'guessing', 'guess_reveal', 'prompt_reveal', 'voting'] as const).map((stepStage, index) =>
+          <li key={stepStage} aria-current={stage === stepStage ? 'step' : undefined}>
             <span>{index + 1}</span>{['Listen', 'Guess', 'Theories', 'Reveal', 'Vote'][index]}</li>)}
       </ol>}
     </header>
     {visibleError && <div className="ending-error" role="alert">{visibleError}
       <button className="arcade-secondary" onClick={() => refresh.current()}>Retry connection</button></div>}
-    <div aria-live="polite" className="ending-announcement">{stageTitles[state.stage]}</div>
-    {state.stage === 'finished' ? <Awards state={state} onExit={onExit} /> : state.chain &&
+    <div aria-live="polite" className="ending-announcement">{stageTitles[stage]}</div>
+    {stage === 'finished' ? (
+      <Awards
+        state={state}
+        isHost={Boolean(state.room.players.find(player => player.player_id === session.player_id)?.is_host)}
+        busy={busy}
+        onPlayAgain={() => void handlePlayAgain()}
+        onExit={onExit}
+      />
+    ) : state.chain &&
       <TrackCeremony key={state.chain.chain_id} state={state} session={session} busy={busy} submit={submit} />}
   </main>
 }
@@ -266,7 +290,9 @@ function AIPlaceholder({ award = false }: { award?: boolean }) {
     <p>{award ? 'AI results not available yet' : 'Coming soon'}</p></div></aside>
 }
 
-function Awards({ state, onExit }: { state: EndgameState; onExit?: () => void }) {
+function Awards({ state, isHost, busy, onPlayAgain, onExit }: {
+  state: EndgameState; isHost: boolean; busy: boolean; onPlayAgain: () => void; onExit?: () => void
+}) {
   const rankings = state.results?.best_tracks ?? []
   const fans = state.results?.fan_favourites ?? []
   const [selectedId, setSelectedId] = useState(rankings[0]?.chain_id)
@@ -306,7 +332,12 @@ function Awards({ state, onExit }: { state: EndgameState; onExit?: () => void })
         {row.most_popular_guess && <blockquote>“{row.most_popular_guess.text}” <small>· {row.most_popular_guess.votes} {row.most_popular_guess.votes === 1 ? 'vote' : 'votes'}</small></blockquote>}
       </div></li>)}</ol>
     </section><AIPlaceholder award />
+      {isHost && (
+        <button className="arcade-primary" disabled={busy} onClick={onPlayAgain}>Play again</button>
+      )}
       {onExit && <button className="arcade-primary" onClick={onExit}>Back to rooms →</button>}
     </div>
   </div>
 }
+
+export default Endgame
