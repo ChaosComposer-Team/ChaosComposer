@@ -1,0 +1,183 @@
+
+name: Deploy ChaosComposer to Azure
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chaoscomposer-azure-deployment
+  cancel-in-progress: false
+
+jobs:
+  backend-test:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest
+
+      - name: Check dependencies
+        run: pip check
+
+      - name: Run backend tests
+        run: python -m pytest
+
+  frontend-test:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.2'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+
+      - name: Build frontend
+        run: npm run build
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+  deploy:
+    if: github.repository == 'Earl826/ChaosComposer' && github.ref == 'refs/heads/main'
+
+    needs:
+      - backend-test
+      - frontend-test
+
+    runs-on: ubuntu-latest
+
+    environment:
+      name: azure-deployment
+
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      FUNCTION_APP: ${{ vars.AZURE_FUNCTIONAPP_NAME }}
+      STORAGE_ACCOUNT: ${{ vars.AZURE_STORAGE_ACCOUNT }}
+      API_BASE: ${{ vars.VITE_API_BASE_URL }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Login to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Package backend
+        run: |
+          git archive \
+            --format=zip \
+            --output=backend.zip \
+            HEAD:backend \
+            '*.py' \
+            ':(exclude)tests/**' \
+            host.json \
+            requirements.txt \
+            swagger.html
+
+          unzip -l backend.zip
+
+      - name: Preserve backend release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-release
+          path: backend.zip
+
+      - name: Deploy backend to Azure Functions
+        run: |
+          az functionapp deployment source config-zip \
+            --resource-group "$RESOURCE_GROUP" \
+            --name "$FUNCTION_APP" \
+            --src backend.zip \
+            --build-remote true
+
+      - name: Verify backend health
+        run: |
+          curl --fail --silent --show-error \
+            --retry 10 \
+            --retry-all-errors \
+            --retry-delay 10 \
+            "$API_BASE/health" \
+            | jq -e '.status == "ok"'
+
+      - name: List registered functions
+        run: |
+          az functionapp function list \
+            --resource-group "$RESOURCE_GROUP" \
+            --name "$FUNCTION_APP" \
+            --query '[].name' \
+            --output tsv
+
+      - name: Verify realtime service
+        run: |
+          curl --fail --silent --show-error \
+            "$API_BASE/realtime/status" \
+            | jq -e '.enabled == true'
+
+      - name: Download frontend build
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+      - name: Deploy frontend to Azure Storage
+        run: |
+          az storage blob upload-batch \
+            --account-name "$STORAGE_ACCOUNT" \
+            --auth-mode login \
+            --destination '$web' \
+            --source frontend/dist \
+            --overwrite true
+
+      - name: Verify hosted website
+        run: |
+          SITE=$(az storage account show \
+            --resource-group "$RESOURCE_GROUP" \
+            --name "$STORAGE_ACCOUNT" \
+            --query primaryEndpoints.web \
+            --output tsv)
+
+          curl --fail --silent --show-error "$SITE" \
+            --output /dev/null
+
+          echo "### Deployment successful" >> "$GITHUB_STEP_SUMMARY"
+          echo "Website: $SITE" >> "$GITHUB_STEP_SUMMARY"
+          echo "Backend: $API_BASE" >> "$GITHUB_STEP_SUMMARY"
+          echo "Commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
