@@ -21,6 +21,25 @@ def test_health_is_registered_as_anonymous_get(functions):
     assert route["methods"] == [func.HttpMethod.GET]
 
 
+def test_endgame_routes_are_registered_and_documented(functions):
+    get_route = functions['get_endgame'].get_trigger().get_dict_repr()
+    post_route = functions['submit_endgame'].get_trigger().get_dict_repr()
+    assert get_route['route'] == 'sessions/{session_code}/endgame'
+    assert get_route['methods'] == [func.HttpMethod.GET]
+    assert post_route['route'] == 'sessions/{session_code}/endgame/{action}'
+    assert post_route['methods'] == [func.HttpMethod.POST]
+    response = functions['openapi_json'].get_user_function()(func.HttpRequest(method='GET', url='/api/openapi.json', body=b''))
+    paths = json.loads(response.get_body())['paths']
+    assert 'get' in paths['/api/sessions/{session_code}/endgame']
+    assert 'post' in paths['/api/sessions/{session_code}/endgame/{action}']
+
+
+def test_endgame_rejects_invalid_room_codes_before_storage_access(functions, monkeypatch):
+    monkeypatch.setattr(function_app, 'get_gameplay_room_repository', Mock(side_effect=AssertionError('No storage lookup for invalid code')))
+    req = func.HttpRequest(method='GET', url='/api/sessions/bad/endgame', body=b'', route_params={'session_code': 'bad'})
+    assert functions['get_endgame'].get_user_function()(req).status_code == 404
+
+
 def test_health_reports_api_liveness(functions):
     handler = functions["health"].get_user_function()
     request = func.HttpRequest(method="GET", url="/api/health", body=b"")

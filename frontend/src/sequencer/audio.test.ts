@@ -61,6 +61,14 @@ describe('audio scheduling and lifecycle', () => {
     vi.unstubAllGlobals()
   })
 
+  it('resumes at the requested pattern step for pause and shared-start offsets', async () => {
+    const pattern = toggleStep(createPattern(), 'kick', 8)
+    await player.start(pattern, 8)
+    expect(FakeContext.latest.sources).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(60)
+    expect(onStep).toHaveBeenCalledWith(8)
+  })
+
   it('plays one instrument immediately without starting the transport', async () => {
     await player.preview('snare')
 

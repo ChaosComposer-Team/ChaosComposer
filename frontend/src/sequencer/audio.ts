@@ -126,10 +126,11 @@ export class SequencerPlayer {
     })
   }
 
-  async start(pattern: MusicalPattern): Promise<boolean> {
+  async start(pattern: MusicalPattern, startStep = 0): Promise<boolean> {
     this.stop()
     const generation = this.generation
     this.pattern = pattern
+    this.nextStep = ((Math.floor(startStep) % STEP_COUNT) + STEP_COUNT) % STEP_COUNT
     try {
       const context = this.getAudioContext()
       await context.resume()

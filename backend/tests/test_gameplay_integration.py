@@ -20,6 +20,7 @@ from gameplay_service import (
 )
 from pattern_store import InMemoryChainRepository, create_chain_document, record_pattern_submission
 from models import SubmitPatternRequest
+from ending_helpers import finish_by_deadlines
 
 
 class FakeSignalROut:
@@ -160,8 +161,8 @@ def test_full_four_player_game_cycle_and_reveal():
                 assert reasons == ["round_transitioning", "round_advanced"]
                 assert state["current_round"] == round_num + 1
             else:
-                assert reasons == ["round_transitioning", "game_finished"]
-                assert state["status"] == "finished"
+                assert reasons == ["round_transitioning", "listening_started"]
+                assert state["status"] == "listening"
 
     retry_signalr = FakeSignalROut()
     retry_req = func.HttpRequest(
@@ -180,6 +181,10 @@ def test_full_four_player_game_cycle_and_reveal():
         headers={"X-Player-Token": player_tokens["p1"]},
         body=b"",
     )
+    assert execute_reveal(reveal_req, session_code, room_repo, chain_repo).status_code == 409
+    visited = finish_by_deadlines(session_code, room_repo, chain_repo)
+    assert visited == [(index, stage) for index in range(4) for stage in
+                       ('listening', 'guessing', 'guess_reveal', 'prompt_reveal', 'voting')]
     reveal_resp = execute_reveal(reveal_req, session_code, room_repo, chain_repo)
     assert reveal_resp.status_code == 200
     reveal_data = json.loads(reveal_resp.get_body())
@@ -628,6 +633,8 @@ def test_end_to_end_lobby_start_prompts_composing_and_reveal():
                 chain_repo,
             ).status_code == 200
 
+    assert room_repo.get_room(session_code)['state']['status'] == 'listening'
+    finish_by_deadlines(session_code, room_repo, chain_repo)
     reveal_resp = execute_reveal(
         func.HttpRequest(method="GET", url=f"/api/sessions/{session_code}/reveal", headers={"X-Player-Token": player_tokens["p1"]}, body=b""),
         session_code,

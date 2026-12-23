@@ -104,12 +104,12 @@ def test_full_single_cycle_progression_and_broadcasts(player_count: int) -> None
         events.append(build_state_changed_message(game, "round_transitioning"))
 
         complete_round_transition(game)
-        reason = "game_finished" if game.phase == GamePhase.FINISHED else "round_advanced"
+        reason = "listening_started" if game.phase == GamePhase.LISTENING else "round_advanced"
         events.append(build_state_changed_message(game, reason))
         emit_signalr_messages(out, events)
 
     # 4. Verify single-cycle completion invariants
-    assert game.phase == GamePhase.FINISHED
+    assert game.phase == GamePhase.LISTENING
     expected_chains = {f"chain_{pid}" for pid in players}
     for pid, chains in visited_by_player.items():
         assert len(chains) == player_count
@@ -118,7 +118,7 @@ def test_full_single_cycle_progression_and_broadcasts(player_count: int) -> None
     # Verify SignalR broadcasts targeted the room group and ended in 'finished'
     flattened = [msg for batch in out.payloads for msg in batch]
     assert all(msg["groupName"] == "ROOM" for msg in flattened)
-    assert flattened[-1]["arguments"][0]["status"] == "finished"
+    assert flattened[-1]["arguments"][0]["status"] == "listening"
 
 
 def test_deadline_enforcement_and_timeout_advancement() -> None:

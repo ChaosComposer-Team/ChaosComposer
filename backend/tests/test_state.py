@@ -401,7 +401,9 @@ def test_full_game_lifecycle_rotates_all_chains_once_and_finishes(player_count):
             assert game.phase == GamePhase.COMPOSING
             assert game.current_round == round_num + 1
         else:
-            assert game.phase == GamePhase.FINISHED
+            assert game.phase == GamePhase.LISTENING
+            assert game.endgame['chain_order'] == game.chain_ids
+            assert game.endgame['chain_index'] == 0
 
     # Every player worked on every chain once, starting with someone else's and ending on their own
     all_chains = set(game.chain_ids)

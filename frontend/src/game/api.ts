@@ -1,5 +1,6 @@
 import { parsePattern } from '../sequencer/pattern'
 import type { MusicalPattern } from '../sequencer/pattern'
+import type { EndgameCommand, EndgameState } from './endgameTypes'
 
 export interface PlayerSession {
   session_code: string
@@ -9,7 +10,7 @@ export interface PlayerSession {
 
 export interface SessionState {
   session_code: string
-  status: 'lobby' | 'prompt_submission' | 'composing' | 'transitioning' | 'finished'
+  status: 'lobby' | 'prompt_submission' | 'composing' | 'transitioning' | 'listening' | 'guessing' | 'guess_reveal' | 'prompt_reveal' | 'voting' | 'finished'
   state_version: number
   current_round: number
   total_rounds: number
@@ -80,6 +81,14 @@ export class GameApi {
 
   getSession(signal: AbortSignal): Promise<SessionState> {
     return this.request('', signal)
+  }
+
+  getEndgame(signal: AbortSignal): Promise<EndgameState> {
+    return this.request('/endgame', signal)
+  }
+
+  endgameAction(action: string, command: EndgameCommand, signal: AbortSignal): Promise<EndgameState> {
+    return this.request(`/endgame/${encodeURIComponent(action)}`, signal, command)
   }
 
   submitPrompt(prompt: string, signal: AbortSignal): Promise<SessionState> {

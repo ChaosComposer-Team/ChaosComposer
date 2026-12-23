@@ -4,14 +4,18 @@ import { createPattern, parsePattern } from '../sequencer/pattern'
 import type { MusicalPattern } from '../sequencer/pattern'
 import { GameApi, GameApiError } from './api'
 import type { Assignment, PatternSubmission, PlayerSession, SessionState } from './api'
+import Endgame from './Endgame'
+import { endingStages } from './endgameTypes'
 
 interface MusicEditorProps {
   session: PlayerSession
   apiBaseUrl?: string
+  onExit?: () => void
+  onEnding?: () => void
 }
 
 // The lobby can mount this page directly with the credentials returned by create/join.
-export default function MusicEditor({ session, apiBaseUrl }: MusicEditorProps) {
+export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding }: MusicEditorProps) {
   const [room, setRoom] = useState<SessionState | null>(null)
   const [assignment, setAssignment] = useState<Assignment | null>(null)
   const [error, setError] = useState('')
@@ -33,6 +37,7 @@ export default function MusicEditor({ session, apiBaseUrl }: MusicEditorProps) {
         const state = await api.getSession(signal)
         if (controller.signal.aborted) return
         setRoom((previous) => !previous || state.state_version >= previous.state_version ? state : previous)
+        if (endingStages.includes(state.status)) { onEnding?.(); return }
         if (state.status === 'composing' && !state.submitted_player_ids.includes(session.player_id)) {
           const incoming = await api.getAssignment(signal)
           if (controller.signal.aborted) return
@@ -55,13 +60,15 @@ export default function MusicEditor({ session, apiBaseUrl }: MusicEditorProps) {
       controller.abort()
       clearTimeout(timer)
     }
-  }, [session, apiBaseUrl, refresh])
+  }, [session, apiBaseUrl, refresh, onEnding])
 
   const submitted = room?.submitted_player_ids.includes(session.player_id)
   const currentAssignment = room?.status === 'composing' && assignment?.round === room.current_round ? assignment : null
   const deadline = room?.status === 'composing' && room.round_deadline ? Date.parse(room.round_deadline) : NaN
   const secondsLeft = Number.isFinite(deadline) ? Math.max(0, Math.ceil((deadline - now) / 1000)) : null
   const timeUp = secondsLeft === 0
+
+  if (room && endingStages.includes(room.status)) return <Endgame session={session} apiBaseUrl={apiBaseUrl} onExit={onExit} />
 
   return (
     <div className="music-editor">
@@ -81,7 +88,6 @@ export default function MusicEditor({ session, apiBaseUrl }: MusicEditorProps) {
       {room?.status === 'lobby' && <p role="status">Waiting for the host to start the game.</p>}
       {room?.status === 'prompt_submission' && <p role="status">Waiting for all players to submit their starting prompts.</p>}
       {room?.status === 'transitioning' && <p role="status">Preparing the next round…</p>}
-      {room?.status === 'finished' && <p role="status">All rounds complete. Your music is ready for the final reveal.</p>}
       {room?.status === 'composing' && submitted && <p role="status">Pattern submitted. Waiting for the other players.</p>}
       {timeUp && !submitted && <p role="status">Time’s up. Waiting for the server to advance.</p>}
       {room?.status === 'composing' && !timeUp && !submitted && !currentAssignment && <p role="status">Loading your musical assignment…</p>}
