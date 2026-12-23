@@ -16,6 +16,8 @@ export interface SessionState {
   total_rounds: number
   max_players: number
   relay_circles?: number
+  game_mode?: 'player_created' | 'ai_secret'
+  challenge_theme?: string | null
   round_deadline: string | null
   players: { player_id: string; name: string; is_host: boolean; is_ready: boolean }[]
   prompted_player_ids: string[]

@@ -104,13 +104,26 @@ export class LobbyApi {
     )
   }
 
-  async startGame(session: PlayerSession, expectedStateVersion: number, relayCircles = 1, signal?: AbortSignal): Promise<LobbyState> {
+  async startGame(
+    session: PlayerSession,
+    expectedStateVersion: number,
+    relayCircles = 1,
+    gameMode: 'player_created' | 'ai_secret' = 'player_created',
+    challengeTheme: string | null = null,
+    signal?: AbortSignal,
+  ): Promise<LobbyState> {
     try {
       return await this.request<LobbyState>(
         'POST', `/sessions/${normaliseRoomCode(session.session_code)}/start`,
         {
           token: session.player_token,
-          body: { expected_state_version: expectedStateVersion, relay_circles: relayCircles },
+          body: {
+            expected_state_version: expectedStateVersion,
+            relay_circles: relayCircles,
+            ...(gameMode === 'ai_secret'
+              ? { game_mode: gameMode, challenge_theme: challengeTheme }
+              : {}),
+          },
           signal,
         },
       )
