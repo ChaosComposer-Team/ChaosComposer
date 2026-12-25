@@ -131,6 +131,17 @@ export class LobbyApi {
       if (error instanceof LobbyApiError && error.status === 501) {
         throw new LobbyApiError('Starting games is not enabled on the backend yet.', 501)
       }
+      if (
+        error instanceof LobbyApiError &&
+        error.status === 422 &&
+        error.message.includes('extra_forbidden') &&
+        error.message.includes('relay_circles')
+      ) {
+        throw new LobbyApiError(
+          'The backend rejected relay_circles because it is running an outdated deployment. Redeploy the Azure Functions backend from main.',
+          422,
+        )
+      }
       throw error
     }
   }

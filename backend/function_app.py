@@ -346,7 +346,7 @@ def get_secret_challenge_generator():
 @app.route(route='sessions/{session_code}/start', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
 @openapi(
     summary='Start prompt submission (host only)',
-    description='Require lobby, 4-6 players, all ready and matching expected_state_version. Freeze player order and total_rounds=N; enter prompt_submission with current_round=0. Conditional persistence must reject concurrent or stale starts.',
+    description='Require lobby, 3-6 players, all ready, valid relay_circles, and matching expected_state_version. Freeze player order and total_rounds=relay_circles * N; enter prompt_submission with current_round=0. Conditional persistence must reject concurrent or stale starts.',
     route='/api/sessions/{session_code}/start', method='post',
     parameters=PLAYER_TOKEN,
     requests=StartGameRequest,

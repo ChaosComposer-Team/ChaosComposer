@@ -343,18 +343,20 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
                   </p>
                   {me?.is_host && (
                     <div className="arcade-lobby-start-area">
-                      <label htmlFor="arcade-game-mode">Game mode</label>
-                      <select
-                        id="arcade-game-mode"
-                        value={gameMode}
-                        onChange={(event) => setGameMode(event.target.value as 'player_created' | 'ai_secret')}
-                        disabled={!!action}
-                      >
-                        <option value="player_created">Player-created challenges</option>
-                        <option value="ai_secret">AI-hosted secret challenges</option>
-                      </select>
+                      <div className="arcade-lobby-field">
+                        <label htmlFor="arcade-game-mode">Game mode</label>
+                        <select
+                          id="arcade-game-mode"
+                          value={gameMode}
+                          onChange={(event) => setGameMode(event.target.value as 'player_created' | 'ai_secret')}
+                          disabled={!!action}
+                        >
+                          <option value="player_created">Player-created challenges</option>
+                          <option value="ai_secret">AI-hosted secret challenges</option>
+                        </select>
+                      </div>
                       {gameMode === 'ai_secret' && (
-                        <>
+                        <div className="arcade-lobby-field">
                           <label htmlFor="arcade-challenge-theme">Challenge theme</label>
                           <input
                             id="arcade-challenge-theme"
@@ -365,21 +367,23 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
                             maxLength={100}
                             disabled={!!action}
                           />
-                        </>
+                        </div>
                       )}
-                      <label htmlFor="arcade-relay-circles">Relay circles</label>
-                      <select
-                        id="arcade-relay-circles"
-                        value={selectedCircles}
-                        onChange={(event) => setRelayCircles(Number(event.target.value))}
-                        disabled={!!action}
-                      >
-                        {allowedCircles.map((circles) => (
-                          <option key={circles} value={circles}>
-                            {circles}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="arcade-lobby-field">
+                        <label htmlFor="arcade-relay-circles">Relay circles</label>
+                        <select
+                          id="arcade-relay-circles"
+                          value={selectedCircles}
+                          onChange={(event) => setRelayCircles(Number(event.target.value))}
+                          disabled={!!action}
+                        >
+                          {allowedCircles.map((circles) => (
+                            <option key={circles} value={circles}>
+                              {circles}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                       <button
                         type="button"
                         className="arcade-lobby-start-button"
