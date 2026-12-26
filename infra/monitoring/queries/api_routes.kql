@@ -1,0 +1,7 @@
+requests
+| where isnotempty(tostring(customDimensions.HttpMethod))
+| extend status = toint(resultCode)
+| summarize Requests = sum(itemCount), ServerErrors = sumif(itemCount, status >= 500),
+    ClientErrors = sumif(itemCount, status between (400 .. 499)), P50ms = round(percentile(duration, 50), 0),
+    P95ms = round(percentile(duration, 95), 0), P99ms = round(percentile(duration, 99), 0) by Function = name
+| order by Requests desc

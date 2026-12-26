@@ -1,0 +1,11 @@
+// Failures, retries, rate limits and client start-up errors in one table.
+traces
+| where message startswith "ai_request " or message startswith "ai_retry "
+    or message startswith "ai_rate_limit " or message startswith "ai_initialization "
+| extend Event = extract(@"^(ai_[a-z_]+)", 1, message)
+| parse-kv message as (feature:string, operation:string, outcome:string, reason:string) with (pair_delimiter=' ', kv_delimiter='=')
+| where not(Event == "ai_request" and outcome == "success")
+| extend Reason = case(isnotempty(outcome), outcome, isnotempty(reason), reason, "rate_limited"),
+    Feature = iff(isempty(feature), "unspecified", feature)
+| summarize Events = sum(itemCount), LastSeen = max(timestamp) by Event, Feature, Operation = operation, Reason
+| order by Events desc

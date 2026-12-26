@@ -1,0 +1,24 @@
+// One row per interval for scalability runs: load, latency, errors, instances and bottlenecks.
+let grain = 5m;
+let http = requests
+    | where isnotempty(tostring(customDimensions.HttpMethod))
+    | summarize Requests = sum(itemCount), ServerErrors = sumif(itemCount, toint(resultCode) >= 500),
+        P50ms = round(percentile(duration, 50), 0), P95ms = round(percentile(duration, 95), 0),
+        P99ms = round(percentile(duration, 99), 0), Instances = dcount(cloud_RoleInstance) by bin(timestamp, grain);
+let cosmos = traces
+    | where message startswith "Response status:" and message has "x-ms-activity-id"
+    | extend ru = todouble(extract(@"'x-ms-request-charge': '([0-9.]+)'", 1, message))
+    | summarize CosmosRU = round(sum(ru * itemCount), 1),
+        Cosmos429 = sumif(itemCount, message startswith "Response status: 429") by bin(timestamp, grain);
+let ai = traces
+    | where message startswith "ai_"
+    | summarize AIRequests = sumif(itemCount, message startswith "ai_request "),
+        AI429 = sumif(itemCount, message startswith "ai_rate_limit ") by bin(timestamp, grain);
+http
+| join kind=leftouter cosmos on timestamp
+| join kind=leftouter ai on timestamp
+| project timestamp, Requests, RequestsPerSec = round(Requests / (grain / 1s), 2), ServerErrors,
+    ErrorPct = round(100.0 * ServerErrors / Requests, 2), P50ms, P95ms, P99ms, Instances,
+    CosmosRU = coalesce(CosmosRU, 0.0), Cosmos429 = coalesce(Cosmos429, 0),
+    AIRequests = coalesce(AIRequests, 0), AI429 = coalesce(AI429, 0)
+| order by timestamp asc

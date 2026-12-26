@@ -1,0 +1,8 @@
+// Every trigger type, including timers and any future queue triggers.
+requests
+| extend Trigger = iff(isnotempty(tostring(customDimensions.HttpMethod)), "HTTP", "Background")
+| summarize Invocations = sum(itemCount),
+    Failures = sumif(itemCount, success == false or toint(resultCode) >= 500),
+    AvgMs = round(avg(duration), 1), P95ms = round(percentile(duration, 95), 1), LastRun = max(timestamp)
+    by Function = name, Trigger
+| order by Invocations desc

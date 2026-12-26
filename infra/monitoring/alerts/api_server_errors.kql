@@ -1,0 +1,6 @@
+// Fires when at least 5 responses and at least 5% of responses are 5xx.
+// The operator-only AI probe is excluded.
+requests
+| where isnotempty(tostring(customDimensions.HttpMethod)) and name != "ai_readiness"
+| summarize Requests = sum(itemCount), ServerErrors = sumif(itemCount, toint(resultCode) >= 500)
+| where ServerErrors >= 5 and 100.0 * ServerErrors / Requests >= 5

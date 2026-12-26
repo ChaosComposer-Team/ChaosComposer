@@ -1,0 +1,5 @@
+// 4xx responses are usually validation or authorisation decisions, not outages.
+requests
+| where toint(resultCode) between (400 .. 499)
+| summarize Responses = sum(itemCount), LastSeen = max(timestamp) by Function = name, Status = resultCode
+| order by Responses desc

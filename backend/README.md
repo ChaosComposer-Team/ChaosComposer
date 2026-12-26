@@ -3,6 +3,7 @@
 Python 3.14 Azure Functions API for the ChaosComposer multiplayer music game.
 
 See the [shared AI service guide](../docs/ai-infrastructure.md) for the Python contract and Azure OpenAI setup.
+See [monitoring and diagnostics](../docs/monitoring.md) for the dashboard, queries and alerts.
 
 ## Run locally on Windows
 

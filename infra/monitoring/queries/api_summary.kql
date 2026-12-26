@@ -1,0 +1,11 @@
+// Player-facing HTTP requests. Status codes decide failure because the Functions
+// host marks a returned 5xx response as success == true.
+requests
+| where isnotempty(tostring(customDimensions.HttpMethod))
+| extend status = toint(resultCode)
+| summarize Requests = sum(itemCount), ClientErrors = sumif(itemCount, status between (400 .. 499)),
+    ServerErrors = sumif(itemCount, status >= 500),
+    P50ms = round(percentile(duration, 50), 0), P95ms = round(percentile(duration, 95), 0),
+    P99ms = round(percentile(duration, 99), 0), Instances = dcount(cloud_RoleInstance)
+| extend ServerErrorPct = iff(Requests == 0, real(null), round(100.0 * ServerErrors / Requests, 2))
+| project Requests, ServerErrors, ServerErrorPct, ClientErrors, P50ms, P95ms, P99ms, Instances

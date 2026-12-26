@@ -1,0 +1,1388 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "content": {
+        "json": "# ChaosComposer operations\nHealth, performance, AI use and cost signals for the deployed game. Empty panels mean that nothing was measured in the selected time range."
+      },
+      "name": "title"
+    },
+    {
+      "type": 9,
+      "name": "parameters",
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "style": "pills",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "parameters": [
+          {
+            "id": "c0a26c0d-1b28-53f1-bb40-1d7cbed58e73",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "label": "Time range",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 86400000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 900000
+                },
+                {
+                  "durationMs": 1800000
+                },
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 14400000
+                },
+                {
+                  "durationMs": 43200000
+                },
+                {
+                  "durationMs": 86400000
+                },
+                {
+                  "durationMs": 259200000
+                },
+                {
+                  "durationMs": 604800000
+                },
+                {
+                  "durationMs": 2592000000
+                }
+              ],
+              "allowCustom": true
+            }
+          },
+          {
+            "id": "689485ef-10bc-5962-9e23-ac505312aa9b",
+            "version": "KqlParameterItem/1.0",
+            "name": "OperationId",
+            "label": "Operation ID",
+            "type": 1,
+            "value": "",
+            "description": "Paste an OperationId from any table to trace it on the Investigate tab."
+          }
+        ]
+      }
+    },
+    {
+      "type": 11,
+      "name": "tabs",
+      "content": {
+        "version": "LinkItem/1.0",
+        "style": "tabs",
+        "links": [
+          {
+            "id": "518d5203-019c-5652-8e50-c93332e653a8",
+            "cellValue": "Tab",
+            "linkTarget": "parameter",
+            "linkLabel": "Overview",
+            "subTarget": "overview",
+            "style": "link"
+          },
+          {
+            "id": "6cb1009c-c08f-54be-8497-f6324e23a93e",
+            "cellValue": "Tab",
+            "linkTarget": "parameter",
+            "linkLabel": "API",
+            "subTarget": "api",
+            "style": "link"
+          },
+          {
+            "id": "f040e1ac-1776-51b1-92bd-4b961fb7d5fa",
+            "cellValue": "Tab",
+            "linkTarget": "parameter",
+            "linkLabel": "Scaling",
+            "subTarget": "scale",
+            "style": "link"
+          },
+          {
+            "id": "cfe11f13-0ee3-55df-bf9e-ff1e78175864",
+            "cellValue": "Tab",
+            "linkTarget": "parameter",
+            "linkLabel": "Data and realtime",
+            "subTarget": "data",
+            "style": "link"
+          },
+          {
+            "id": "7eed980e-74b9-54e2-bb2e-52080721dd0f",
+            "cellValue": "Tab",
+            "linkTarget": "parameter",
+            "linkLabel": "AI",
+            "subTarget": "ai",
+            "style": "link"
+          },
+          {
+            "id": "86b91720-0f99-5b68-a6da-8695d0fc5d43",
+            "cellValue": "Tab",
+            "linkTarget": "parameter",
+            "linkLabel": "Investigate",
+            "subTarget": "investigate",
+            "style": "link"
+          },
+          {
+            "id": "db5b85b4-50a0-5f4c-acc2-de5591d2250c",
+            "cellValue": "Tab",
+            "linkTarget": "parameter",
+            "linkLabel": "Usage and cost",
+            "subTarget": "usage",
+            "style": "link"
+          }
+        ]
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// One row per health question. \"No data\" means nothing was measured in the time range.\nlet http = requests\n    | where isnotempty(tostring(customDimensions.HttpMethod)) and name != \"ai_readiness\"\n    | summarize n = sum(itemCount), bad = sumif(itemCount, toint(resultCode) >= 500), p95 = percentile(duration, 95);\nlet timer = requests\n    | where name == \"process_expired_games\"\n    | summarize n = sum(itemCount), bad = sumif(itemCount, success == false);\nlet ai = traces\n    | where message startswith \"ai_request \"\n    | parse-kv message as (outcome:string) with (pair_delimiter=' ', kv_delimiter='=')\n    | summarize n = sum(itemCount), bad = sumif(itemCount, outcome !in (\"success\", \"content_filtered\"));\nlet cosmos = traces\n    | where message startswith \"Response status:\" and message has \"x-ms-activity-id\"\n    | summarize n = sum(itemCount), bad = sumif(itemCount, message startswith \"Response status: 429\");\nunion\n    (http | project Order = 1, Check = \"API server error rate\", Target = \"below 5%\", Samples = n,\n        Value = strcat(round(100.0 * bad / n, 2), \"%\"), Ok = 100.0 * bad / n < 5),\n    (http | project Order = 2, Check = \"API p95 latency\", Target = \"below 2000 ms\", Samples = n,\n        Value = strcat(round(p95, 0), \" ms\"), Ok = p95 < 2000),\n    (timer | project Order = 3, Check = \"Game deadline timer failures\", Target = \"none\", Samples = n,\n        Value = tostring(bad), Ok = bad == 0),\n    (cosmos | project Order = 4, Check = \"Cosmos DB throttled calls (429)\", Target = \"none\", Samples = n,\n        Value = tostring(bad), Ok = bad == 0),\n    (ai | project Order = 5, Check = \"AI request failure rate\", Target = \"below 20%\", Samples = n,\n        Value = strcat(round(100.0 * bad / n, 2), \"%\"), Ok = 100.0 * bad / n < 20)\n| extend Status = case(Samples == 0, \"No data\", Ok, \"OK\", \"Check\"), Value = iff(Samples == 0, \"-\", Value)\n| order by Order asc\n| project Check, Status, Value, Target, Samples\n",
+        "size": 0,
+        "title": "Health checks",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "table",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Status",
+              "formatter": 18,
+              "formatOptions": {
+                "thresholdsOptions": "icons",
+                "thresholdsGrid": [
+                  {
+                    "operator": "==",
+                    "thresholdValue": "OK",
+                    "representation": "success",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "==",
+                    "thresholdValue": "Check",
+                    "representation": "2",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "Default",
+                    "thresholdValue": null,
+                    "representation": "unknown",
+                    "text": "{0}{1}"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "customWidth": "100",
+      "name": "health_scorecard",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "overview"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// Player-facing HTTP requests. Status codes decide failure because the Functions\n// host marks a returned 5xx response as success == true.\nrequests\n| where isnotempty(tostring(customDimensions.HttpMethod))\n| extend status = toint(resultCode)\n| summarize Requests = sum(itemCount), ClientErrors = sumif(itemCount, status between (400 .. 499)),\n    ServerErrors = sumif(itemCount, status >= 500),\n    P50ms = round(percentile(duration, 50), 0), P95ms = round(percentile(duration, 95), 0),\n    P99ms = round(percentile(duration, 99), 0), Instances = dcount(cloud_RoleInstance)\n| extend ServerErrorPct = iff(Requests == 0, real(null), round(100.0 * ServerErrors / Requests, 2))\n| project Requests, ServerErrors, ServerErrorPct, ClientErrors, P50ms, P95ms, P99ms, Instances\n",
+        "size": 0,
+        "title": "Player-facing API",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "table"
+      },
+      "customWidth": "100",
+      "name": "api_summary",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "overview"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let grain = {TimeRange:grain};\nrequests\n| where isnotempty(tostring(customDimensions.HttpMethod))\n| extend status = toint(resultCode)\n| summarize Successful = sumif(itemCount, status < 400), ClientErrors = sumif(itemCount, status between (400 .. 499)),\n    ServerErrors = sumif(itemCount, status >= 500) by bin(timestamp, grain)\n| order by timestamp asc\n",
+        "size": 0,
+        "title": "API responses by outcome",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "barchart"
+      },
+      "customWidth": "50",
+      "name": "api_throughput",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "overview"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let grain = {TimeRange:grain};\nrequests\n| where isnotempty(tostring(customDimensions.HttpMethod))\n| summarize P50 = percentile(duration, 50), P95 = percentile(duration, 95), P99 = percentile(duration, 99)\n    by bin(timestamp, grain)\n| order by timestamp asc\n",
+        "size": 0,
+        "title": "API response time (ms)",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "timechart"
+      },
+      "customWidth": "50",
+      "name": "api_latency",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "overview"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "requests\n| where isnotempty(tostring(customDimensions.HttpMethod))\n| extend status = toint(resultCode)\n| summarize Requests = sum(itemCount), ServerErrors = sumif(itemCount, status >= 500),\n    ClientErrors = sumif(itemCount, status between (400 .. 499)), P50ms = round(percentile(duration, 50), 0),\n    P95ms = round(percentile(duration, 95), 0), P99ms = round(percentile(duration, 99), 0) by Function = name\n| order by Requests desc\n",
+        "size": 0,
+        "title": "Performance by function",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "table"
+      },
+      "customWidth": "100",
+      "name": "api_routes",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "api"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// Every trigger type, including timers and any future queue triggers.\nrequests\n| extend Trigger = iff(isnotempty(tostring(customDimensions.HttpMethod)), \"HTTP\", \"Background\")\n| summarize Invocations = sum(itemCount),\n    Failures = sumif(itemCount, success == false or toint(resultCode) >= 500),\n    AvgMs = round(avg(duration), 1), P95ms = round(percentile(duration, 95), 1), LastRun = max(timestamp)\n    by Function = name, Trigger\n| order by Invocations desc\n",
+        "size": 0,
+        "title": "Invocations by trigger",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "table"
+      },
+      "customWidth": "100",
+      "name": "functions_executions",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "api"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// 4xx responses are usually validation or authorisation decisions, not outages.\nrequests\n| where toint(resultCode) between (400 .. 499)\n| summarize Responses = sum(itemCount), LastSeen = max(timestamp) by Function = name, Status = resultCode\n| order by Responses desc\n",
+        "size": 0,
+        "title": "4xx responses",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "table"
+      },
+      "customWidth": "50",
+      "name": "api_client_errors",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "api"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "exceptions\n| summarize Exceptions = sum(itemCount), LastSeen = max(timestamp), ExampleOperationId = take_any(operation_Id)\n    by Type = type, Function = operation_Name\n| order by Exceptions desc\n",
+        "size": 0,
+        "title": "Exceptions",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "table"
+      },
+      "customWidth": "50",
+      "name": "exceptions_by_type",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "api"
+      }
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "Set the time range to a load-test window. CosmosRU includes the idle deadline timer. Trace-based columns are estimates when sampling is active; request columns are exact."
+      },
+      "name": "scale_note",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "scale"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// One row per interval for scalability runs: load, latency, errors, instances and bottlenecks.\nlet grain = {TimeRange:grain};\nlet http = requests\n    | where isnotempty(tostring(customDimensions.HttpMethod))\n    | summarize Requests = sum(itemCount), ServerErrors = sumif(itemCount, toint(resultCode) >= 500),\n        P50ms = round(percentile(duration, 50), 0), P95ms = round(percentile(duration, 95), 0),\n        P99ms = round(percentile(duration, 99), 0), Instances = dcount(cloud_RoleInstance) by bin(timestamp, grain);\nlet cosmos = traces\n    | where message startswith \"Response status:\" and message has \"x-ms-activity-id\"\n    | extend ru = todouble(extract(@\"'x-ms-request-charge': '([0-9.]+)'\", 1, message))\n    | summarize CosmosRU = round(sum(ru * itemCount), 1),\n        Cosmos429 = sumif(itemCount, message startswith \"Response status: 429\") by bin(timestamp, grain);\nlet ai = traces\n    | where message startswith \"ai_\"\n    | summarize AIRequests = sumif(itemCount, message startswith \"ai_request \"),\n        AI429 = sumif(itemCount, message startswith \"ai_rate_limit \") by bin(timestamp, grain);\nhttp\n| join kind=leftouter cosmos on timestamp\n| join kind=leftouter ai on timestamp\n| project timestamp, Requests, RequestsPerSec = round(Requests / (grain / 1s), 2), ServerErrors,\n    ErrorPct = round(100.0 * ServerErrors / Requests, 2), P50ms, P95ms, P99ms, Instances,\n    CosmosRU = coalesce(CosmosRU, 0.0), Cosmos429 = coalesce(Cosmos429, 0),\n    AIRequests = coalesce(AIRequests, 0), AI429 = coalesce(AI429, 0)\n| order by timestamp asc\n",
+        "size": 0,
+        "title": "Load, latency, errors and bottlenecks per interval",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "table"
+      },
+      "customWidth": "100",
+      "name": "load_test_timeline",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "scale"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// Instances that served at least one invocation in each interval. Compare with the\n// platform InstanceCount metric, which also counts idle instances.\nlet grain = {TimeRange:grain};\nrequests\n| summarize ActiveInstances = dcount(cloud_RoleInstance) by bin(timestamp, grain)\n| order by timestamp asc\n",
+        "size": 0,
+        "title": "Instances serving requests",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "timechart"
+      },
+      "customWidth": "50",
+      "name": "functions_instances",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "scale"
+      }
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbookebfb73f4-0f92-57f1-9838-a1750f088bd7",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.web/sites",
+        "metricScope": 0,
+        "resourceIds": [
+          "__FUNCTION_APP_ID__"
+        ],
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "metrics": [
+          {
+            "namespace": "microsoft.web/sites",
+            "metric": "microsoft.web/sites--InstanceCount",
+            "aggregation": 3,
+            "splitBy": null
+          }
+        ],
+        "title": "Function App instances (platform)",
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "customWidth": "50",
+      "name": "metric_InstanceCount_all",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "scale"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// The platform CpuPercentage metric reports 0 on this plan, so use the host's own counter.\nlet grain = {TimeRange:grain};\nperformanceCounters\n| where name == \"% Processor Time Normalized\"\n| summarize CpuPct = max(value) by bin(timestamp, grain)\n| order by timestamp asc\n",
+        "size": 0,
+        "title": "Peak host process CPU (%)",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "timechart"
+      },
+      "customWidth": "50",
+      "name": "instance_resources",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "scale"
+      }
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbookb65afd27-eb5e-51c6-9990-f3ec26229c6c",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.web/sites",
+        "metricScope": 0,
+        "resourceIds": [
+          "__FUNCTION_APP_ID__"
+        ],
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "metrics": [
+          {
+            "namespace": "microsoft.web/sites",
+            "metric": "microsoft.web/sites--MemoryWorkingSet",
+            "aggregation": 3,
+            "splitBy": null
+          }
+        ],
+        "title": "Peak instance memory",
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "customWidth": "50",
+      "name": "metric_MemoryWorkingSet_all",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "scale"
+      }
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbookafb520e5-49d7-5918-b688-ee739bb6bc88",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.documentdb/databaseaccounts",
+        "metricScope": 0,
+        "resourceIds": [
+          "__COSMOS_ID__"
+        ],
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "metrics": [
+          {
+            "namespace": "microsoft.documentdb/databaseaccounts",
+            "metric": "microsoft.documentdb/databaseaccounts-Requests-TotalRequestUnits",
+            "aggregation": 1,
+            "splitBy": null
+          }
+        ],
+        "title": "Cosmos DB request units",
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "customWidth": "50",
+      "name": "metric_TotalRequestUnits_all",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "data"
+      }
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbook10296855-d9d9-505c-928c-dbaf1e9c0e0f",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.documentdb/databaseaccounts",
+        "metricScope": 0,
+        "resourceIds": [
+          "__COSMOS_ID__"
+        ],
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "metrics": [
+          {
+            "namespace": "microsoft.documentdb/databaseaccounts",
+            "metric": "microsoft.documentdb/databaseaccounts-Requests-TotalRequests",
+            "aggregation": 7,
+            "splitBy": "StatusCode",
+            "splitBySortOrder": -1,
+            "splitByLimit": 10
+          }
+        ],
+        "title": "Cosmos DB requests by status (429 = throttled)",
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "customWidth": "50",
+      "name": "metric_TotalRequests_StatusCode",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "data"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// The Python worker sends no dependency records. The Azure SDK's HTTP log lines carry the\n// same facts: status, request units and server duration for each Cosmos DB call.\ntraces\n| where message startswith \"Response status:\" and message has \"x-ms-request-charge\"\n| extend ru = todouble(extract(@\"'x-ms-request-charge': '([0-9.]+)'\", 1, message)),\n    ms = todouble(extract(@\"'x-ms-request-duration-ms': '([0-9.]+)'\", 1, message))\n| summarize Calls = sum(itemCount), RequestUnits = round(sum(ru * itemCount), 1), AvgRU = round(avg(ru), 2),\n    P95ServerMs = round(percentile(ms, 95), 1), Invocations = dcount(operation_Id) by Function = operation_Name\n| extend CallsPerInvocation = round(1.0 * Calls / Invocations, 1)\n| order by RequestUnits desc\n",
+        "size": 0,
+        "title": "Cosmos DB use by function",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "table"
+      },
+      "customWidth": "100",
+      "name": "cosmos_by_function",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "data"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// 400 with substatus 1004 is the SDK's normal query-plan negotiation, so it is excluded.\n// 404 and 412 are expected for missing documents and optimistic concurrency conflicts.\ntraces\n| where message startswith \"Response status:\" and message has \"x-ms-activity-id\"\n| extend Status = toint(extract(@\"^Response status: (\\d+)\", 1, message)),\n    Substatus = extract(@\"'x-ms-substatus': '(\\d+)'\", 1, message)\n| where Status >= 400 and not(Status == 400 and Substatus == \"1004\")\n| extend Meaning = case(Status == 429, \"Throttled\", Status == 412, \"Concurrent update rejected\",\n    Status == 404, \"Document not found\", Status in (401, 403), \"Access denied\", Status >= 500, \"Service error\", \"Other\")\n| summarize Calls = sum(itemCount), LastSeen = max(timestamp) by Function = operation_Name, Status, Meaning\n| order by Calls desc\n",
+        "size": 0,
+        "title": "Cosmos DB error responses",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "table"
+      },
+      "customWidth": "50",
+      "name": "cosmos_errors",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "data"
+      }
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbook51340f94-dfb3-59be-ac62-321f2bc2cee6",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.documentdb/databaseaccounts",
+        "metricScope": 0,
+        "resourceIds": [
+          "__COSMOS_ID__"
+        ],
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "metrics": [
+          {
+            "namespace": "microsoft.documentdb/databaseaccounts",
+            "metric": "microsoft.documentdb/databaseaccounts-Requests-ServerSideLatencyGateway",
+            "aggregation": 4,
+            "splitBy": null
+          }
+        ],
+        "title": "Cosmos DB server latency",
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "customWidth": "50",
+      "name": "metric_ServerSideLatencyGateway_all",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "data"
+      }
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbook81f75f06-9e4a-5580-8532-c4d8f7de59cd",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.signalrservice/signalr",
+        "metricScope": 0,
+        "resourceIds": [
+          "__SIGNALR_ID__"
+        ],
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "metrics": [
+          {
+            "namespace": "microsoft.signalrservice/signalr",
+            "metric": "microsoft.signalrservice/signalr-Traffic-ConnectionCount",
+            "aggregation": 3,
+            "splitBy": null
+          }
+        ],
+        "title": "SignalR connections",
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "customWidth": "50",
+      "name": "metric_ConnectionCount_all",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "data"
+      }
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbookde24b0dc-155d-548c-a096-98c2ef7cba9d",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.signalrservice/signalr",
+        "metricScope": 0,
+        "resourceIds": [
+          "__SIGNALR_ID__"
+        ],
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "metrics": [
+          {
+            "namespace": "microsoft.signalrservice/signalr",
+            "metric": "microsoft.signalrservice/signalr-Traffic-ConnectionQuotaUtilization",
+            "aggregation": 3,
+            "splitBy": null
+          }
+        ],
+        "title": "SignalR connection quota used (%)",
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "customWidth": "50",
+      "name": "metric_ConnectionQuotaUtilization_all",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "data"
+      }
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbook75cbb3bc-3bd2-5bd0-a7e2-54653d55fd94",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.signalrservice/signalr",
+        "metricScope": 0,
+        "resourceIds": [
+          "__SIGNALR_ID__"
+        ],
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "metrics": [
+          {
+            "namespace": "microsoft.signalrservice/signalr",
+            "metric": "microsoft.signalrservice/signalr-Traffic-MessageCount",
+            "aggregation": 1,
+            "splitBy": null
+          }
+        ],
+        "title": "SignalR messages",
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "customWidth": "50",
+      "name": "metric_MessageCount_all",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "data"
+      }
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbook0138078c-f078-53f6-b67a-518b2ed67c40",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.storage/storageaccounts",
+        "metricScope": 0,
+        "resourceIds": [
+          "__STORAGE_ID__"
+        ],
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "metrics": [
+          {
+            "namespace": "microsoft.storage/storageaccounts",
+            "metric": "microsoft.storage/storageaccounts-Transaction-Transactions",
+            "aggregation": 1,
+            "splitBy": "ResponseType",
+            "splitBySortOrder": -1,
+            "splitByLimit": 10
+          }
+        ],
+        "title": "Storage transactions by result",
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "customWidth": "50",
+      "name": "metric_Transactions_ResponseType",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "data"
+      }
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbook8d6da65d-23f0-5cef-931b-a7ae118caeb0",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.storage/storageaccounts",
+        "metricScope": 0,
+        "resourceIds": [
+          "__STORAGE_ID__"
+        ],
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "metrics": [
+          {
+            "namespace": "microsoft.storage/storageaccounts",
+            "metric": "microsoft.storage/storageaccounts-Transaction-SuccessE2ELatency",
+            "aggregation": 4,
+            "splitBy": null
+          }
+        ],
+        "title": "Storage latency",
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "customWidth": "50",
+      "name": "metric_SuccessE2ELatency_all",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "data"
+      }
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbook17ce5110-984e-5168-9e95-32339a724686",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.storage/storageaccounts",
+        "metricScope": 0,
+        "resourceIds": [
+          "__STORAGE_ID__"
+        ],
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "metrics": [
+          {
+            "namespace": "microsoft.storage/storageaccounts",
+            "metric": "microsoft.storage/storageaccounts-Capacity-UsedCapacity",
+            "aggregation": 4,
+            "splitBy": null
+          }
+        ],
+        "title": "Storage capacity used",
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "customWidth": "50",
+      "name": "metric_UsedCapacity_all",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "data"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// Awaiting Earl's queue-triggered evaluation. Contract: docs/monitoring.md, \"Queue jobs\".\ntraces\n| where message startswith \"queue_job \"\n| parse-kv message as (job_type:string, outcome:string, attempt:long, queue_ms:real, duration_ms:real) with (pair_delimiter=' ', kv_delimiter='=')\n| summarize Jobs = sum(itemCount), Retries = sumif(itemCount, attempt > 1), Poisoned = sumif(itemCount, outcome == \"poison\"),\n    P95WaitMs = round(percentile(queue_ms, 95), 0), P95ProcessingMs = round(percentile(duration_ms, 95), 0)\n    by JobType = job_type, Outcome = outcome\n| order by Jobs desc\n",
+        "size": 0,
+        "title": "Background evaluation jobs",
+        "noDataMessage": "Awaiting the queue-triggered evaluation feature. No queue_job telemetry exists yet.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "table"
+      },
+      "customWidth": "100",
+      "name": "queue_jobs",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "data"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "traces\n| where message startswith \"ai_request \"\n| parse-kv message as (feature:string, operation:string, deployment:string, attempts:long, duration_ms:real, outcome:string, prompt_tokens:long, completion_tokens:long, total_tokens:long) with (pair_delimiter=' ', kv_delimiter='=')\n| extend Feature = iff(isempty(feature), \"unspecified\", feature)\n| summarize Requests = sum(itemCount), Failed = sumif(itemCount, outcome != \"success\"),\n    Retries = sum((attempts - 1) * itemCount), P50ms = round(percentile(duration_ms, 50), 0),\n    P95ms = round(percentile(duration_ms, 95), 0), PromptTokens = sum(prompt_tokens * itemCount),\n    CompletionTokens = sum(completion_tokens * itemCount), TotalTokens = sum(total_tokens * itemCount)\n    by Feature, Operation = operation, Deployment = deployment\n| extend SuccessPct = round(100.0 * (Requests - Failed) / Requests, 1)\n| order by Requests desc\n",
+        "size": 0,
+        "title": "AI use by feature",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "table"
+      },
+      "customWidth": "100",
+      "name": "ai_summary",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "ai"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let grain = {TimeRange:grain};\ntraces\n| where message startswith \"ai_request \"\n| parse-kv message as (feature:string, total_tokens:long) with (pair_delimiter=' ', kv_delimiter='=')\n| extend feature = iff(isempty(feature), \"unspecified\", feature)\n| summarize Tokens = sum(total_tokens * itemCount) by bin(timestamp, grain), feature\n| order by timestamp asc\n",
+        "size": 0,
+        "title": "Tokens by feature",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "barchart"
+      },
+      "customWidth": "50",
+      "name": "ai_tokens",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "ai"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let grain = {TimeRange:grain};\ntraces\n| where message startswith \"ai_request \"\n| parse-kv message as (operation:string, duration_ms:real) with (pair_delimiter=' ', kv_delimiter='=')\n| summarize P95ms = percentile(duration_ms, 95) by bin(timestamp, grain), operation\n| order by timestamp asc\n",
+        "size": 0,
+        "title": "AI p95 latency by operation, including retries (ms)",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "timechart"
+      },
+      "customWidth": "50",
+      "name": "ai_latency",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "ai"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// Failures, retries, rate limits and client start-up errors in one table.\ntraces\n| where message startswith \"ai_request \" or message startswith \"ai_retry \"\n    or message startswith \"ai_rate_limit \" or message startswith \"ai_initialization \"\n| extend Event = extract(@\"^(ai_[a-z_]+)\", 1, message)\n| parse-kv message as (feature:string, operation:string, outcome:string, reason:string) with (pair_delimiter=' ', kv_delimiter='=')\n| where not(Event == \"ai_request\" and outcome == \"success\")\n| extend Reason = case(isnotempty(outcome), outcome, isnotempty(reason), reason, \"rate_limited\"),\n    Feature = iff(isempty(feature), \"unspecified\", feature)\n| summarize Events = sum(itemCount), LastSeen = max(timestamp) by Event, Feature, Operation = operation, Reason\n| order by Events desc\n",
+        "size": 0,
+        "title": "Failures, retries and rate limits",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "table"
+      },
+      "customWidth": "50",
+      "name": "ai_reliability",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "ai"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// How often players received curated content because AI was unavailable, by feature and reason.\ntraces\n| where message startswith \"ai_fallback \"\n| parse-kv message as (feature:string, reason:string, correlation_id:string) with (pair_delimiter=' ', kv_delimiter='=')\n| summarize Fallbacks = sum(itemCount), (LastSeen, LastCorrelationId) = arg_max(timestamp, correlation_id)\n    by Feature = feature, Reason = reason\n| order by Fallbacks desc\n",
+        "size": 0,
+        "title": "Fallbacks served to players",
+        "noDataMessage": "No fallback was recorded. Features emit ai_fallback once the AI prompt release is deployed.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "table"
+      },
+      "customWidth": "50",
+      "name": "ai_fallbacks",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "ai"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// Joins each AI call to the request that made it and shows how much of the response time AI used.\ntraces\n| where message startswith \"ai_request \"\n| parse-kv message as (feature:string, operation:string, correlation_id:string, attempts:long, duration_ms:real, outcome:string, total_tokens:long) with (pair_delimiter=' ', kv_delimiter='=')\n| project operation_Id, Feature = iff(isempty(feature), \"unspecified\", feature), AIOperation = operation,\n    Outcome = outcome, Attempts = attempts, AIms = duration_ms, Tokens = total_tokens, CorrelationId = correlation_id\n| join kind=inner (\n    requests | project operation_Id, timestamp, Function = name, Status = resultCode, RequestMs = round(duration, 0)\n) on operation_Id\n| extend AISharePct = round(100.0 * AIms / RequestMs, 0)\n| project timestamp, Function, Status, RequestMs, Feature, AIOperation, Outcome, Attempts, AIms, AISharePct, Tokens,\n    CorrelationId, OperationId = operation_Id\n| top 50 by timestamp desc\n",
+        "size": 0,
+        "title": "AI calls and the requests that made them",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "table"
+      },
+      "customWidth": "100",
+      "name": "ai_correlation",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "ai"
+      }
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbook389f66dc-5148-56a4-b332-d6cbfed69f67",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.cognitiveservices/accounts",
+        "metricScope": 0,
+        "resourceIds": [
+          "__OPENAI_ID__"
+        ],
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "metrics": [
+          {
+            "namespace": "microsoft.cognitiveservices/accounts",
+            "metric": "microsoft.cognitiveservices/accounts-Azure OpenAI - HTTP Requests-AzureOpenAIRequests",
+            "aggregation": 1,
+            "splitBy": "StatusCode",
+            "splitBySortOrder": -1,
+            "splitByLimit": 10
+          }
+        ],
+        "title": "Azure OpenAI requests by status (platform)",
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "customWidth": "50",
+      "name": "metric_AzureOpenAIRequests_StatusCode",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "ai"
+      }
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbooka346f29a-4a2f-5692-93f8-ec328f5fab4e",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.cognitiveservices/accounts",
+        "metricScope": 0,
+        "resourceIds": [
+          "__OPENAI_ID__"
+        ],
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "metrics": [
+          {
+            "namespace": "microsoft.cognitiveservices/accounts",
+            "metric": "microsoft.cognitiveservices/accounts-Azure OpenAI - Usage-TokenTransaction",
+            "aggregation": 1,
+            "splitBy": "ModelDeploymentName",
+            "splitBySortOrder": -1,
+            "splitByLimit": 10
+          }
+        ],
+        "title": "Azure OpenAI tokens by deployment (platform)",
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "customWidth": "50",
+      "name": "metric_TokenTransaction_ModelDeploymentName",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "ai"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// Copy OperationId into the workbook's Operation ID box to see the full trace.\nrequests\n| extend status = toint(resultCode)\n| where status >= 500 or success == false\n| join kind=leftouter (\n    exceptions | summarize Exception = take_any(type) by operation_Id\n) on operation_Id\n| project timestamp, Function = name, Status = resultCode, DurationMs = round(duration, 0), Exception,\n    Instance = cloud_RoleInstance, OperationId = operation_Id\n| top 50 by timestamp desc\n",
+        "size": 0,
+        "title": "Latest failed requests",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "table"
+      },
+      "customWidth": "100",
+      "name": "api_failures",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "investigate"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// Ordered story of one operation. With no ID it uses the slowest HTTP request in the time range.\n// Cosmos DB request headers are summarised because they contain the room code.\nlet operation = \"{OperationId}\";\nlet target = iff(isnotempty(operation), operation, toscalar(\n    requests | where isnotempty(tostring(customDimensions.HttpMethod)) | top 1 by duration desc | project operation_Id));\nunion\n    (requests | where operation_Id == target\n        | project timestamp, Kind = \"request\", Detail = strcat(name, \" returned \", resultCode), Ms = duration),\n    (exceptions | where operation_Id == target\n        | project timestamp, Kind = \"exception\", Detail = type, Ms = real(null)),\n    (traces | where operation_Id == target\n        | extend status = extract(@\"^Response status: (\\d+)\", 1, message),\n            ru = extract(@\"'x-ms-request-charge': '([0-9.]+)'\", 1, message),\n            ms = todouble(extract(@\"'x-ms-request-duration-ms': '([0-9.]+)'\", 1, message))\n        | project timestamp, Kind = case(message startswith \"ai_\", \"ai\", message startswith \"Request URL:\", \"http out\",\n                isnotempty(status), \"http in\", \"log\"),\n            Detail = case(message startswith \"Request URL:\", strcat(extract(@\"Request method: '([A-Z]+)'\", 1, message), \" \",\n                    extract(@\"Request URL: 'https?://([^/:']+)\", 1, message)),\n                isnotempty(status), strcat(\"status \", status, iff(isempty(ru), \"\", strcat(\", \", ru, \" RU\"))),\n                message),\n            Ms = ms)\n| order by timestamp asc\n| extend OffsetMs = round((timestamp - toscalar(requests | where operation_Id == target | summarize min(timestamp))) / 1ms, 0)\n| project OffsetMs, Kind, Detail, DurationMs = round(Ms, 1), timestamp\n",
+        "size": 0,
+        "title": "Trace of the chosen operation, or the slowest request if none is chosen",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "table"
+      },
+      "customWidth": "100",
+      "name": "operation_trace",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "investigate"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "traces\n| where severityLevel >= 2\n| extend Event = iff(message startswith \"ai_\", extract(@\"^(ai_[a-z_]+)\", 1, message), substring(message, 0, 120))\n| summarize Events = sum(itemCount), LastSeen = max(timestamp) by Function = operation_Name, Severity = severityLevel, Event\n| order by Severity desc, Events desc\n| take 50\n",
+        "size": 0,
+        "title": "Application and host warnings",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "table"
+      },
+      "customWidth": "100",
+      "name": "warnings_and_errors",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "investigate"
+      }
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "Billed amounts are in Cost Management. These panels show what drives them. Log Analytics includes 5 GB of ingestion per billing account each month."
+      },
+      "name": "usage_note",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "usage"
+      }
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbook1a11bf6a-36f2-5a96-88cb-7210cd87217d",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.web/sites",
+        "metricScope": 0,
+        "resourceIds": [
+          "__FUNCTION_APP_ID__"
+        ],
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "metrics": [
+          {
+            "namespace": "microsoft.web/sites",
+            "metric": "microsoft.web/sites--OnDemandFunctionExecutionCount",
+            "aggregation": 1,
+            "splitBy": null
+          }
+        ],
+        "title": "Function executions",
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "customWidth": "50",
+      "name": "metric_OnDemandFunctionExecutionCount_all",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "usage"
+      }
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbooka28c5a4e-c8b4-58b6-8f17-6a702bfe4bd6",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.web/sites",
+        "metricScope": 0,
+        "resourceIds": [
+          "__FUNCTION_APP_ID__"
+        ],
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "metrics": [
+          {
+            "namespace": "microsoft.web/sites",
+            "metric": "microsoft.web/sites--OnDemandFunctionExecutionUnits",
+            "aggregation": 1,
+            "splitBy": null
+          }
+        ],
+        "title": "Function execution units (MB-ms)",
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "customWidth": "50",
+      "name": "metric_OnDemandFunctionExecutionUnits_all",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "usage"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// Billable Log Analytics volume. The first 5 GB per billing account each month is free.\nunion requests, traces, exceptions, dependencies, customMetrics, performanceCounters\n| summarize MB = round(sum(_BilledSize) / 1e6, 2) by bin(timestamp, 1d), itemType\n| order by timestamp asc\n",
+        "size": 0,
+        "title": "Log ingestion per day (MB)",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "TimeRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "barchart"
+      },
+      "customWidth": "100",
+      "name": "telemetry_volume",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "usage"
+      }
+    }
+  ],
+  "fallbackResourceIds": [
+    "__APP_INSIGHTS_ID__"
+  ],
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json"
+}

@@ -1,0 +1,8 @@
+// Fires when at least 3 and at least 20% of AI requests fail, or the AI client cannot start 3 times.
+// Content-filter decisions and operator probes are not failures.
+traces
+| where message startswith "ai_request " or message startswith "ai_initialization "
+| parse-kv message as (feature:string, outcome:string) with (pair_delimiter=' ', kv_delimiter='=')
+| where feature != "smoke_check"
+| summarize Requests = sum(itemCount), Failures = sumif(itemCount, outcome !in ("success", "content_filtered"))
+| where Failures >= 3 and 100.0 * Failures / Requests >= 20

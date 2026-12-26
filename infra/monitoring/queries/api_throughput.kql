@@ -1,0 +1,7 @@
+let grain = 5m;
+requests
+| where isnotempty(tostring(customDimensions.HttpMethod))
+| extend status = toint(resultCode)
+| summarize Successful = sumif(itemCount, status < 400), ClientErrors = sumif(itemCount, status between (400 .. 499)),
+    ServerErrors = sumif(itemCount, status >= 500) by bin(timestamp, grain)
+| order by timestamp asc
