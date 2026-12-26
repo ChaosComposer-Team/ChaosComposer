@@ -83,7 +83,7 @@ function App() {
             <h1>Beat lab</h1>
             <p>Try the sequencer.</p>
           </div>
-          <BeatSequencer />
+          <BeatSequencer focusOnMount />
           {!session && (
             <details className="arcade-developer-connect">
               <summary>Developer tools: connect using existing room credentials</summary>
