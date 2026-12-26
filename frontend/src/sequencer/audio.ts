@@ -79,6 +79,9 @@ export class SequencerPlayer {
   private timer: ReturnType<typeof setInterval> | null = null
   private generation = 0
   private pattern: MusicalPattern | null = null
+  private recordingBuffers: AudioBuffer[] = []
+  private recordingRequest: AbortController | null = null
+  private initialRecordingStep = false
   private nextStep = 0
   private nextTime = 0
   private queuedSteps: { step: number; time: number }[] = []
@@ -129,7 +132,7 @@ export class SequencerPlayer {
     })
   }
 
-  async start(pattern: MusicalPattern, startStep = 0): Promise<boolean> {
+  async start(pattern: MusicalPattern, startStep = 0, readRecording?: (id: string, signal: AbortSignal) => Promise<Blob>): Promise<boolean> {
     this.stop()
     const generation = this.generation
     this.pattern = pattern
@@ -139,6 +142,17 @@ export class SequencerPlayer {
       await context.resume()
       if (generation !== this.generation) return false
       if (context.state !== 'running') throw new Error('The browser could not start audio. Try Play again.')
+      if (pattern.recordings?.length && readRecording) {
+        const request = new AbortController()
+        this.recordingRequest = request
+        const buffers = await Promise.all(pattern.recordings.map(async id => {
+          const blob = await readRecording(id, AbortSignal.any([request.signal, AbortSignal.timeout(15000)]))
+          return context.decodeAudioData(await blob.arrayBuffer())
+        }))
+        if (generation !== this.generation) return false
+        this.recordingBuffers = buffers
+      }
+      this.initialRecordingStep = true
       this.nextTime = context.currentTime + 0.03
       this.tick()
       this.timer = setInterval(() => this.tick(), 25)
@@ -156,6 +170,21 @@ export class SequencerPlayer {
     // Avoid a burst of old beats after a delayed timer or a sleeping device.
     if (this.nextTime < now) this.nextTime = now + 0.03
     while (this.nextTime < now + 0.1) {
+      if (this.nextStep === 0 || this.initialRecordingStep) {
+        const secondsPerStep = 60 / this.pattern.tempo / 4
+        const offset = this.nextStep * secondsPerStep
+        for (const buffer of this.recordingBuffers) {
+          const duration = Math.min(buffer.duration - offset, (16 - this.nextStep) * secondsPerStep)
+          if (duration <= 0) continue
+          const source = this.context.createBufferSource()
+          source.buffer = buffer
+          source.connect(this.output)
+          source.onended = () => source.disconnect()
+          source.start(this.nextTime, offset, duration)
+          this.hits.push({endTime:this.nextTime+duration,cancel:()=>{source.stop();source.disconnect()}})
+        }
+        this.initialRecordingStep = false
+      }
       for (const track of this.pattern.tracks) {
         if (track.notes?.length) {
           for (const note of track.notes.filter(note => note.start === this.nextStep)) {
@@ -184,6 +213,9 @@ export class SequencerPlayer {
 
   stop() {
     this.generation++
+    this.recordingRequest?.abort()
+    this.recordingRequest = null
+    this.recordingBuffers = []
     if (this.timer !== null) clearInterval(this.timer)
     this.timer = null
     this.hits.forEach((hit) => hit.cancel())

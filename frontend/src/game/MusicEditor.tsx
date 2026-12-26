@@ -176,6 +176,8 @@ function RoundEditor({ session, apiBaseUrl, assignment, timeUp, connectionError,
           : <p>Listen to the previous player’s pattern, then change the notes and instruments to make your version.</p>}
       </section>
       <BeatSequencer initialPattern={pattern}
+        onUploadRecording={(blob,signal) => new GameApi(session,apiBaseUrl).uploadRecording(blob,signal)}
+        onReadRecording={(id,signal) => new GameApi(session,apiBaseUrl).getRecording(assignment.chain_id,id,signal)}
         onGenerateStarter={assignment.kind === 'prompt' ? signal => new GameApi(session,apiBaseUrl).generateStarter(signal) : undefined} locked={Boolean(attempt) || accepted || timeUp}
         onPatternChange={setPattern}
         onSubmit={() => void submit()} submitDisabled={connectionError || busy || accepted || timeUp}

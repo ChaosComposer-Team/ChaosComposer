@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import { insertPercussionPreset, PERCUSSION_PRESETS } from './presets'
+import VoiceRecorder from './VoiceRecorder'
 import PianoRoll from './PianoRoll'
 import { SequencerPlayer } from './audio'
 import {
   createPattern, INSTRUMENTS, isValidTempo, MAX_TEMPO, MIN_TEMPO,
-  parsePattern, serializePattern, STEP_COUNT, toggleStep,
+  parsePattern, serializePattern, STEP_COUNT, toggleStep, upgradePattern,
 } from './pattern'
 import type { MusicalPattern } from './pattern'
 import type { Instrument } from './pattern'
@@ -15,6 +16,8 @@ const STEPS = Array.from({ length: STEP_COUNT }, (_, index) => index)
 
 interface BeatSequencerProps {
   initialPattern?: MusicalPattern
+  onUploadRecording?: (blob: Blob, signal: AbortSignal) => Promise<string>
+  onReadRecording?: (id: string, signal: AbortSignal) => Promise<Blob>
   onGenerateStarter?: (signal: AbortSignal) => Promise<MusicalPattern>
   locked?: boolean
   onPatternChange?: (pattern: MusicalPattern) => void
@@ -24,7 +27,7 @@ interface BeatSequencerProps {
 }
 
 export default function BeatSequencer({
-  initialPattern, onGenerateStarter, locked = false, onPatternChange, onSubmit,
+  initialPattern, onGenerateStarter, onUploadRecording, onReadRecording, locked = false, onPatternChange, onSubmit,
   submitDisabled = false, submitLabel = 'Submit pattern',
 }: BeatSequencerProps) {
   const [pattern, setPattern] = useState(() => initialPattern ?? createPattern())
@@ -106,7 +109,7 @@ export default function BeatSequencer({
     const player = playerRef.current
     if (!player) return
     setError('')
-    const startup = player.start(pattern)
+    const startup = player.start(pattern, 0, onReadRecording)
     setPlayback('starting')
     try {
       if (await startup && playerRef.current === player) setPlayback('playing')
@@ -267,6 +270,9 @@ export default function BeatSequencer({
         onChange={updatePattern} onPreview={(instrument,pitch) => {
           void playerRef.current?.preview(instrument,pitch).catch(() => setError('Note added, but preview failed.'))
         }} />
+      {onUploadRecording && <VoiceRecorder ids={pattern.recordings ?? []} locked={locked || importing}
+        upload={onUploadRecording} onAdd={id => updatePattern({...upgradePattern(pattern), recordings:[...(pattern.recordings ?? []),id]})}
+        onRemove={id => updatePattern({...pattern, recordings:pattern.recordings?.filter(value=>value!==id)})} />}
       <div className="pattern-actions">
         <div className="file-controls">
           <button onClick={save} disabled={importing || tempoInvalid}>Save in browser</button>

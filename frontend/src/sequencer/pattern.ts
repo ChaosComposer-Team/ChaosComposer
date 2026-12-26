@@ -28,6 +28,7 @@ export interface MusicalPattern {
   tempo: number
   step_count: 16
   tracks: PatternTrack[]
+  recordings?: string[]
 }
 
 export const MIN_TEMPO = 30
@@ -97,7 +98,7 @@ export function parsePattern(json: string): MusicalPattern {
   } catch {
     throw new Error('This file is not valid JSON.')
   }
-  const value = checkedObject(parsed, ['schema_version', 'tempo', 'step_count', 'tracks'], 'Pattern')
+  const value = checkedObject(parsed, ['schema_version', 'tempo', 'step_count', 'tracks', 'recordings'], 'Pattern')
   // These two fields also have defaults in the backend model.
   if (value.schema_version !== undefined && value.schema_version !== '1.0' && value.schema_version !== '2.0') {
     throw new Error('Only pattern schemas 1.0 and 2.0 are supported.')
@@ -155,7 +156,12 @@ export function parsePattern(json: string): MusicalPattern {
     }
     return result
   })
-  return { schema_version: version, tempo: value.tempo, step_count: STEP_COUNT, tracks }
+  const recordings = value.recordings
+  if (recordings !== undefined && (version !== '2.0' || !Array.isArray(recordings) ||
+      recordings.length > 4 || recordings.some(id => typeof id !== 'string' || !/^[0-9a-f]{32}$/.test(id)) ||
+      new Set(recordings).size !== recordings.length)) throw new Error('Invalid recording IDs.')
+  return { schema_version: version, tempo: value.tempo, step_count: STEP_COUNT, tracks,
+    ...(Array.isArray(recordings) && recordings.length ? {recordings: recordings as string[]} : {}) }
 }
 
 export function serializePattern(pattern: MusicalPattern): string {
