@@ -35,7 +35,7 @@ export default function CompositionPlayer({ pattern, sharedStart, session, chain
     const elapsed = Math.max(0, Date.now() - Date.parse(sharedStart)) / 1000
     const offset = Math.floor(elapsed / (60 / saved.tempo / 4)) % 16
     let active = true
-    void player.current?.start(saved, offset, readRecording).then(started => { if (active) setPlaying(started) })
+    void (saved.recordings?.length ? player.current?.start(saved, offset, readRecording) : player.current?.start(saved, offset))?.then(started => { if (active) setPlaying(started) })
       .catch(() => { if (active) setError('Tap Play to enable browser audio.') })
     return () => { active = false }
   }, [enabled, sharedStart, signature, readRecording])
@@ -45,7 +45,8 @@ export default function CompositionPlayer({ pattern, sharedStart, session, chain
     try {
       // This user gesture unlocks Web Audio; future shared starts can then play.
       if (sharedStart) seenStart.current = sharedStart
-      const started = await player.current?.start(pattern, replay ? 0 : resumeStep.current, readRecording)
+      const offset = replay ? 0 : resumeStep.current
+      const started = await (pattern.recordings?.length ? player.current?.start(pattern, offset, readRecording) : player.current?.start(pattern, offset))
       if (started) { setPlaying(true); setEnabled(true) }
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Audio could not start. Try Play again.') }
   }

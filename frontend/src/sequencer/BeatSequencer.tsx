@@ -61,6 +61,7 @@ export default function BeatSequencer({
 
   function updatePattern(next: MusicalPattern) {
     if (locked) return
+    if (JSON.stringify(next.recordings ?? []) !== JSON.stringify(pattern.recordings ?? [])) playerRef.current?.stop()
     setPattern(next)
     onPatternChange?.(next)
     playerRef.current?.updatePattern(next)
@@ -109,7 +110,7 @@ export default function BeatSequencer({
     const player = playerRef.current
     if (!player) return
     setError('')
-    const startup = player.start(pattern, 0, onReadRecording)
+    const startup = pattern.recordings?.length ? player.start(pattern, 0, onReadRecording) : player.start(pattern)
     setPlayback('starting')
     try {
       if (await startup && playerRef.current === player) setPlayback('playing')
