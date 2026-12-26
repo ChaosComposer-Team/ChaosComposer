@@ -1,0 +1,66 @@
+{
+  "timestamp_utc": "2026-12-26T22:11:37.661723+00:00",
+  "mode": "smoke",
+  "live": true,
+  "smoke": {
+    "checks": {
+      "exact_only_embedding_requests": 0,
+      "exact_score": 100.0,
+      "close_above_unrelated": true,
+      "embedding_dimensions": [
+        1536
+      ],
+      "serialisable": true
+    },
+    "evaluation": {
+      "scoring_version": "guess-v1",
+      "prompt_type": "semantic",
+      "thresholds": {
+        "very_close": 0.8,
+        "related": 0.55,
+        "weakly_related": 0.3
+      },
+      "correlation_id": "ee1cf994-474e-457f-ac6c-a7ddeb564847",
+      "room_id": null,
+      "match_id": null,
+      "chain_id": null,
+      "evaluation_job_id": null,
+      "results": [
+        {
+          "player_id": "exact",
+          "guess": "A mysterious underwater city",
+          "score": 100.0,
+          "classification": "exact_match",
+          "evaluation_method": "exact_match",
+          "raw_similarity": null,
+          "rank": 1,
+          "explanation": "The guess matches the normalised prompt exactly."
+        },
+        {
+          "player_id": "close",
+          "guess": "An enigmatic submerged metropolis",
+          "score": 84.1346821801966,
+          "classification": "very_close",
+          "evaluation_method": "embedding_cosine",
+          "raw_similarity": 0.8413468218019661,
+          "rank": 2,
+          "explanation": "Text embedding cosine similarity 0.841347; category very_close under the recorded provisional thresholds. Score = 100 \u00d7 max(0, cosine)."
+        },
+        {
+          "player_id": "unrelated",
+          "guess": "A birthday picnic in a meadow",
+          "score": 21.06821212599918,
+          "classification": "unrelated",
+          "evaluation_method": "embedding_cosine",
+          "raw_similarity": 0.21068212125999183,
+          "rank": 3,
+          "explanation": "Text embedding cosine similarity 0.210682; category unrelated under the recorded provisional thresholds. Score = 100 \u00d7 max(0, cosine)."
+        }
+      ],
+      "diagnostics": {
+        "embedding_requests": 3,
+        "duration_ms": 9207.12749985978
+      }
+    }
+  }
+}
