@@ -50,12 +50,12 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
       </select></label>
     </div>
     <div className="grid-scroll" tabIndex={0} role="region" aria-label="Pitched note grid">
-      <table className="beat-grid"><caption>Click an empty cell to add a note. Select a note to resize or remove it.</caption>
-        <thead><tr><th>Pitch</th>{steps.map(step => <th key={step} className={activeStep === step ? 'current-step' : ''}>{step+1}</th>)}</tr></thead>
-        <tbody>{pitches.map(pitch => <tr key={pitch}><th scope="row">{name(pitch)}</th>{steps.map(start => {
+      <table className="beat-grid"><caption>Activate an empty cell to add a note. Select a note to change its length or remove it.</caption>
+        <thead><tr><th scope="col">Pitch</th>{steps.map(step => <th scope="col" key={step} className={activeStep === step ? 'current-step' : ''}>{step+1}</th>)}</tr></thead>
+        <tbody>{pitches.map(pitch => <tr key={pitch}><th scope="row" className={name(pitch).includes('♯') ? 'sharp-key' : undefined}>{name(pitch)}</th>{steps.map(start => {
           const note = notes.find(n => n.pitch === pitch && n.start === start)
           const sustained = notes.some(n => n.pitch === pitch && n.start < start && n.start+n.duration > start)
-          return <td key={start}><button type="button" className={`step ${note || sustained ? 'active' : ''} ${start % 4 === 0 ? 'beat-start' : ''}`}
+          return <td key={start} className={activeStep === start ? 'current-step' : undefined}><button type="button" className={`step ${note ? 'active' : sustained ? 'sustain' : ''} ${start % 4 === 0 ? 'beat-start' : ''}`}
             aria-label={`${name(pitch)}, step ${start+1}`} aria-pressed={!!note} disabled={locked || (!note && !allowed(pitch))}
             onClick={() => {
               selectNote({pitch,start})

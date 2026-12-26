@@ -71,7 +71,7 @@ export default function VoiceRecorder({ids, locked, upload, onAdd, onRemove}: {
     } catch(cause){if(!request.signal.aborted)setError(cause instanceof Error?cause.message:'Upload failed.')}
     finally{if(mounted.current)setPending(false);controller.current=null}
   }
-  return <section aria-label="Voice recordings">
+  return <section className="voice-recordings" aria-label="Voice recordings">
     <h2>Voice recordings</h2>
     <p>Record up to 10 seconds. Recordings are shared with players in this musical chain.</p>
     <div className="transport">

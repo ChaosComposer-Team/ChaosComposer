@@ -17,6 +17,7 @@ const STEPS = Array.from({ length: STEP_COUNT }, (_, index) => index)
 interface BeatSequencerProps {
   initialPattern?: MusicalPattern
   focusOnMount?: boolean
+  title?: string
   onUploadRecording?: (blob: Blob, signal: AbortSignal) => Promise<string>
   onReadRecording?: (id: string, signal: AbortSignal) => Promise<Blob>
   onGenerateStarter?: (signal: AbortSignal) => Promise<MusicalPattern>
@@ -29,7 +30,7 @@ interface BeatSequencerProps {
 
 export default function BeatSequencer({
   initialPattern, onGenerateStarter, onUploadRecording, onReadRecording, locked = false, onPatternChange, onSubmit,
-  focusOnMount = false, submitDisabled = false, submitLabel = 'Submit pattern',
+  focusOnMount = false, title = 'Beat sequencer', submitDisabled = false, submitLabel = 'Submit pattern',
 }: BeatSequencerProps) {
   const [pattern, setPattern] = useState(() => initialPattern ?? createPattern())
   const patternRef = useRef(pattern)
@@ -50,7 +51,7 @@ export default function BeatSequencer({
   const canPlay = playback === 'stopped' && !importing && !tempoInvalid
 
   useEffect(() => {
-    if (focusOnMount) sequencerRef.current?.focus()
+    if (focusOnMount) sequencerRef.current?.focus({ preventScroll: true })
   }, [focusOnMount])
 
   const handlePlaybackShortcut = useEffectEvent((event: KeyboardEvent) => {
@@ -216,13 +217,11 @@ export default function BeatSequencer({
   return (
     <section ref={sequencerRef} className="sequencer" tabIndex={-1} aria-labelledby="sequencer-title">
       <div className="sequencer-heading">
-        <div>
-          <h1 id="sequencer-title">Beat sequencer</h1>
-        </div>
+        <h1 id="sequencer-title">{title}</h1>
         <span className="loop-length">1 bar · 16 steps</span>
       </div>
 
-      {onGenerateStarter && <section aria-label="AI starter composition">
+      {onGenerateStarter && <section className="starter-controls" aria-label="AI starter composition">
         <button disabled={locked || generating || importing} onClick={() => void generate()}>
           {generating ? 'Generating…' : starter ? 'Regenerate starter' : 'Generate AI starter'}
         </button>
@@ -235,7 +234,7 @@ export default function BeatSequencer({
           <button onClick={() => setStarter(null)}>Discard starter</button>
         </div>}
       </section>}
-      <div className="transport">
+      <div className="transport studio-transport">
         <div className="playback-controls">
           <button className="primary" onClick={() => void play()}
             disabled={!canPlay} aria-keyshortcuts="Space Shift+Space">
@@ -255,9 +254,11 @@ export default function BeatSequencer({
         <span className={`playback-state ${playback}`} role="status">
           {playback === 'playing' ? 'Playing' : playback === 'starting' ? 'Starting audio' : 'Stopped'}
         </span>
+        <p className="shortcut-hint">
+          <span><kbd>Space</kbd> Play or stop</span>
+          <span><kbd>Shift</kbd> + <kbd>Space</kbd> From a grid cell</span>
+        </p>
       </div>
-
-      <p>Space plays or stops. On a grid button, use Shift + Space for playback.</p>
       <div className="grid-scroll" tabIndex={0} role="region" aria-label="Beat grid, scroll horizontally on small screens">
         <table className="beat-grid">
           <caption>Toggle steps to add or remove a note. Each group of four steps is one beat.</caption>
