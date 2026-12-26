@@ -9,6 +9,11 @@
     "COSMOS_DATABASE_NAME": "",
     "COSMOS_CHAINS_CONTAINER": "",
     "AZURE_CLIENT_ID": "",
+    "AZURE_OPENAI_AUTH_MODE": "azure_cli",
+    "AZURE_OPENAI_ENDPOINT": "",
+    "AZURE_OPENAI_CHAT_DEPLOYMENT": "",
+    "AZURE_OPENAI_EMBEDDING_DEPLOYMENT": "",
+    "AZURE_OPENAI_MANAGED_IDENTITY_CLIENT_ID": "",
     "AzureSignalRConnectionString": ""
   }
 }

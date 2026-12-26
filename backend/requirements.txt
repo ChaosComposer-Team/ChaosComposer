@@ -6,6 +6,7 @@ azure-functions-openapi==0.31.0
 azure-identity==1.27.0
 iniconfig==2.3.1
 MarkupSafe==3.0.4
+openai==2.26.0
 packaging==26.3
 pluggy==1.7.0
 pydantic==2.14.2
