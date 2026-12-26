@@ -106,8 +106,11 @@ An Azure maintainer sets up deployment once, in an agreed team deployment
 window.
 
 1. Use a dedicated user-assigned managed identity for GitHub deployment.
-   Add a federated credential with subject
-   `repo:ChaosComposer-Team/ChaosComposer:ref:refs/heads/main`. Assign
+   Add a federated credential for organization `ChaosComposer-Team` (ID
+   `372858917`), repository `ChaosComposer` (ID `1435859404`), and branch
+   `main`. The subject must match the GitHub OIDC claim:
+   `repo:ChaosComposer-Team@372858917/ChaosComposer@1435859404:ref:refs/heads/main`.
+   Assign
    **Website Contributor** scoped to `func-groupt-chaoscomposer-dev`.
    [Microsoft's Azure Functions OIDC setup](https://learn.microsoft.com/azure/azure-functions/functions-how-to-github-actions)
 2. In the team repository's **Settings → Secrets and variables → Actions →
