@@ -19,6 +19,8 @@ from pydantic import BaseModel
 from pattern_store import ConflictError, CosmosStoreError, NotFoundError, get_chain_repository, json_error
 
 from cosmos_room_repository import get_room_repository
+from room_cleanup import CleanupLimits, cleanup_enabled, cleanup_once
+from room_cleanup_repository import get_room_cleanup_repository
 from player_http import (
     handle_join_http,
     handle_get_lobby_http,
@@ -577,6 +579,17 @@ def lobby_subscribe(req: func.HttpRequest) -> func.HttpResponse:
         json.dumps({'subscribed': True}), mimetype='application/json',
     )
 
+
+@app.timer_trigger(schedule="0 */10 * * * *", arg_name="timer", run_on_startup=False, use_monitor=False)
+def cleanup_abandoned_rooms(timer: func.TimerRequest) -> None:
+    """Delete abandoned rooms and their chains."""
+    if not cleanup_enabled():
+        return
+    try:
+        summary = cleanup_once(get_room_cleanup_repository(), limits=CleanupLimits.from_env())
+        logger.info("Room cleanup removed %d room(s) and skipped %d.", summary.deleted, summary.skipped)
+    except CosmosStoreError as exc:
+        logger.warning("Room cleanup deferred (%s).", type(exc).__name__)
 
 @app.timer_trigger(schedule="*/15 * * * * *", arg_name="timer", run_on_startup=False, use_monitor=False)
 def process_expired_games(timer: func.TimerRequest) -> None:
