@@ -28,8 +28,26 @@ export type FanRanking = {
   most_popular_guess: { chain_id: string; text: string; votes: number } | null
 }
 
-// AI integration: replace null with the agreed evaluation contract in both
-// project_ending/calculate_results and these types. Human awards stay separate.
+export type AIStatus = 'not_requested' | 'pending' | 'processing' | 'completed' | 'failed' | 'unavailable'
+export type GuessEvaluation = {
+  player_id: string; guess: string; score: number
+  classification: 'exact_match' | 'very_close' | 'related' | 'weakly_related' | 'unrelated'
+  evaluation_method: 'exact_match' | 'song_match' | 'embedding_cosine'
+  raw_similarity: number | null; rank: number; explanation: string
+}
+export type ChainAIEvaluation = {
+  status: AIStatus; scoring_version: string | null; results: GuessEvaluation[]
+}
+export type MasterGuesserResult = {
+  status: 'not_requested' | 'pending' | 'completed' | 'partial' | 'unavailable'
+  winner_ids: string[]
+  rankings: {
+    player_id: string; average_similarity: number | null; rank: number | null
+    evaluated_guesses: number; submitted_guesses: number; eligible_chains: number; award_eligible: boolean
+  }[]
+}
+
+// Null is retained for pre-reveal privacy and compatibility with older servers.
 export type EndgameState = {
   room: SessionState; stage: EndingStage; chain_index: number; chain_count: number
   chain?: RevealedChain; chains?: RevealedChain[]
@@ -37,6 +55,6 @@ export type EndgameState = {
   guess_progress?: Progress; voting_progress?: { favourites: Progress; ratings: Progress }
   guesses?: { player_id: string; text: string }[]; favourite_targets?: string[]
   playback_started_at?: string | null
-  ai_evaluation: null
-  results?: { best_tracks: TrackRanking[]; fan_favourites: FanRanking[]; ai_evaluation: null }
+  ai_evaluation: ChainAIEvaluation | null
+  results?: { best_tracks: TrackRanking[]; fan_favourites: FanRanking[]; ai_evaluation: MasterGuesserResult | null }
 }

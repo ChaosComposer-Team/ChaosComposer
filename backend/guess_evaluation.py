@@ -13,7 +13,7 @@ from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, model_vali
 from ai_service import AIError, AIResponseError, get_ai_service
 from models import APIModel, Identifier, PromptText
 
-SCORING_VERSION = "guess-v1"
+SCORING_VERSION = "guess-v2"
 logger = logging.getLogger(__name__)
 _text_adapter = TypeAdapter(PromptText)
 Classification = Literal["exact_match", "very_close", "related", "weakly_related", "unrelated"]
@@ -34,8 +34,8 @@ class EvaluationModel(APIModel):
 class ScoringThresholds(EvaluationModel):
     """Provisional cosine boundaries, recorded with each evaluation."""
 
-    very_close: float = 0.80
-    related: float = 0.55
+    very_close: float = 0.70
+    related: float = 0.45
     weakly_related: float = 0.30
 
     @model_validator(mode="after")
@@ -71,7 +71,7 @@ class EvaluationDiagnostics(EvaluationModel):
 
 
 class ChainEvaluation(EvaluationModel):
-    scoring_version: Literal["guess-v1"] = SCORING_VERSION
+    scoring_version: Literal["guess-v1", "guess-v2"] = SCORING_VERSION
     prompt_type: Literal["semantic", "song"]
     thresholds: ScoringThresholds
     correlation_id: str

@@ -160,8 +160,8 @@ def test_semantic_categories_caching_and_serialisation():
     assert all(0 <= row.score <= 100 and math.isfinite(row.score) for row in report.results)
     data = report.model_dump(mode="json")
     json.dumps(data, allow_nan=False)
-    assert data["chain_id"] == "chain_1" and data["scoring_version"] == "guess-v1"
-    assert data["thresholds"]["very_close"] == 0.8
+    assert data["chain_id"] == "chain_1" and data["scoring_version"] == "guess-v2"
+    assert data["thresholds"]["very_close"] == 0.7
     assert "embedding" not in data["results"][0]
 
 

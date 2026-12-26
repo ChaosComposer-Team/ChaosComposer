@@ -4,6 +4,7 @@ import { GameApi, GameApiError } from './api'
 import type { PlayerSession } from './api'
 import type { EndgameCommand, EndgameState, Progress, RevealedChain } from './endgameTypes'
 import CompositionPlayer from './CompositionPlayer'
+import { ChainAIStatus, GuessAIScore, MasterGuesser } from './EndgameAI'
 import './endgame.css'
 
 const stageTitles = {
@@ -64,7 +65,7 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain }: {
       controller.abort(); mutation.current?.abort(); stopRealtime(); window.clearInterval(interval)
       document.removeEventListener('visibilitychange', resume); window.removeEventListener('online', resume)
     }
-  }, [session, apiBaseUrl])
+  }, [session, apiBaseUrl, onPlayAgain])
 
   async function submit(action: string, fields: Partial<EndgameCommand> = {}) {
     if (!state?.chain || mutation.current) return false
@@ -184,7 +185,7 @@ function TrackCeremony({ state, session, apiBaseUrl, busy, submit }: {
         {state.stage === 'guess_reveal' && <><GuessCards state={state} /><p className="ending-muted">The original prompt is up next. Stay tuned…</p></>}
         {state.stage === 'prompt_reveal' && <><GuessCards state={state} /><p className="ending-muted">Voting opens together in a moment.</p></>}
         {state.stage === 'voting' && <Voting state={state} busy={busy} submit={submit} />}
-        {['guess_reveal', 'prompt_reveal', 'voting'].includes(state.stage) && <AIPlaceholder />}
+        <ChainAIStatus state={state} />
       </div>
     </div>
     <p className="ending-deadline">{state.room.round_deadline && <>Room advances by {new Date(state.room.round_deadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })} · </>}
@@ -237,7 +238,8 @@ function GuessCards({ state, selected, choose, disabled = false }: {
     <h2>{choose ? 'Favourite guess' : 'The room’s theories'}</h2>
     {!state.guesses?.length && <p>No guesses this time. The music still gets its moment.</p>}
     <div className="ending-guess-grid">{state.guesses?.map(guess => {
-      const content = <><PlayerIdentity state={state} playerId={guess.player_id} /><blockquote>“{guess.text}”</blockquote></>
+      const content = <><PlayerIdentity state={state} playerId={guess.player_id} /><blockquote>“{guess.text}”</blockquote>
+        <GuessAIScore state={state} playerId={guess.player_id} /></>
       return choose ? <button type="button" className={`ending-guess-card ${selected === guess.player_id ? 'is-selected' : ''}`}
         key={guess.player_id} aria-pressed={selected === guess.player_id}
         disabled={disabled || !state.favourite_targets?.includes(guess.player_id)} onClick={() => choose(guess.player_id)}>
@@ -291,11 +293,6 @@ function Voting({ state, busy, submit }: { state: EndgameState; busy: boolean; s
   </>
 }
 
-function AIPlaceholder({ award = false }: { award?: boolean }) {
-  return <aside className="ending-ai"><span aria-hidden="true">✧</span><div><strong>{award ? 'Master Guesser' : 'AI guess evaluation'}</strong>
-    <p>{award ? 'AI results not available yet' : 'Coming soon'}</p></div></aside>
-}
-
 function Awards({ state, session, apiBaseUrl, isHost, busy, onPlayAgain, onExit }: {
   state: EndgameState; session: PlayerSession; apiBaseUrl?: string; isHost: boolean; busy: boolean; onPlayAgain: () => void; onExit?: () => void
 }) {
@@ -337,7 +334,7 @@ function Awards({ state, session, apiBaseUrl, isHost, busy, onPlayAgain, onExit 
         <PlayerIdentity state={state} playerId={row.player_id} /><p>{row.votes} favourite-guess {row.votes === 1 ? 'vote' : 'votes'}</p>
         {row.most_popular_guess && <blockquote>“{row.most_popular_guess.text}” <small>· {row.most_popular_guess.votes} {row.most_popular_guess.votes === 1 ? 'vote' : 'votes'}</small></blockquote>}
       </div></li>)}</ol>
-    </section><AIPlaceholder award />
+    </section><MasterGuesser state={state} renderIdentity={id => <PlayerIdentity state={state} playerId={id} />} />
       {isHost && (
         <button className="arcade-primary" disabled={busy} onClick={onPlayAgain}>Play again</button>
       )}

@@ -116,6 +116,15 @@ button.ending-guess-card.is-selected:disabled { opacity: 1; }
 .ending-fans li { display: flex; align-items: start; gap: 12px; padding: 16px 0; border-top: 1px solid #78618977; }
 .ending-fans li p { font-size: 13px; color: var(--arcade-muted); margin: 9px 0 0; }
 .ending-fans blockquote { font-size: 13px; }
+.ending-ai-score { border-top: 1px solid var(--arcade-lilac); margin-top: 12px; padding-top: 12px; display: grid; gap: 8px; overflow-wrap: anywhere; }
+.ending-ai-score strong { color: var(--arcade-lime); font-size: 14px; }
+.ending-ai-score > span { color: var(--arcade-lilac); text-transform: capitalize; font-size: 13px; }
+.ending-ai-score p { font-size: 12px; line-height: 1.6; margin: 0; color: var(--arcade-muted); }
+.ending-master h2 { color: var(--arcade-lilac); }
+.ending-master ol { list-style: none; padding: 0; margin: 16px 0 0; }
+.ending-master li { display: flex; gap: 12px; padding: 16px 0; border-top: 1px solid var(--arcade-outline); }
+.ending-master li > div { min-width: 0; overflow-wrap: anywhere; }
+.ending-master li p, .ending-master li small { font-size: 13px; line-height: 1.6; }
 .ending-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; border: 2px solid var(--arcade-coral); background: #3a2639; padding: 16px; margin-bottom: 24px; }
 .ending-announcement { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
 @keyframes ending-pop { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }

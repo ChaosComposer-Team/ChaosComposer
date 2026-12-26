@@ -173,9 +173,10 @@ def main(argv=None):
     parser.add_argument("--split", choices=("all", "development", "held_out"), default="held_out")
     parser.add_argument("--local-settings", type=Path, help="Opt-in loading of AZURE_OPENAI_* Values only; never printed.")
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--very-close", type=float, default=0.8)
-    parser.add_argument("--related", type=float, default=0.55)
-    parser.add_argument("--weakly-related", type=float, default=0.3)
+    defaults = ScoringThresholds()
+    parser.add_argument("--very-close", type=float, default=defaults.very_close)
+    parser.add_argument("--related", type=float, default=defaults.related)
+    parser.add_argument("--weakly-related", type=float, default=defaults.weakly_related)
     args = parser.parse_args(argv)
     if args.mode != "baseline" and not args.live:
         parser.error("smoke/dataset inference requires explicit --live; baseline is credit-free.")

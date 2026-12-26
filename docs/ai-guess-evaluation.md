@@ -1,9 +1,12 @@
-# AI guess evaluation — Phase 3, Commit 1
+# AI guess evaluation — Phase 3
 
 `backend/guess_evaluation.py` is a synchronous, independent evaluator for one
 completed chain. It imports the existing Pydantic contracts and shared AI service,
-with no HTTP, Cosmos, SignalR, queue or frontend dependency. Existing lifecycle,
-private guessing, human voting and AI placeholders are unchanged.
+with no HTTP, Cosmos, SignalR, queue or frontend dependency. Commit 2 adds
+feature adapters, reveal-gated projections and UI consumers around it; see
+[the integration/dependency handover](ai-endgame-integration.md). The shared
+queue infrastructure is unavailable, so no automatic asynchronous execution is
+connected yet. Existing private guessing and human voting remain independent.
 
 ## Existing data and integration boundary
 
@@ -18,8 +21,10 @@ private guessing, human voting and AI placeholders are unchanged.
   must reuse that function on authoritative persisted state. The evaluator
   accepts **only the already-filtered eligible mapping** and does not accept or
   interpret frontend eligibility flags.
-- `ai_evaluation` is still null in existing projections and human award results.
-  There was no existing semantic evaluator on `feature/ayushi-phase3` to replace.
+- Before prompt reveal, `ai_evaluation` remains null. Afterwards it exposes a
+  validated chain status/results view; finished responses calculate the separate
+  Master Guesser summary from current feature records. With no queue producer
+  connected, the ordinary gameplay status is `not_requested`.
 
 ## Callable and serialisation contract for Earl
 
@@ -62,7 +67,7 @@ evaluate_chain_guesses(
 ) -> ChainEvaluation
 ```
 
-The report contains `scoring_version: "guess-v1"`, resolved `prompt_type`, the
+The report contains `scoring_version: "guess-v2"`, resolved `prompt_type`, the
 threshold snapshot, correlation UUID, the four optional context IDs, `results`
 and `diagnostics`. Context IDs are opaque caller identifiers. `match_id` is a
 future caller-owned identifier, not a new game-state field. Use a UUID for
@@ -152,14 +157,17 @@ cosine for readability. Round a score only in a future display component.
 
 | Provisional raw-cosine range | Category |
 | --- | --- |
-| >= 0.80 | very_close |
-| >= 0.55 and < 0.80 | related |
-| >= 0.30 and < 0.55 | weakly_related |
+| >= 0.70 | very_close |
+| >= 0.45 and < 0.70 | related |
+| >= 0.30 and < 0.45 | weakly_related |
 | < 0.30 | unrelated |
 
-These initial design thresholds are **uncalibrated**, configurable through
+Commit 2 adopts the requested 0.70/0.45/0.30 defaults; no new calibration evidence
+was supplied or measured in this task. They remain configurable through
 `ScoringThresholds`, and stored with the result. They have not been shown to
-generalise across prompt types. A cosine of 1 remains `very_close` unless the
+generalise across prompt types. Original Commit 1 reports retain `guess-v1` and
+0.80/0.55/0.30 unchanged; the result model can still validate these historical
+reports. New evaluations use `guess-v2`. A cosine of 1 remains `very_close` unless the
 deterministic exact/song rule established an exact match. Change
 `SCORING_VERSION` and its report literal when changing scoring semantics; retain
 the actual threshold snapshot for reproducibility.
@@ -278,7 +286,7 @@ Metrics have these definitions:
 - **Failure rate:** failed chain evaluations / attempted chains. Successful
   pairs and excluded pairs are separate counts; no failed scores are invented.
 
-## Recorded verification
+## Recorded Commit 1 verification (historical, preserved)
 
 The credit-free 40-pair baseline report is retained in
 `backend/evaluation/baseline_results.json` (26 December 2026 UTC):
@@ -335,7 +343,7 @@ child process, then used approved execution outside the sandbox. The ignored
 retained; earlier failures did not produce scored results. This verifies local
 CLI access, not a newly deployed Function App's managed identity.
 
-## Limitations and Commit 2 handover
+## Limitations and current integration boundary
 
 This is a small prototype evaluation, not a validated commercial benchmark.
 Creative interpretation and hand-assigned labels are subjective. Embeddings may
@@ -346,23 +354,16 @@ creative scenes; the thresholds remain provisional. Textual song rules are
 conservative, language/convention-dependent and cannot determine whether two
 similar titles really name the same work. There is no audio recognition.
 
-Commit 2 must load authoritative original prompts/eligible immutable submissions,
-establish a trusted song-mode convention, and invoke the callable from the
-future queue worker. Choose a stable match/job ID and snapshot/version strategy;
-persist completed evaluations idempotently by job ID and ETag-merge without
-replacing concurrent human submissions. On AI failure retain a distinct job
-status and let the human lifecycle finish. Correlation IDs are diagnostics,
-not idempotency keys.
+The independent Commit 2 work supplies `evaluate_closed_chain`, validated
+reveal-gated projections, cross-chain Master Guesser calculations, frontend
+types/cards/statuses and automated tests. Earl's queue producer/worker,
+job-status/persistence contract, claim/lease semantics and completion notification
+are still missing. No gameplay handler runs inference, enqueues a job or writes
+an AI result. Full hosted integration therefore remains blocked. The exact
+remaining dependency and manual verification steps are recorded in
+[ai-endgame-integration.md](ai-endgame-integration.md).
 
-Keep results private until the chosen existing reveal stage, and prevent
-future-chain evaluation leakage. Later work may populate
-`endgame.ai_evaluation`, extend `project_ending`, agree frontend response types,
-and build Master Guesser cross-chain totals and tie/no-positive-score handling.
-Leave `best_tracks` and `fan_favourites` human awards intact. Queue infrastructure,
-Cosmos result writes, cross-chain calculations and frontend integration are
-deliberately outside this commit.
-
-## Files and suggested staging
+## Commit 1 files and suggested staging (historical)
 
 Only new files are introduced:
 

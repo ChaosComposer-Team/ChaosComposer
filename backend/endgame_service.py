@@ -17,6 +17,7 @@ from gameplay_service import (
     build_session_state, room_doc_to_game_state,
 )
 from pattern_store import ConflictError, CosmosStoreError, NotFoundError, json_error
+from endgame_ai import calculate_master_guesser, project_chain_evaluation
 
 
 class EndgameCommand(APIModel):
@@ -52,7 +53,7 @@ def project_ending(room_doc, game, chain_repo, player_id):
               "chain_count": len(game.endgame["chain_order"]),
               "ai_evaluation": None}
     if game.phase == GamePhase.FINISHED:
-        result["results"] = game.endgame["results"]
+        result["results"] = {**game.endgame["results"], "ai_evaluation": calculate_master_guesser(game)}
         result["chains"] = [public_chain(game, chain_repo, cid, reveal=True) for cid in game.endgame["chain_order"]]
         return result
     cid = active_chain_id(game)
@@ -66,6 +67,7 @@ def project_ending(room_doc, game, chain_repo, player_id):
         "guess_progress": {"submitted": len(track["guesses"]), "eligible": len(guessers(game, cid))},
         "voting_progress": voting_progress(game, cid),
         "playback_started_at": track.get("playback_started_at"),
+        "ai_evaluation": project_chain_evaluation(game, cid),
     })
     if game.phase in {GamePhase.GUESS_REVEAL, GamePhase.PROMPT_REVEAL, GamePhase.VOTING}:
         result["guesses"] = [{"player_id": pid, "text": track["guesses"][pid]} for pid in game.player_order if pid in track["guesses"]]
