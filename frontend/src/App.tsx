@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import './App.css'
 import './lobby/lobby.css'
+import './sequencer/studio.css'
 import BeatSequencer from './sequencer/BeatSequencer'
 import MusicEditor from './game/MusicEditor'
 import Endgame from './game/Endgame'
@@ -36,7 +37,7 @@ function App() {
   }
 
   return (
-    <div className="arcade-app">
+    <div className={screen === 'studio' || screen === 'editor' ? 'arcade-app studio-app' : 'arcade-app'}>
       <header className="arcade-header">
         <button
           type="button"
@@ -78,12 +79,8 @@ function App() {
       )}
 
       {screen === 'studio' && (
-        <main className="container arcade-legacy">
-          <div className="arcade-legacy-heading">
-            <h1>Beat lab</h1>
-            <p>Try the sequencer.</p>
-          </div>
-          <BeatSequencer />
+        <main className="studio">
+          <BeatSequencer title="Beat lab" focusOnMount />
           {!session && (
             <details className="arcade-developer-connect">
               <summary>Developer tools: connect using existing room credentials</summary>
@@ -108,12 +105,12 @@ function App() {
       )}
 
       {screen === 'editor' && session && (
-        <div className="container arcade-legacy">
+        <main className="studio">
           <button type="button" className="arcade-back" onClick={openRoom}>
             ← Back to room
           </button>
           <MusicEditor session={session} onExit={exitRoom} onEnding={() => setScreen('ending')} />
-        </div>
+        </main>
       )}
       {screen === 'ending' && session && (
         <Endgame

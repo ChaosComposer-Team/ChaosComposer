@@ -3,6 +3,7 @@ name: Backend CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -33,3 +34,84 @@ jobs:
 
       - name: Run tests
         run: python -m pytest -v
+
+      - name: Package tested backend
+        working-directory: .
+        if: github.repository == 'ChaosComposer-Team/ChaosComposer' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          git archive --format=zip --output="$RUNNER_TEMP/chaoscomposer-backend.zip" "$GITHUB_SHA:backend" -- \
+            '*.py' ':(exclude)tests/**' ':(exclude)scripts/**' host.json requirements.txt swagger.html
+
+      - name: Save backend package
+        if: github.repository == 'ChaosComposer-Team/ChaosComposer' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaoscomposer-backend
+          path: ${{ runner.temp }}/chaoscomposer-backend.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  deploy:
+    name: Deploy backend to Azure
+    needs: backend-tests
+    if: >-
+      github.repository == 'ChaosComposer-Team/ChaosComposer' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name != 'pull_request' &&
+      vars.CHAOSCOMPOSER_AZURE_BACKEND_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: chaoscomposer-azure-backend
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      FUNCTION_APP: func-groupt-chaoscomposer-dev
+      RESOURCE_GROUP: rg-groupt-chaoscomposer-dev
+    steps:
+      - name: Check that the tested revision is still main
+        id: revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if [[ "$main_sha" == "$GITHUB_SHA" ]]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'Skipping this revision because main has advanced.'
+          fi
+
+      - name: Download tested package
+        if: steps.revision.outputs.current == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: chaoscomposer-backend
+          path: ${{ runner.temp }}
+
+      - name: Sign in to Azure with OIDC
+        if: steps.revision.outputs.current == 'true'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_BACKEND_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_BACKEND_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_BACKEND_SUBSCRIPTION_ID }}
+
+      - name: Publish the backend package
+        if: steps.revision.outputs.current == 'true'
+        run: |
+          az functionapp deployment source config-zip \
+            --resource-group "$RESOURCE_GROUP" --name "$FUNCTION_APP" \
+            --src "$RUNNER_TEMP/chaoscomposer-backend.zip" --build-remote true
+
+      - name: Check public API health
+        if: steps.revision.outputs.current == 'true'
+        run: |
+          hostname="$(az functionapp show --resource-group "$RESOURCE_GROUP" \
+            --name "$FUNCTION_APP" --query defaultHostName --output tsv)"
+          curl --fail --silent --show-error --retry 8 --retry-all-errors \
+            --retry-delay 5 --max-time 15 "https://$hostname/api/health" \
+            | jq -e '.status == "ok" and .service == "ChaosComposer API"'

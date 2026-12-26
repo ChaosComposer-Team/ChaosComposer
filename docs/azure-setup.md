@@ -91,7 +91,38 @@ Cloud Function App settings include these names:
 
 For local development, see `backend/local.settings.example.json` and the backend README. Keep any actual `local.settings.json` out of Git. Developers may need their own Azure sign-in and suitable access to test Cosmos DB locally; the cloud Function's managed identity does not automatically give every developer permission.
 
-## 4. Approved deployment runbook (PowerShell)
+## 4. Backend deployment
+
+### Automatic deployment from GitHub Actions
+
+On every push to the team repository's `main` branch, **Backend CI** tests the
+backend and saves the tested revision as the `chaoscomposer-backend` artifact.
+Once enabled, its deploy job publishes that package to the existing Azure
+Function App and checks `/api/health`. Deployments are serialized, and a
+revision superseded before its deploy job starts is skipped. Pull requests
+run tests without deploying.
+
+An Azure maintainer sets up deployment once, in an agreed team deployment
+window.
+
+1. Use a dedicated user-assigned managed identity for GitHub deployment.
+   Add a federated credential with subject
+   `repo:ChaosComposer-Team/ChaosComposer:ref:refs/heads/main`. Assign
+   **Website Contributor** scoped to `func-groupt-chaoscomposer-dev`.
+   [Microsoft's Azure Functions OIDC setup](https://learn.microsoft.com/azure/azure-functions/functions-how-to-github-actions)
+2. In the team repository's **Settings → Secrets and variables → Actions →
+   Variables**, set `AZURE_BACKEND_CLIENT_ID`, `AZURE_BACKEND_TENANT_ID`, and
+   `AZURE_BACKEND_SUBSCRIPTION_ID` to the deployment identity's client,
+   tenant, and subscription IDs.
+3. Set `CHAOSCOMPOSER_AZURE_BACKEND_DEPLOY_ENABLED` to `true` and run
+   **Backend CI** against `main` with **Run workflow**. Verify the Azure
+   deploy and health check in the workflow run.
+
+Set the enable variable to `false` to pause future automated deployments.
+An in-progress deployment is unaffected. The Function App continues to use
+its existing runtime identity and configuration.
+
+### Manual deployment and recovery (PowerShell)
 
 Perform these actions after review and merge, when the group agrees on a
 deployment window. No Azure changes are necessary for local unit tests.
