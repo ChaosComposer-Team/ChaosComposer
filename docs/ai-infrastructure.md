@@ -3,6 +3,9 @@
 HTTP-triggered and queue-triggered Functions can call the same synchronous Python
 service from their handlers. Access the service inside the handler so Azure
 OpenAI configuration and credentials are only needed when a feature uses AI.
+Each Functions worker process lazily creates and reuses its SDK client and
+Entra token provider. Settings are read on first successful use. Restart the
+worker after changing them.
 
 ```python
 from pydantic import BaseModel, ConfigDict
@@ -37,14 +40,48 @@ vector = ai.embed_text("A short three-beat pattern")
 | Paul | Pass game-host instructions through `system` and use a feature-owned challenge schema with `generate_structured`. |
 | Earl | Call the methods directly from the queue-triggered Function and pass the invocation UUID as `correlation_id`. |
 
+Use feature-owned schemas and prompts in HTTP or queue handlers. Pass the
+Functions invocation UUID to group all AI operations from one invocation:
+
+```python
+ai = get_ai_service()
+# Tharun
+match = ai.generate_structured(
+    evaluation_prompt, PromptMatch, max_output_tokens=300,
+    correlation_id=context.invocation_id,
+)
+# Adrian
+composition = ai.generate_structured(
+    composition_prompt, EditableComposition, max_output_tokens=1800,
+    correlation_id=context.invocation_id,
+).model_dump(mode="json")
+# Ayushi
+guess_vector = ai.embed_text(guess, correlation_id=context.invocation_id)
+# Paul
+challenge = ai.generate_structured(
+    challenge_context, Challenge, system=host_instructions, max_output_tokens=150,
+    correlation_id=context.invocation_id,
+)
+```
+
+Use object schemas supported by Azure's strict JSON Schema subset. Keep fields
+required, use nullable types for fields that can hold null, and close nested
+objects to additional properties. Use Pydantic validators for domain
+constraints that Azure's schema subset cannot express. See the
+[structured output schema rules](https://learn.microsoft.com/en-us/azure/ai-services/openai/how-to/structured-outputs#supported-schemas-and-limitations).
+
 ## Azure OpenAI setup
 
 The service uses Azure OpenAI v1 Chat Completions and Embeddings. Start with
 `gpt-4.1-mini` version `2025-04-14` and `text-embedding-3-small` where available.
 Use Azure deployment names in the settings. Run live tests when selecting or
 changing deployments. The chat deployment must accept system messages,
-`max_completion_tokens`, and strict JSON Schema response formats.
+`max_completion_tokens`, and strict JSON Schema response formats. The service
+sends `temperature` only when requested by a caller. Use it with deployments
+that support it. Compare embeddings generated with the same deployment and
+model version.
 [Structured outputs](https://learn.microsoft.com/en-us/azure/ai-services/openai/how-to/structured-outputs),
+[Chat Completions parameters](https://learn.microsoft.com/en-us/azure/ai-services/openai/how-to/chatgpt),
 [Embeddings](https://learn.microsoft.com/en-us/azure/ai-services/openai/how-to/embeddings).
 
 | Setting | Value |
@@ -54,9 +91,102 @@ changing deployments. The chat deployment must accept system messages,
 | `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` | Embedding deployment name. |
 | `AZURE_OPENAI_AUTH_MODE` | `azure_cli` locally and `managed_identity` in Azure. |
 | `AZURE_OPENAI_MANAGED_IDENTITY_CLIENT_ID` | Client ID of the Function App's user-assigned runtime identity. Leave empty when using an enabled system-assigned identity. |
+| `AZURE_OPENAI_TIMEOUT_SECONDS` | Optional network timeout per I/O phase, default 15 seconds, range 1–60. |
+| `AZURE_OPENAI_MAX_RETRIES` | Optional. Defaults to 1 retry, range 0–2. |
+| `AZURE_OPENAI_MAX_OUTPUT_TOKENS` | Optional per-request ceiling, default 2048, range 1–8192. The default request limit is the smaller of 512 and this ceiling. |
 
 Grant each developer who needs live access the **Cognitive Services OpenAI User**
 role on the resource and sign in with `az login`. In Azure, grant the same role
 to the Function App's runtime identity. Configure Azure settings on the backend
 Function App and local settings in the backend's ignored `local.settings.json`.
+For the existing user-assigned identity, use the client ID of
+`func-groupt-chaoscomposer-dev-uami`. The role assignment uses the identity's
+principal ID. The client uses Azure CLI locally and requires the Function App's
+managed identity endpoint in Azure. Keep these settings on the backend.
 [Microsoft Entra authentication and role assignment](https://learn.microsoft.com/en-us/azure/ai-services/openai/how-to/managed-identity).
+
+Chat prompts and system instructions together have a 24,000 UTF-8 byte limit.
+Each embedding request takes one nonempty input of up to 8,000 UTF-8 bytes.
+The limits apply before network access.
+
+## Failures, logging and queue processing
+
+Catch `AIError` at the feature boundary and use its type, `code` and
+`retryable` flag to decide what to do. Return your feature's safe response to
+players. The service maps provider errors and excludes provider payloads from
+its exceptions.
+
+| Exception | Meaning |
+| --- | --- |
+| `AIConfigurationError`, `AIAuthenticationError` | Check deployment settings, the selected Entra identity and its Azure OpenAI role. |
+| `AIRequestError` | Check caller input, ceiling, parameters and the deployment's supported features. |
+| `AIFilteredError` | The provider filtered the prompt or response, or the model refused. Use the feature's policy handling. |
+| `AIResponseError` | Empty, truncated, malformed or schema-invalid output. |
+| `AITimeoutError`, `AIRateLimitError`, `AIUnavailableError` | Transient failure. The exception may carry `retry_after` in seconds. |
+
+The service owns inference retries and disables the SDK retry loop. It retries
+transient errors with exponential backoff and jitter. It honours provider
+retry delays up to five seconds and returns longer delays to the caller.
+Application Insights receives the Functions' Python logs. Look for
+`ai_request`, `ai_retry` and `ai_rate_limit` with the operation, deployment,
+correlation UUID, duration, outcome and token counts where available. Use
+the invocation UUID or a non-player job UUID for correlation.
+
+Earl's queue handler should load any required data by job ID, check whether the
+job already completed, then call the service directly within the worker:
+
+```python
+evaluation = get_ai_service().generate_structured(
+    job_prompt, EvaluationResult, max_output_tokens=350,
+    correlation_id=job_id,  # UUID assigned to the evaluation job
+)
+```
+
+Persist the result idempotently using the same job ID. On transient failure,
+let the queue's bounded retry policy redeliver the message or defer it using
+the rate-limit hint. Include the service's request attempts when setting the
+queue retry budget. Handle filtered, invalid and configuration failures as
+terminal job outcomes. Job storage and poison-message handling belong to the
+queue implementation.
+
+## Verification
+
+Run the credit-free suite from `backend`:
+
+```powershell
+python -m pip install -r requirements.txt
+python -m pip check
+python -m pytest -q
+```
+
+For a live developer check, run `az login` and export the endpoint, deployment
+names and `AZURE_OPENAI_AUTH_MODE=azure_cli` to the test process. Leave the
+managed identity client ID empty. Core Tools loads `local.settings.json` for
+the Functions host. A standalone pytest process needs those values exported
+explicitly. The live tests make one text call, one structured call and one
+embedding call, plus configured retries on transient errors. Use an output
+ceiling of at least 64 for the probes.
+
+```powershell
+$env:RUN_AZURE_OPENAI_LIVE_TESTS = '1'
+try {
+    python -m pytest -q tests/test_ai_live.py
+} finally {
+    Remove-Item Env:RUN_AZURE_OPENAI_LIVE_TESTS
+}
+```
+
+After an approved deploy, enable `AZURE_OPENAI_ENABLE_SMOKE_CHECK=1` on the
+Function App and send `POST /api/health/ai` with the Functions host master key
+in the `x-functions-key` header. The endpoint requires admin authorization,
+takes no input and returns pass status and the embedding dimension.
+A 200 with all three checks confirms the deployed app used its managed
+identity to call both deployments. A 503 includes a safe failure code.
+Record the tested revision, timestamp and outcome, then remove the opt-in
+setting to disable the endpoint.
+[Azure Functions HTTP authorization](https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-http-webhook-trigger#authorization-level).
+
+Mocked tests cover the SDK request contract and failure handling. The developer
+test verifies the configured live model deployments with the CLI identity.
+Only a successful probe from the deployed Function App verifies its runtime
+managed identity.

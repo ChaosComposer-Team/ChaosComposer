@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import azure.functions as func
@@ -68,6 +69,50 @@ def test_health_does_not_initialize_cosmos(functions, monkeypatch):
 
     assert functions["health"].get_user_function()(request).status_code == 200
     repo_factory.assert_not_called()
+
+
+def test_ai_probe_is_admin_only_and_disabled_by_default(functions, monkeypatch):
+    import ai_smoke
+
+    route = functions["ai_readiness"].get_trigger().get_dict_repr()
+    assert route["route"] == "health/ai"
+    assert route["authLevel"] == func.AuthLevel.ADMIN
+    assert route["methods"] == [func.HttpMethod.POST]
+    probe = Mock()
+    monkeypatch.delenv("AZURE_OPENAI_ENABLE_SMOKE_CHECK", raising=False)
+    monkeypatch.setattr(ai_smoke, "check_ai_deployments", probe)
+    req = func.HttpRequest(method="POST", url="/api/health/ai", body=b"")
+    handler = functions["ai_readiness"].get_user_function()
+    assert handler(req, SimpleNamespace(invocation_id="unused")).status_code == 404
+    probe.assert_not_called()
+
+
+def test_ai_probe_uses_invocation_context_and_contains_failures(functions, monkeypatch):
+    import ai_smoke
+    from ai_service import AIAuthenticationError
+
+    probe = Mock(side_effect=[
+        {"status": "ok", "checks": ["text", "structured", "embedding"], "embedding_dimensions": 3},
+        AIAuthenticationError("Provider error contains private detail"),
+    ])
+    monkeypatch.setattr(ai_smoke, "check_ai_deployments", probe)
+    monkeypatch.setenv("AZURE_OPENAI_ENABLE_SMOKE_CHECK", "1")
+    monkeypatch.setenv("AZURE_OPENAI_AUTH_MODE", "azure_cli")
+    request = func.HttpRequest(method="POST", url="/api/health/ai", body=b"")
+    context = SimpleNamespace(invocation_id="ead41873-aa04-473b-a7f1-53156641037f")
+    handler = functions["ai_readiness"].get_user_function()
+    assert handler(request, context).status_code == 503
+    probe.assert_not_called()
+
+    monkeypatch.setenv("AZURE_OPENAI_AUTH_MODE", "managed_identity")
+    assert json.loads(handler(request, context).get_body())["embedding_dimensions"] == 3
+    probe.assert_called_once_with(context.invocation_id)
+    response = handler(request, context)
+    assert response.status_code == 503
+    assert json.loads(response.get_body())["code"] == "authentication"
+    assert b"private detail" not in response.get_body()
+    health_request = func.HttpRequest(method="GET", url="/api/health", body=b"")
+    assert functions["health"].get_user_function()(health_request).status_code == 200
 
 
 def test_readiness_calls_repository_check(functions, monkeypatch):
