@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { defaultPitch, INSTRUMENTS, isMelodic, setNotes, upgradePattern } from './pattern'
 import type { Instrument, MusicalPattern } from './pattern'
+import { useGridStroke } from './useGridStroke'
 
 const noteNames = ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B']
 const name = (pitch: number) => noteNames[pitch % 12] + (Math.floor(pitch / 12) - 1)
@@ -19,11 +20,28 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
   const [selected, selectNote] = useState<{pitch:number;start:number} | null>(null)
   const tracks = upgradePattern(pattern).tracks.filter(track => isMelodic(track.instrument))
   const track = tracks.find(track => track.instrument === instrument) ?? tracks[0]
-  if (!track) return null
-  const notes = track.notes ?? []
+  const notes = track?.notes ?? []
   const pitches = Array.from({length:12}, (_, i) => (octave + 1) * 12 + 11 - i).filter(pitch => pitch <= 127)
   const allowed = (pitch: number) => scale === 'chromatic' ||
     (scale === 'major' ? [0,2,4,5,7,9,11] : [0,2,3,5,7,8,10]).includes((pitch - root + 12) % 12)
+  const gridStroke = useGridStroke((cells) => {
+    if (locked || !track) return
+    const next = [...notes]
+    let lastNote: typeof selected = null
+    for (const { row, step: start } of cells) {
+      const pitch = Number(row)
+      if (next.length >= 128 || !allowed(pitch) ||
+          next.some(note => note.pitch === pitch && note.start === start)) continue
+      lastNote = { pitch, start }
+      next.push({ ...lastNote, duration: Math.min(duration, 16 - start) })
+    }
+    if (lastNote) {
+      selectNote(lastNote)
+      onChange(setNotes(pattern, track.instrument, next))
+    }
+  })
+  if (!track) return null
+
   const current = selected && notes.find(note => note.pitch === selected.pitch && note.start === selected.start)
   function updateLength(length: number) {
     if (!current || locked) return
@@ -49,14 +67,15 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
         {[1,2,3,4,6,8,12,16].map(d => <option value={d} key={d}>{d} steps</option>)}
       </select></label>
     </div>
-    <div className="grid-scroll" tabIndex={0} role="region" aria-label="Pitched note grid">
-      <table className="beat-grid"><caption>Activate an empty cell to add a note. Select a note to change its length or remove it.</caption>
+    <div className="grid-scroll" tabIndex={0} role="region" aria-label="Pitched note grid" {...gridStroke}>
+      <table className="beat-grid"><caption>Tap or drag across empty cells to add notes. Select a note to change its length or remove it.</caption>
         <thead><tr><th scope="col">Pitch</th>{steps.map(step => <th scope="col" key={step} className={activeStep === step ? 'current-step' : ''}>{step+1}</th>)}</tr></thead>
         <tbody>{pitches.map(pitch => <tr key={pitch}><th scope="row" className={name(pitch).includes('♯') ? 'sharp-key' : undefined}>{name(pitch)}</th>{steps.map(start => {
           const note = notes.find(n => n.pitch === pitch && n.start === start)
           const sustained = notes.some(n => n.pitch === pitch && n.start < start && n.start+n.duration > start)
           return <td key={start} className={activeStep === start ? 'current-step' : undefined}><button type="button" className={`step ${note ? 'active' : sustained ? 'sustain' : ''} ${start % 4 === 0 ? 'beat-start' : ''}`}
             aria-label={`${name(pitch)}, step ${start+1}`} aria-pressed={!!note} disabled={locked || (!note && !allowed(pitch))}
+            data-grid-row={pitch} data-grid-step={start}
             onClick={() => {
               selectNote({pitch,start})
               if (!note && notes.length < 128) {

@@ -270,6 +270,11 @@ button.primary:hover:enabled {
   display: block;
 }
 
+.grid-scroll .step {
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+}
+
 .step.beat-start {
   border-left: 3px solid #bfb5d2;
 }

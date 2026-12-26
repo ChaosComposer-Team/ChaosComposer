@@ -13,6 +13,7 @@ vi.mock('./audio', () => ({
     constructor(...[, onStop]: [unknown, () => void]) {
       this.stop = onStop
     }
+    updatePattern() {}
     dispose() {}
   },
 }))
@@ -48,4 +49,30 @@ it('preserves Space on controls and plays with Shift+Space from a grid cell', as
   expect(fireEvent.keyDown(cell, { key: ' ', shiftKey: true })).toBe(false)
   await screen.findByText('Playing')
   expect(cell.getAttribute('aria-pressed')).toBe('false')
+})
+
+it('paints crossed beat steps and keeps already active cells on', () => {
+  render(<BeatSequencer />)
+  const cells = [1, 2, 3].map(step => screen.getByRole('button', { name: `Kick, step ${step}` }))
+  const grid = screen.getByRole('region', { name: /Beat grid/ })
+  const hitTest = Object.getOwnPropertyDescriptor(document, 'elementFromPoint')
+  Object.defineProperty(document, 'elementFromPoint', {
+    configurable: true,
+    value: (x: number) => cells[Math.min(2, Math.floor(x / 40))],
+  })
+  try {
+    const pointer = { pointerId: 1, pointerType: 'mouse', isPrimary: true, clientY: 10 }
+    fireEvent.pointerDown(cells[0], { ...pointer, button: 0, clientX: 10 })
+    fireEvent.pointerMove(grid, { ...pointer, clientX: 90 })
+    fireEvent.pointerMove(grid, { ...pointer, clientX: 10 })
+    fireEvent.pointerUp(grid, { ...pointer, clientX: 90 })
+    fireEvent.click(cells[0], { detail: 1 })
+    expect(cells.map(cell => cell.getAttribute('aria-pressed'))).toEqual(['true', 'true', 'true'])
+
+    fireEvent.click(cells[0], { detail: 0 })
+    expect(cells[0].getAttribute('aria-pressed')).toBe('false')
+  } finally {
+    if (hitTest) Object.defineProperty(document, 'elementFromPoint', hitTest)
+    else Reflect.deleteProperty(document, 'elementFromPoint')
+  }
 })

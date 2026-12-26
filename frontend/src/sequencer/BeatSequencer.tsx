@@ -4,6 +4,7 @@ import { insertPercussionPreset, PERCUSSION_PRESETS } from './presets'
 import VoiceRecorder from './VoiceRecorder'
 import PianoRoll from './PianoRoll'
 import { SequencerPlayer } from './audio'
+import { useGridStroke } from './useGridStroke'
 import {
   createPattern, INSTRUMENTS, isValidTempo, MAX_TEMPO, MIN_TEMPO,
   parsePattern, serializePattern, STEP_COUNT, toggleStep, upgradePattern,
@@ -46,6 +47,18 @@ export default function BeatSequencer({
   const fileRef = useRef<HTMLInputElement | null>(null)
   const sequencerRef = useRef<HTMLElement | null>(null)
   const tempoInvalid = tempoDraft.trim() === '' || !isValidTempo(Number(tempoDraft))
+
+  const gridStroke = useGridStroke((cells) => {
+    if (locked || importing) return
+    let next = patternRef.current
+    for (const { row, step } of cells) {
+      const track = next.tracks.find(candidate => candidate.instrument === row)
+      if (track?.steps[step] === false && (track.notes?.length ?? 0) < 128) {
+        next = toggleStep(next, track.instrument, step)
+      }
+    }
+    if (next !== patternRef.current) updatePattern(next)
+  })
 
   const canPlay = playback === 'stopped' && !importing && !tempoInvalid
 
@@ -258,9 +271,9 @@ export default function BeatSequencer({
           <span><kbd>Shift</kbd> + <kbd>Space</kbd> From a grid cell</span>
         </p>
       </div>
-      <div className="grid-scroll" tabIndex={0} role="region" aria-label="Beat grid, scroll horizontally on small screens">
+      <div className="grid-scroll" tabIndex={0} role="region" aria-label="Beat grid, scroll horizontally on small screens" {...gridStroke}>
         <table className="beat-grid">
-          <caption>Toggle steps to add or remove a note. Each group of four steps is one beat.</caption>
+          <caption>Tap a step to toggle it, or drag across cells to add several. Four steps make one beat.</caption>
           <thead><tr><th scope="col">Instrument</th>{STEPS.map((step) => (
             <th scope="col" key={step} className={activeStep === step ? 'current-step' : ''}>
               {step + 1}
@@ -274,6 +287,7 @@ export default function BeatSequencer({
                   <button type="button" className={`step ${active ? 'active' : ''} ${step % 4 === 0 ? 'beat-start' : ''}`}
                     aria-label={`${INSTRUMENTS[track.instrument]}, step ${step + 1}`}
                     aria-pressed={active} disabled={importing || locked}
+                    data-grid-row={track.instrument} data-grid-step={step}
                     onClick={() => void changeStep(track.instrument, step, active)}>
                     <span aria-hidden="true">{active ? '●' : ''}</span>
                   </button>
