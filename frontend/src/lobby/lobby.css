@@ -3,6 +3,7 @@
 .arcade-app {
   --arcade-bg: #091426;
   --arcade-panel: #132344;
+  --arcade-sequencer-surface: linear-gradient(160deg, #172c50 0%, #122442 55%, #0c1c36 100%);
   --arcade-panel-light: #1b3256;
   --arcade-outline: #41638e;
   --arcade-ink: #f6f7ff;
@@ -457,7 +458,7 @@
   isolation: isolate;
   padding: clamp(18px, 2.3vw, 32px);
   color: var(--arcade-ink);
-  background: linear-gradient(160deg, #172c50 0%, #122442 55%, #0c1c36 100%);
+  background: var(--arcade-sequencer-surface);
   border: 4px solid #5274a0;
   border-radius: 0;
   box-shadow: 9px 9px 0 var(--arcade-shadow), inset 0 0 0 2px #243e65;
@@ -642,15 +643,15 @@
   font-size: 14px;
   white-space: nowrap;
 }
-.arcade-legacy .beat-grid tbody tr {
+:is(.arcade-legacy, .studio) .beat-grid tbody tr {
   --track-accent: var(--arcade-lime);
 }
-.arcade-legacy .beat-grid tbody tr:nth-child(2),
-.arcade-legacy .beat-grid tbody tr:nth-child(7) { --track-accent: var(--arcade-lilac); }
-.arcade-legacy .beat-grid tbody tr:nth-child(3),
-.arcade-legacy .beat-grid tbody tr:nth-child(8) { --track-accent: var(--arcade-blue); }
-.arcade-legacy .beat-grid tbody tr:nth-child(4),
-.arcade-legacy .beat-grid tbody tr:nth-child(5) { --track-accent: var(--arcade-coral); }
+:is(.arcade-legacy, .studio) .beat-grid tbody tr:nth-child(2),
+:is(.arcade-legacy, .studio) .beat-grid tbody tr:nth-child(7) { --track-accent: var(--arcade-lilac); }
+:is(.arcade-legacy, .studio) .beat-grid tbody tr:nth-child(3),
+:is(.arcade-legacy, .studio) .beat-grid tbody tr:nth-child(8) { --track-accent: var(--arcade-blue); }
+:is(.arcade-legacy, .studio) .beat-grid tbody tr:nth-child(4),
+:is(.arcade-legacy, .studio) .beat-grid tbody tr:nth-child(5) { --track-accent: var(--arcade-coral); }
 .arcade-legacy .beat-grid tbody th::before {
   content: '';
   display: inline-block;

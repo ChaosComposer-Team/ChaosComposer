@@ -1,18 +1,15 @@
 .studio-app {
-  --studio-bg: #141514;
-  --studio-panel: #1b1d1b;
-  --studio-raised: #262926;
-  --studio-line: #414641;
-  --studio-ink: #f2f3ee;
-  --studio-muted: #b8beb5;
-  --studio-accent: #ddfa75;
-  --studio-error: #ffc0b8;
+  --studio-bg: #0b1931;
+  --studio-panel: var(--arcade-panel);
+  --studio-raised: var(--arcade-panel-light);
+  --studio-line: var(--arcade-outline);
+  --studio-ink: var(--arcade-ink);
+  --studio-muted: var(--arcade-muted);
+  --studio-accent: var(--arcade-lime);
+  --studio-error: var(--arcade-coral);
   color-scheme: dark;
-  background: var(--studio-bg);
   overflow-x: clip;
 }
-
-.studio-app::before { display: none; }
 
 .studio-app .arcade-header {
   width: min(100%, 1440px);
@@ -75,6 +72,8 @@
   box-shadow: none;
 }
 
+.studio-app .arcade-nav button.arcade-nav-active { color: var(--arcade-lilac); }
+
 .studio {
   width: min(100%, 1440px);
   margin-inline: auto;
@@ -92,6 +91,8 @@
   background: var(--studio-panel);
   box-shadow: none;
 }
+
+.studio .sequencer { background: var(--arcade-sequencer-surface); }
 
 .studio .sequencer-heading {
   flex-direction: row;
@@ -133,7 +134,7 @@
   margin: 16px 0;
   padding: 8px 12px;
   border: 1px solid var(--studio-line);
-  background: #242724f2;
+  background: #0a1932f2;
   backdrop-filter: blur(12px);
 }
 
@@ -176,7 +177,7 @@
 
 .studio button:not(.step):hover:enabled {
   border-color: var(--studio-muted);
-  background: #303530;
+  background: #345881;
 }
 
 .studio button.primary,
@@ -184,13 +185,13 @@
   min-width: 80px;
   border-color: transparent;
   background: var(--studio-accent);
-  color: #222716;
+  color: #0d1b34;
 }
 
 .studio button:active:enabled { filter: brightness(.88); }
 
 .studio-app :is(button, input, select, summary, .grid-scroll):focus-visible {
-  outline: 2px solid var(--studio-accent);
+  outline: 2px solid var(--arcade-blue);
   outline-offset: 2px;
 }
 
@@ -226,7 +227,7 @@
 }
 
 .studio .beat-grid th.sharp-key { background: var(--studio-raised); }
-.studio .beat-grid thead th:nth-child(4n + 2) { color: var(--studio-ink); }
+.studio .beat-grid thead th:nth-child(4n + 2) { color: var(--arcade-lime); }
 
 .studio .step {
   height: 32px;
@@ -236,20 +237,25 @@
   color: var(--studio-ink);
 }
 
-.studio .step.beat-start { border-inline-start: 2px solid #767f72; }
-.studio .step:hover:enabled { background: #343b34; }
-.studio .step.active { background: var(--studio-accent); color: #222716; }
-.studio .step.sustain { background: #414b2f; }
+.studio .step.beat-start { border-inline-start: 2px solid #6d8fb9; }
+.studio .step:hover:enabled { background: #3a6085; }
+.studio .step.active,
+.studio .step.active:hover:enabled {
+  border-color: color-mix(in srgb, var(--track-accent) 76%, white);
+  background: var(--track-accent);
+  color: #0b1931;
+}
+.studio .step.sustain { background: color-mix(in srgb, var(--track-accent) 28%, var(--arcade-panel-light)); }
 .studio .step:focus-visible { outline-offset: 1px; }
 
 .studio .beat-grid .current-step {
-  background: #414b2f;
+  background: #243d62;
   color: var(--studio-accent);
   box-shadow: none;
 }
 
-.studio .current-step .step { box-shadow: inset 0 -3px var(--studio-accent); }
-.studio .current-step .step.active { box-shadow: inset 0 -3px #526719; }
+.studio .current-step .step { box-shadow: inset 0 -3px var(--arcade-blue); }
+.studio .current-step .step.active { box-shadow: inset 0 -3px #162a48; }
 
 .studio :is(.piano-roll, .voice-recordings, .pattern-actions) {
   margin-top: 24px;
@@ -283,7 +289,7 @@
 }
 
 @media (prefers-contrast: more) {
-  .studio-app { --studio-line: #8a9187; }
+  .studio-app { --studio-line: #a1bbdf; }
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
