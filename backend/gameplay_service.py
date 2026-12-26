@@ -14,6 +14,8 @@ from azure.cosmos.exceptions import (
 )
 import azure.functions as func
 from pydantic import BaseModel, ConfigDict, ValidationError
+from ai_service import AIError, AIFilteredError
+from prompt_moderation import moderate_prompt, validate_prompt
 
 from game.lifecycle import (
     MIN_PLAYERS,
@@ -908,11 +910,6 @@ def execute_submit_prompt(
     chain_repo: ChainRepository,
 ) -> func.HttpResponse:
     try:
-        prompt = SubmitPromptRequest.model_validate(req.get_json()).prompt
-    except (ValueError, ValidationError):
-        return json_error("unprocessable_content", "Prompt must contain 1-500 characters.", 422)
-
-    try:
         room_doc = room_repo.get_room(session_code)
         if room_doc is None:
             return json_error("not_found", "Room not found.", 404)
@@ -926,6 +923,11 @@ def execute_submit_prompt(
         if game.game_mode == GameMode.ai_secret.value:
             return json_error("conflict", "Prompts are AI-generated in secret challenge mode.", 409)
 
+        try:
+            prompt = validate_prompt(SubmitPromptRequest.model_validate(req.get_json(), strict=True).prompt)
+        except (ValueError, ValidationError):
+            return json_error("unprocessable_content", "Prompt must contain 1-500 valid characters.", 422)
+
         chain_id = game.prompt_chain_ids.get(player_id) or _prompt_chain_id(game, player_id)
         chain = chain_repo.get_chain(session_code, chain_id)
         if chain is None:
@@ -933,8 +935,43 @@ def execute_submit_prompt(
                 return json_error("conflict", "Prompts can only be submitted during prompt_submission.", 409)
             if deadline_expired(game, datetime.now(timezone.utc)):
                 return json_error("conflict", "Prompt deadline has passed.", 409)
+
+            # Admission inference happens once, outside all persistence/recovery
+            # retries, and without holding a database or process lock.
+            identity = (game.game_number, game.round_started_at, tuple(game.player_order))
             try:
-                chain = create_chain_document(chain_repo, session_code, chain_id, prompt)
+                decision = moderate_prompt(prompt)
+            except AIFilteredError:
+                return json_error("prompt_filtered", "The AI provider could not check this prompt. Try rephrasing it.", 422)
+            except AIError as error:
+                return json_error(f"prompt_check_{error.code}", "Prompt checking is temporarily unavailable. Please try again.", 503)
+            if not decision.allowed:
+                return json_error("prompt_rejected", decision.explanation, 422)
+
+            # AI may have taken seconds. Never use its old room snapshot to
+            # admit a prompt after a deadline, roster change or Play Again.
+            room_doc = room_repo.get_room(session_code)
+            if room_doc is None:
+                return json_error("not_found", "Room not found.", 404)
+            auth = authenticate_player(req, room_doc)
+            if isinstance(auth, func.HttpResponse):
+                return auth
+            current_player_id, _ = auth
+            game = room_doc_to_game_state(room_doc)
+            if (current_player_id != player_id or player_id not in game.player_order
+                    or (game.game_number, tuple(game.player_order)) != (identity[0], identity[2])
+                    or game.game_mode == GameMode.ai_secret.value):
+                return json_error("conflict", "The match changed while the prompt was checked.", 409)
+            # Another exact submission or the deadline timer may have created
+            # the immutable slot while moderation was running.
+            chain = chain_repo.get_chain(session_code, chain_id)
+            if chain is None and (game.phase != GamePhase.PROMPT_SUBMISSION
+                                  or game.round_started_at != identity[1]
+                                  or deadline_expired(game, datetime.now(timezone.utc))):
+                return json_error("conflict", "Prompt submission has closed.", 409)
+            try:
+                if chain is None:
+                    chain = create_chain_document(chain_repo, session_code, chain_id, prompt)
             except ConflictError:
                 chain = chain_repo.get_chain(session_code, chain_id)
         if chain is None or chain.get("prompt_automatically_generated") or chain.get("original_prompt") != prompt:

@@ -52,11 +52,12 @@ export default function PromptSubmission({ session, room, onState, onInvalidSess
     setPending(prompt)
     savePendingPrompt(session, prompt)
     try {
-      const latest = await api.submitPrompt(prompt, AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
+      const latest = await api.submitPrompt(prompt, AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]))
       if (!controller.signal.aborted) onState(latest)
     } catch (cause) {
       if (controller.signal.aborted) return
       const status = cause instanceof GameApiError ? cause.status : 0
+      const code = cause instanceof GameApiError ? cause.code : undefined
       if (status === 401 || status === 404) { onInvalidSession(); return }
       try {
         const latest = await api.getSession(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
@@ -70,10 +71,11 @@ export default function PromptSubmission({ session, room, onState, onInvalidSess
           return
         }
       }
-      if (status === 422) {
+      if (status === 422 || (status === 503 && code?.startsWith('prompt_check_'))) {
         setPending('')
         clearPendingPrompt(session)
-        setError('The prompt was rejected. Check the text and try again.')
+        setError(code === 'prompt_rejected' || code === 'prompt_filtered' || code?.startsWith('prompt_check_')
+          ? (cause as GameApiError).message : 'The prompt was rejected. Check the text and try again.')
       } else if (status === 403) {
         setError('You are not authorised to submit a prompt for this game.')
       } else {
@@ -95,15 +97,16 @@ export default function PromptSubmission({ session, room, onState, onInvalidSess
       {accepted ? <div role="status" className="arcade-prompt-confirmation">
         <strong>Prompt submitted!</strong>
         <p>Waiting for the other players. The music editor will open automatically.</p>
-      </div> : <form onSubmit={event => void submit(event)} noValidate>
+      </div> : <form onSubmit={event => void submit(event)} noValidate aria-busy={busy}>
         <p>Imagine a scene, mood or story for another player to turn into music.</p>
+        <small>Your prompt is sent to Azure AI for a safety check before submission.</small>
         <label htmlFor="musical-prompt">Your prompt</label>
         <textarea id="musical-prompt" ref={input} value={text} rows={4}
           onChange={event => { setText(event.target.value); setError('') }}
           readOnly={Boolean(pending) || busy} aria-describedby="prompt-limit" aria-invalid={length > MAX_LENGTH} required />
         <span id="prompt-limit" className="arcade-prompt-counter">{length} / {MAX_LENGTH} characters</span>
         <button type="submit" className="arcade-primary" disabled={busy || !length || length > MAX_LENGTH}>
-          {busy ? 'Submitting…' : pending ? 'Retry submission' : 'Submit prompt'}
+          {busy ? 'Checking prompt…' : pending ? 'Retry submission' : 'Submit prompt'}
         </button>
         {pending && !busy && !error && <p role="status">Checking an unresolved submission. You can safely retry it.</p>}
         {error && <p className="arcade-error" role="alert">{error}</p>}
