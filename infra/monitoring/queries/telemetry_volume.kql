@@ -1,0 +1,4 @@
+// Billable Log Analytics volume. The first 5 GB per billing account each month is free.
+union requests, traces, exceptions, dependencies, customMetrics, performanceCounters
+| summarize MB = round(sum(_BilledSize) / 1e6, 2) by bin(timestamp, 1d), itemType
+| order by timestamp asc

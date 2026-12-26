@@ -20,6 +20,7 @@ from azure.cosmos.exceptions import (
 from azure.identity import AzureCliCredential, ManagedIdentityCredential
 from pydantic import ValidationError
 from typing import Any, Protocol
+from log_redaction import redact_partition_keys_in_sdk_logs
 from models import MusicalPattern, PatternAssignment, PromptAssignment, SubmitPatternRequest, StageResult, ChainResult, RevealResponse, ErrorResponse, AssignmentResponse
 
 ALLOWED_INSTRUMENTS = {"kick", "snare", "hihat", "clap", "tom", "bass", "synth", "piano"}
@@ -347,6 +348,7 @@ def _create_cosmos_repository() -> CosmosChainRepository:
             credential = ManagedIdentityCredential(client_id=client_id)
         else:
             credential = AzureCliCredential()
+        redact_partition_keys_in_sdk_logs()
         client = CosmosClient(endpoint, credential=credential)
         container = client.get_database_client(database_name).get_container_client(container_name)
         return CosmosChainRepository(container)

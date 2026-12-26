@@ -1,0 +1,6 @@
+// The deadline timer runs every 15 seconds, so 60 runs are expected in 15 minutes.
+// Fewer than 30 means that games may stop advancing or the app is down.
+requests
+| where name == "process_expired_games" and success == true
+| summarize Runs = count()
+| where Runs < 30

@@ -1,0 +1,10 @@
+// The Python worker sends no dependency records. The Azure SDK's HTTP log lines carry the
+// same facts: status, request units and server duration for each Cosmos DB call.
+traces
+| where message startswith "Response status:" and message has "x-ms-request-charge"
+| extend ru = todouble(extract(@"'x-ms-request-charge': '([0-9.]+)'", 1, message)),
+    ms = todouble(extract(@"'x-ms-request-duration-ms': '([0-9.]+)'", 1, message))
+| summarize Calls = sum(itemCount), RequestUnits = round(sum(ru * itemCount), 1), AvgRU = round(avg(ru), 2),
+    P95ServerMs = round(percentile(ms, 95), 1), Invocations = dcount(operation_Id) by Function = operation_Name
+| extend CallsPerInvocation = round(1.0 * Calls / Invocations, 1)
+| order by RequestUnits desc

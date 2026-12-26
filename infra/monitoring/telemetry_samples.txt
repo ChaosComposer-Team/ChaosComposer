@@ -1,0 +1,6 @@
+ai_request operation=generate_text deployment=chat-test correlation_id=9cef687e-09dc-471e-bfd8-cf70e5dfcf23 feature=prompt_suggestions attempts=1 duration_ms=0 outcome=success prompt_tokens=9 completion_tokens=7 total_tokens=16
+ai_rate_limit operation=embed_text deployment=embed-test correlation_id=9cef687e-09dc-471e-bfd8-cf70e5dfcf23 feature=unspecified attempt=1 retry_after=0.35
+ai_retry operation=embed_text deployment=embed-test correlation_id=9cef687e-09dc-471e-bfd8-cf70e5dfcf23 feature=unspecified attempt=1 reason=rate_limited delay=0.35
+ai_request operation=embed_text deployment=embed-test correlation_id=9cef687e-09dc-471e-bfd8-cf70e5dfcf23 feature=unspecified attempts=2 duration_ms=0 outcome=timeout prompt_tokens=None completion_tokens=None total_tokens=None
+ai_fallback feature=secret_challenges reason=timeout correlation_id=9cef687e-09dc-471e-bfd8-cf70e5dfcf23
+ai_initialization outcome=configuration

@@ -1,0 +1,11 @@
+// 400 with substatus 1004 is the SDK's normal query-plan negotiation, so it is excluded.
+// 404 and 412 are expected for missing documents and optimistic concurrency conflicts.
+traces
+| where message startswith "Response status:" and message has "x-ms-activity-id"
+| extend Status = toint(extract(@"^Response status: (\d+)", 1, message)),
+    Substatus = extract(@"'x-ms-substatus': '(\d+)'", 1, message)
+| where Status >= 400 and not(Status == 400 and Substatus == "1004")
+| extend Meaning = case(Status == 429, "Throttled", Status == 412, "Concurrent update rejected",
+    Status == 404, "Document not found", Status in (401, 403), "Access denied", Status >= 500, "Service error", "Other")
+| summarize Calls = sum(itemCount), LastSeen = max(timestamp) by Function = operation_Name, Status, Meaning
+| order by Calls desc

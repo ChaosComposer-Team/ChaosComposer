@@ -1,0 +1,7 @@
+// How often players received curated content because AI was unavailable, by feature and reason.
+traces
+| where message startswith "ai_fallback "
+| parse-kv message as (feature:string, reason:string, correlation_id:string) with (pair_delimiter=' ', kv_delimiter='=')
+| summarize Fallbacks = sum(itemCount), (LastSeen, LastCorrelationId) = arg_max(timestamp, correlation_id)
+    by Feature = feature, Reason = reason
+| order by Fallbacks desc

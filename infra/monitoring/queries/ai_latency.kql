@@ -1,0 +1,6 @@
+let grain = 5m;
+traces
+| where message startswith "ai_request "
+| parse-kv message as (operation:string, duration_ms:real) with (pair_delimiter=' ', kv_delimiter='=')
+| summarize P95ms = percentile(duration_ms, 95) by bin(timestamp, grain), operation
+| order by timestamp asc

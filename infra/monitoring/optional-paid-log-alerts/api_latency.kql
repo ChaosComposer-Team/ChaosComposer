@@ -1,0 +1,7 @@
+// Fires when p95 exceeds 2 seconds over at least 20 requests.
+// Requests that called Azure OpenAI are excluded because generation is expected to take seconds.
+requests
+| where isnotempty(tostring(customDimensions.HttpMethod)) and name != "ai_readiness"
+| join kind=leftanti (traces | where message startswith "ai_request " | distinct operation_Id) on operation_Id
+| summarize Requests = sum(itemCount), P95ms = percentile(duration, 95)
+| where Requests >= 20 and P95ms > 2000

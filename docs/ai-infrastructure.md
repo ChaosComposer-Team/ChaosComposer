@@ -166,6 +166,13 @@ queue retry budget. Handle filtered, invalid and configuration failures as
 terminal job outcomes. Job storage and poison-message handling belong to the
 queue implementation.
 
+## Usage telemetry
+
+Pass a constant `feature="..."` label to any service method to split usage by
+feature, and call `record_ai_fallback(feature, error, correlation_id)` when a
+feature serves non-AI content. See [Monitoring and diagnostics](monitoring.md)
+for the contract, dashboard and queries.
+
 ## Verification
 
 Run the credit-free suite from `backend`:

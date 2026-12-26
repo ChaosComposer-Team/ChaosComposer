@@ -37,6 +37,7 @@ _SCHEMA = TypeVar("_SCHEMA", bound=BaseModel)
 _RESULT = TypeVar("_RESULT")
 _ENDPOINT_HOST = re.compile(r"[a-z0-9][a-z0-9-]*\.(?:openai\.azure\.com|services\.ai\.azure\.com)")
 _DEPLOYMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
+_TELEMETRY_LABEL = re.compile(r"[a-z][a-z0-9_]{0,39}")
 _TOKEN_SCOPE = "https://ai.azure.com/.default"
 _MAX_RETRY_WAIT_SECONDS = 5
 
@@ -258,6 +259,29 @@ def _message(response):
     return message
 
 
+def record_ai_fallback(
+    feature: str, reason: str | AIError, correlation_id: str | UUID | None = None,
+) -> None:
+    """Log that a feature served its non-AI fallback. Never raises.
+
+    Pass a constant feature label and the AIError (or its code). Values that do
+    not fit the telemetry contract are replaced so free text cannot be logged.
+    """
+    code = reason.code if isinstance(reason, AIError) else reason
+    try:
+        correlation = str(UUID(str(correlation_id))) if correlation_id is not None else None
+    except ValueError:
+        correlation = "invalid"
+    logger.warning(
+        "ai_fallback feature=%s reason=%s correlation_id=%s",
+        _telemetry_label(feature), _telemetry_label(code), correlation,
+    )
+
+
+def _telemetry_label(value: object) -> str:
+    return value if isinstance(value, str) and _TELEMETRY_LABEL.fullmatch(value) else "invalid"
+
+
 class AIService:
     """Perform bounded text, structured output and embedding requests."""
 
@@ -273,6 +297,7 @@ class AIService:
         max_output_tokens: int | None = None,
         temperature: float | None = None,
         correlation_id: str | UUID | None = None,
+        feature: str | None = None,
     ) -> str:
         """Return the completed text from the configured chat deployment."""
         options = self._chat_options(prompt, system, max_output_tokens, temperature)
@@ -284,7 +309,7 @@ class AIService:
             return text
 
         return self._run(
-            "generate_text", self._settings.chat_deployment, correlation_id,
+            "generate_text", self._settings.chat_deployment, correlation_id, feature,
             lambda: self._client.chat.completions.create(**options), validate,
         )
 
@@ -297,6 +322,7 @@ class AIService:
         max_output_tokens: int | None = None,
         temperature: float | None = None,
         correlation_id: str | UUID | None = None,
+        feature: str | None = None,
     ) -> _SCHEMA:
         """Request strict JSON Schema output and return a validated Pydantic model."""
         if not isinstance(schema, type) or not issubclass(schema, BaseModel):
@@ -317,11 +343,13 @@ class AIService:
             return parsed
 
         return self._run(
-            "generate_structured", self._settings.chat_deployment, correlation_id,
+            "generate_structured", self._settings.chat_deployment, correlation_id, feature,
             request, validate,
         )
 
-    def embed_text(self, text: str, *, correlation_id: str | UUID | None = None) -> list[float]:
+    def embed_text(
+        self, text: str, *, correlation_id: str | UUID | None = None, feature: str | None = None,
+    ) -> list[float]:
         """Return one embedding from the configured embedding deployment."""
         if _prompt_size(text, "Embedding input") > 8000:
             raise AIRequestError("Embedding input must be at most 8000 UTF-8 bytes.")
@@ -335,7 +363,7 @@ class AIService:
             return _EmbeddingResponse.model_validate_json(response.http_response.content)
 
         return self._run(
-            "embed_text", deployment, correlation_id,
+            "embed_text", deployment, correlation_id, feature,
             request, lambda response: response.data[0].embedding,
         )
 
@@ -369,6 +397,7 @@ class AIService:
         operation: str,
         deployment: str,
         correlation_id: str | UUID | None,
+        feature: str | None,
         request: Callable,
         validate: Callable[..., _RESULT],
     ) -> _RESULT:
@@ -376,7 +405,11 @@ class AIService:
             correlation_id = str(UUID(str(correlation_id))) if correlation_id is not None else str(uuid4())
         except ValueError:
             raise AIRequestError("correlation_id must be a UUID.") from None
-        context = (operation, deployment, correlation_id)
+        if feature is None:
+            feature = "unspecified"
+        elif _telemetry_label(feature) != feature:
+            raise AIRequestError("feature must be a short lowercase label such as prompt_suggestions.")
+        context = (operation, deployment, correlation_id, feature)
         started = monotonic()
 
         for attempt in range(1, self._settings.max_retries + 2):
@@ -416,7 +449,7 @@ class AIService:
 
             if isinstance(error, AIRateLimitError):
                 logger.warning(
-                    "ai_rate_limit operation=%s deployment=%s correlation_id=%s attempt=%d retry_after=%s",
+                    "ai_rate_limit operation=%s deployment=%s correlation_id=%s feature=%s attempt=%d retry_after=%s",
                     *context, attempt, error.retry_after,
                 )
             if isinstance(error, AIUnavailableError) and can_retry and attempt <= self._settings.max_retries:
@@ -425,7 +458,7 @@ class AIService:
                     delay = uniform(0.5, 1.0) * 2 ** (attempt - 1)
                 if delay <= _MAX_RETRY_WAIT_SECONDS:
                     logger.warning(
-                        "ai_retry operation=%s deployment=%s correlation_id=%s attempt=%d reason=%s delay=%.2f",
+                        "ai_retry operation=%s deployment=%s correlation_id=%s feature=%s attempt=%d reason=%s delay=%.2f",
                         *context, attempt, error.code, delay,
                     )
                     sleep(delay)
@@ -441,8 +474,8 @@ class AIService:
         ))
         logger.log(
             level,
-            "ai_request operation=%s deployment=%s correlation_id=%s attempts=%d duration_ms=%.0f "
-            "outcome=%s prompt_tokens=%s completion_tokens=%s total_tokens=%s",
+            "ai_request operation=%s deployment=%s correlation_id=%s feature=%s attempts=%d "
+            "duration_ms=%.0f outcome=%s prompt_tokens=%s completion_tokens=%s total_tokens=%s",
             *context, attempt, (monotonic() - started) * 1000, outcome,
             *(count if type(count) is int else None for count in counts),
         )

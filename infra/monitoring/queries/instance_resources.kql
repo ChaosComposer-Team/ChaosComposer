@@ -1,0 +1,6 @@
+// The platform CpuPercentage metric reports 0 on this plan, so use the host's own counter.
+let grain = 5m;
+performanceCounters
+| where name == "% Processor Time Normalized"
+| summarize CpuPct = max(value) by bin(timestamp, grain)
+| order by timestamp asc

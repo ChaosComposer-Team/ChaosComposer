@@ -1,0 +1,24 @@
+// Ordered story of one operation. With no ID it uses the slowest HTTP request in the time range.
+// Cosmos DB request headers are summarised because they contain the room code.
+let operation = "";
+let target = iff(isnotempty(operation), operation, toscalar(
+    requests | where isnotempty(tostring(customDimensions.HttpMethod)) | top 1 by duration desc | project operation_Id));
+union
+    (requests | where operation_Id == target
+        | project timestamp, Kind = "request", Detail = strcat(name, " returned ", resultCode), Ms = duration),
+    (exceptions | where operation_Id == target
+        | project timestamp, Kind = "exception", Detail = type, Ms = real(null)),
+    (traces | where operation_Id == target
+        | extend status = extract(@"^Response status: (\d+)", 1, message),
+            ru = extract(@"'x-ms-request-charge': '([0-9.]+)'", 1, message),
+            ms = todouble(extract(@"'x-ms-request-duration-ms': '([0-9.]+)'", 1, message))
+        | project timestamp, Kind = case(message startswith "ai_", "ai", message startswith "Request URL:", "http out",
+                isnotempty(status), "http in", "log"),
+            Detail = case(message startswith "Request URL:", strcat(extract(@"Request method: '([A-Z]+)'", 1, message), " ",
+                    extract(@"Request URL: 'https?://([^/:']+)", 1, message)),
+                isnotempty(status), strcat("status ", status, iff(isempty(ru), "", strcat(", ", ru, " RU"))),
+                message),
+            Ms = ms)
+| order by timestamp asc
+| extend OffsetMs = round((timestamp - toscalar(requests | where operation_Id == target | summarize min(timestamp))) / 1ms, 0)
+| project OffsetMs, Kind, Detail, DurationMs = round(Ms, 1), timestamp

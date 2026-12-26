@@ -1,0 +1,6 @@
+traces
+| where severityLevel >= 2
+| extend Event = iff(message startswith "ai_", extract(@"^(ai_[a-z_]+)", 1, message), substring(message, 0, 120))
+| summarize Events = sum(itemCount), LastSeen = max(timestamp) by Function = operation_Name, Severity = severityLevel, Event
+| order by Severity desc, Events desc
+| take 50

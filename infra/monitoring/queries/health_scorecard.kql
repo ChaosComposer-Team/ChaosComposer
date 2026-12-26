@@ -1,0 +1,28 @@
+// One row per health question. "No data" means nothing was measured in the time range.
+let http = requests
+    | where isnotempty(tostring(customDimensions.HttpMethod)) and name != "ai_readiness"
+    | summarize n = sum(itemCount), bad = sumif(itemCount, toint(resultCode) >= 500), p95 = percentile(duration, 95);
+let timer = requests
+    | where name == "process_expired_games"
+    | summarize n = sum(itemCount), bad = sumif(itemCount, success == false);
+let ai = traces
+    | where message startswith "ai_request "
+    | parse-kv message as (outcome:string) with (pair_delimiter=' ', kv_delimiter='=')
+    | summarize n = sum(itemCount), bad = sumif(itemCount, outcome !in ("success", "content_filtered"));
+let cosmos = traces
+    | where message startswith "Response status:" and message has "x-ms-activity-id"
+    | summarize n = sum(itemCount), bad = sumif(itemCount, message startswith "Response status: 429");
+union
+    (http | project Order = 1, Check = "API server error rate", Target = "below 5%", Samples = n,
+        Value = strcat(round(100.0 * bad / n, 2), "%"), Ok = 100.0 * bad / n < 5),
+    (http | project Order = 2, Check = "API p95 latency", Target = "below 2000 ms", Samples = n,
+        Value = strcat(round(p95, 0), " ms"), Ok = p95 < 2000),
+    (timer | project Order = 3, Check = "Game deadline timer failures", Target = "none", Samples = n,
+        Value = tostring(bad), Ok = bad == 0),
+    (cosmos | project Order = 4, Check = "Cosmos DB throttled calls (429)", Target = "none", Samples = n,
+        Value = tostring(bad), Ok = bad == 0),
+    (ai | project Order = 5, Check = "AI request failure rate", Target = "below 20%", Samples = n,
+        Value = strcat(round(100.0 * bad / n, 2), "%"), Ok = 100.0 * bad / n < 20)
+| extend Status = case(Samples == 0, "No data", Ok, "OK", "Check"), Value = iff(Samples == 0, "-", Value)
+| order by Order asc
+| project Check, Status, Value, Target, Samples

@@ -1,0 +1,4 @@
+exceptions
+| summarize Exceptions = sum(itemCount), LastSeen = max(timestamp), ExampleOperationId = take_any(operation_Id)
+    by Type = type, Function = operation_Name
+| order by Exceptions desc
