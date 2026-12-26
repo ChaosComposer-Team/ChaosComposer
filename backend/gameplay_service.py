@@ -40,7 +40,7 @@ from models import (
     StartGameRequest,
     AdvanceRoundRequest,
     SubmitPromptRequest,
-    MusicalPattern,
+    MusicalPattern, parse_musical_pattern,
     PatternTrack,
 )
 from pattern_store import (
@@ -408,7 +408,7 @@ def _reconcile_patterns(game: GameState, room_doc: dict[str, Any], chain_repo: C
         if len(versions) < game.current_round and expired:
             pattern = (
                 MusicalPattern(tempo=120, tracks=[PatternTrack(instrument="kick", steps=[False] * 16)])
-                if game.current_round == 1 else MusicalPattern.model_validate(versions[game.current_round - 2]["pattern"])
+                if game.current_round == 1 else parse_musical_pattern(versions[game.current_round - 2]["pattern"])
             )
             request = SubmitPatternRequest(
                 chain_id=chain_id, expected_round=game.current_round,
