@@ -49,6 +49,7 @@ from gameplay_service import (
     execute_play_again,
     execute_reveal,
     execute_submit_pattern,
+    generate_ai_secret_challenges,
     get_room_repository as get_gameplay_room_repository,
     execute_start_game,
     execute_advance_round,
@@ -363,7 +364,16 @@ def leave_session(req: func.HttpRequest) -> func.HttpResponse:
 
 
 def get_secret_challenge_generator():
-    return default_secret_challenge_generator
+    def _generate(count: int, theme: str | None) -> list[str]:
+        from ai_service import AIConfigurationError, get_ai_service
+
+        try:
+            ai = get_ai_service()
+        except AIConfigurationError:
+            return default_secret_challenge_generator(count, theme)
+        return generate_ai_secret_challenges(count, theme, ai)
+
+    return _generate
 
 
 @app.route(route='sessions/{session_code}/start', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
