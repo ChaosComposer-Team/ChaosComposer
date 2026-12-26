@@ -6,7 +6,6 @@ library. See docs/ai-prompts.md.
 from collections import Counter
 from collections.abc import Iterable
 import json
-import logging
 import random
 import re
 from uuid import UUID, uuid4
@@ -18,8 +17,6 @@ from models import (
     PromptSuggestionsRequest, PromptSuggestionsResponse,
 )
 from prompt_moderation import is_prompt_allowed
-
-logger = logging.getLogger(__name__)
 
 # Ask for spare ideas so one unusable idea does not discard the whole response.
 _SPARE_IDEAS = 2
@@ -162,26 +159,22 @@ def generate_secret_challenges(
 
 def _create_ideas(count, category, guidance, avoid, feature, correlation_id):
     # Imported on use, like the smoke check, so other endpoints do not load the AI SDK.
-    from ai_service import AIError
+    from ai_service import AIError, record_ai_fallback
 
     correlation_id = str(correlation_id or uuid4())
     avoid = list(avoid)
     try:
-        ideas = _request_ideas(count, category, guidance, avoid, correlation_id)
+        ideas = _request_ideas(count, category, guidance, avoid, feature, correlation_id)
         if ideas is not None:
             return ideas, "ai"
         reason = "invalid_output"
     except AIError as exc:
         reason = exc.code
-    _log_fallback(feature, reason, correlation_id)
+    record_ai_fallback(feature, reason, correlation_id)
     return _curated_ideas(count, category, guidance, avoid), "fallback"
 
 
-def _log_fallback(feature: str, reason: str, correlation_id: str) -> None:
-    logger.warning("ai_fallback feature=%s reason=%s correlation_id=%s", feature, reason, correlation_id)
-
-
-def _request_ideas(count, category, guidance, avoid, correlation_id) -> list[PromptIdea] | None:
+def _request_ideas(count, category, guidance, avoid, feature, correlation_id) -> list[PromptIdea] | None:
     """Make one AI request. Return None when it has too few usable ideas."""
     from ai_service import get_ai_service
 
@@ -193,7 +186,7 @@ def _request_ideas(count, category, guidance, avoid, correlation_id) -> list[Pro
         data["sparks"] = random.sample(_SPARKS, 4)
     result = get_ai_service().generate_structured(
         json.dumps(data, ensure_ascii=False), _GeneratedIdeas, system=_SYSTEM,
-        max_output_tokens=100 + 60 * requested, temperature=1.0, correlation_id=correlation_id,
+        max_output_tokens=100 + 60 * requested, temperature=1.0, correlation_id=correlation_id, feature=feature,
     )
     usable, seen = [], {_key(text) for text in avoid}
     for idea in result.ideas:

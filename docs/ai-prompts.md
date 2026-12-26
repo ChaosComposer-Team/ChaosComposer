@@ -82,7 +82,9 @@ writes one log line and no prompt text:
 ai_fallback feature=prompt_suggestions|secret_challenges reason=<AIError code or invalid_output> correlation_id=<uuid>
 ```
 
-`_log_fallback` is the only place that writes it.
+The shared `ai_service.record_ai_fallback` helper writes it. AI requests carry the
+same `feature` label and correlation ID, so both appear by feature in the
+monitoring workbook. See [monitoring.md](monitoring.md).
 
 ## Moderation (Ayushi)
 

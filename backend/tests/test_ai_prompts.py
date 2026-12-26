@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import azure.functions as func
+import httpx
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -22,6 +23,7 @@ from ai_service import (
 from gameplay_service import InMemoryRoomRepository, StaleRoomError
 from models import MAX_IDEA_LENGTH, PromptSuggestionsRequest
 from pattern_store import CosmosStoreError, InMemoryChainRepository
+from test_ai_service import azure, chat, settings  # noqa: F401
 
 LIBRARY = {text: name for name, prompts in ai_prompts._LIBRARY.items() for text, _ in prompts}
 
@@ -390,3 +392,47 @@ def test_openapi_documents_the_suggestions_route():
     request = func.HttpRequest(method="GET", url="/api/openapi.json", body=b"")
     paths = json.loads(function_app.openapi_json(request).get_body())["paths"]
     assert "post" in paths["/api/sessions/{session_code}/prompt-suggestions"]
+
+
+# Monitoring
+
+@pytest.mark.parametrize("mode, feature", [
+    ("player_created", "prompt_suggestions"), ("ai_secret", "secret_challenges"),
+])
+def test_ai_request_and_fallback_share_the_feature_and_invocation(
+    azure, monkeypatch, repos, caplog, mode, feature,  # noqa: F811
+):
+    """Use the real AI service over a fake transport, as the monitoring queries join these lines."""
+    monkeypatch.setenv("AZURE_OPENAI_MAX_OUTPUT_TOKENS", "2048")
+    caplog.set_level(logging.INFO, logger="ai_service")
+    transport, *_ = azure
+    ideas = [{"text": f"Secret idea {word}", "category": "creative"} for word in ("one", "two", "three")]
+    transport.side_effect = [
+        chat(json.dumps({"ideas": ideas})),
+        httpx.Response(400, json={"error": {"code": "content_filter", "message": "filtered"}}),
+    ]
+
+    def run():
+        context = SimpleNamespace(invocation_id=str(uuid4()))
+        caplog.clear()
+        code, tokens, version = ready_room()
+        if mode == "ai_secret":
+            status, _ = call(function_app.start_session, code, tokens[0], {
+                "expected_state_version": version, "game_mode": mode, "challenge_theme": "private theme",
+            }, context)
+        else:
+            assert start(code, tokens[0], version)[0] == 200
+            status, _ = suggest(code, tokens[1], {"mode": "guided", "guidance": "private theme"}, context)
+        assert status == 200
+        lines = [record.getMessage() for record in caplog.records if record.name == "ai_service"]
+        assert all(f"feature={feature} " in line and context.invocation_id in line for line in lines)
+        assert "private theme" not in caplog.text and "Secret idea" not in caplog.text
+        return lines
+
+    success, = run()
+    assert success.startswith("ai_request ") and "outcome=success" in success
+    failure, fallback = run()
+    assert failure.startswith("ai_request ")
+    reason = AIFilteredError.code
+    assert f"outcome={reason} " in failure
+    assert fallback.startswith("ai_fallback ") and f"reason={reason} " in fallback
