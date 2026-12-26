@@ -137,6 +137,13 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain }: {
   </main>
 }
 
+function promptCredit(chain: RevealedChain | undefined, room: EndgameState['room']): string {
+  // Secret challenges have no player author, and may be AI or ready-made.
+  if (room.game_mode === 'ai_secret') return 'Secret challenge from the game'
+  const owner = room.players.find(player => player.player_id === chain?.prompt_creator_id)?.name ?? 'Player'
+  return `Prompt: ${owner}${chain?.prompt_automatically_generated ? ' · Automatic fallback' : ''}`
+}
+
 type Submit = (action: string, fields?: Partial<EndgameCommand>) => Promise<boolean>
 
 function TrackCeremony({ state, session, busy, submit }: {
@@ -153,7 +160,8 @@ function TrackCeremony({ state, session, busy, submit }: {
     {showPrompt && <section className="ending-prompt" key={chain.chain_id} aria-label="Original prompt">
       <span className="ending-kicker">THE ORIGINAL PROMPT</span>
       <h2>“{chain.original_prompt}”</h2>
-      <p>{chain.prompt_automatically_generated ? 'Automatic fallback prompt' : `Dreamed up by ${owner?.name ?? 'a room player'}`}</p>
+      <p>{state.room.game_mode === 'ai_secret' ? promptCredit(chain, state.room)
+        : chain.prompt_automatically_generated ? 'Automatic fallback prompt' : `Dreamed up by ${owner?.name ?? 'a room player'}`}</p>
     </section>}
     <div className={`ending-track-layout ${state.stage === 'listening' ? 'is-listening' : ''}`}>
       <div>
@@ -314,7 +322,7 @@ function Awards({ state, isHost, busy, onPlayAgain, onExit }: {
         <span className="ending-medal">{row.rank === 1 ? '♛' : '♫'}</span><span className="ending-place">#{row.rank}</span>
         <strong>“{findChain(row.chain_id)?.original_prompt}”</strong>
         <span>★ {row.average!.toFixed(2)} <small>· {row.rating_count} ratings</small></span>
-        <span className="ending-podium-creator">Prompt: {name(findChain(row.chain_id)?.prompt_creator_id)}</span>
+        <span className="ending-podium-creator">{promptCredit(findChain(row.chain_id), state.room)}</span>
         <span>▶ Listen</span>
       </button>)}</div> : <p>No submitted ratings. Every track is still here to enjoy.</p>}
       {selected && <CompositionPlayer key={selected.chain_id} pattern={selected.pattern} label={selected.original_prompt} />}
@@ -323,7 +331,7 @@ function Awards({ state, isHost, busy, onPlayAgain, onExit }: {
         const chain = findChain(row.chain_id)
         return <article key={row.chain_id} className="ending-track-row">
           <span className="ending-rank">{row.rank === null ? '—' : `#${row.rank}`}</span>
-          <div><h3>{chain?.original_prompt}</h3><p>Prompt: {name(chain?.prompt_creator_id)}{chain?.prompt_automatically_generated ? ' · Automatic fallback' : ''}</p>
+          <div><h3>{chain?.original_prompt}</h3><p>{promptCredit(chain, state.room)}</p>
             <p>Contributors: {[...new Set(chain?.versions?.map(version => version.player_name))].join(' → ')}</p></div>
           <div className="ending-track-score"><strong>{row.average === null ? 'Unrated' : `★ ${row.average.toFixed(2)}`}</strong><small>{row.rating_count} ratings</small></div>
           <button className="arcade-secondary" onClick={() => setSelectedId(row.chain_id)}>Listen<span className="ending-announcement"> to {chain?.original_prompt}</span></button>

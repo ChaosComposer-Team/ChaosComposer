@@ -95,6 +95,16 @@ describe('shared musical ceremony', () => {
     expect(screen.getByText('AI results not available yet')).toBeTruthy()
   })
 
+  it('credits secret challenges to the game instead of a player or a fallback', async () => {
+    state.room.game_mode = 'ai_secret'
+    revealPrompt()
+    state.chain = { ...state.chain!, prompt_creator_id: undefined, prompt_automatically_generated: true }
+    setStage('prompt_reveal')
+    await open()
+    expect(screen.getByText('Secret challenge from the game')).toBeTruthy()
+    expect(screen.queryByText('Automatic fallback prompt')).toBeNull()
+  })
+
   it('plays actual saved data, pauses, replays and disposes on leaving', async () => {
     const view = await open()
     expect(screen.getByText('TRACK 01 / 04')).toBeTruthy()

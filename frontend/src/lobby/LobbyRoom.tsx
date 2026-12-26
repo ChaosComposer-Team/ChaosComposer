@@ -366,7 +366,11 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
                             placeholder="Optional theme (leave blank for random)"
                             maxLength={100}
                             disabled={!!action}
+                            aria-describedby="arcade-challenge-hint"
                           />
+                          <p id="arcade-challenge-hint" className="arcade-lobby-start-hint">
+                            Starting creates a secret prompt for each player. If AI is unavailable, ready-made prompts are used.
+                          </p>
                         </div>
                       )}
                       <div className="arcade-lobby-field">
@@ -391,7 +395,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
                         disabled={!canStart}
                         title={!allReady ? 'Requires 3–6 players, all ready' : undefined}
                       >
-                        {action === 'start' ? 'Starting…' : 'Start game →'}
+                        {action === 'start' ? (gameMode === 'ai_secret' ? 'Creating secret challenges…' : 'Starting…') : 'Start game →'}
                       </button>
                       {!allReady && <p className="arcade-lobby-start-hint">3–6 players must be ready to start.</p>}
                     </div>

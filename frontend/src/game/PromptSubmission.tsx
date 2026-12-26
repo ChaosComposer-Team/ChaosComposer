@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { GameApi, GameApiError } from './api'
 import type { PlayerSession, SessionState } from './api'
+import PromptIdeas from './PromptIdeas'
 import { clearPendingPrompt, readPendingPrompt, savePendingPrompt } from '../lobby/session'
 
 const MAX_LENGTH = 500
@@ -85,6 +86,12 @@ export default function PromptSubmission({ session, room, onState, onInvalidSess
     }
   }
 
+  function applyIdea(idea: string) {
+    setText(idea)
+    setError('')
+    input.current?.focus()
+  }
+
   return (
     <section className="arcade-prompt" aria-labelledby="prompt-heading">
       <h2 id="prompt-heading">Write a musical prompt</h2>
@@ -95,7 +102,7 @@ export default function PromptSubmission({ session, room, onState, onInvalidSess
       {accepted ? <div role="status" className="arcade-prompt-confirmation">
         <strong>Prompt submitted!</strong>
         <p>Waiting for the other players. The music editor will open automatically.</p>
-      </div> : <form onSubmit={event => void submit(event)} noValidate>
+      </div> : <><form onSubmit={event => void submit(event)} noValidate>
         <p>Imagine a scene, mood or story for another player to turn into music.</p>
         <label htmlFor="musical-prompt">Your prompt</label>
         <textarea id="musical-prompt" ref={input} value={text} rows={4}
@@ -107,7 +114,9 @@ export default function PromptSubmission({ session, room, onState, onInvalidSess
         </button>
         {pending && !busy && !error && <p role="status">Checking an unresolved submission. You can safely retry it.</p>}
         {error && <p className="arcade-error" role="alert">{error}</p>}
-      </form>}
+      </form>
+      <PromptIdeas session={session} draft={text} disabled={busy || Boolean(pending)}
+        onUse={applyIdea} onInvalidSession={onInvalidSession} /></>}
     </section>
   )
 }

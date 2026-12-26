@@ -38,6 +38,24 @@ export interface PatternSubmission {
   pattern: MusicalPattern
 }
 
+export const PROMPT_CATEGORIES = ['song', 'creative', 'genre', 'emotion', 'scenario'] as const
+export type PromptCategory = typeof PROMPT_CATEGORIES[number]
+
+export interface PromptIdea { text: string; category: PromptCategory }
+
+export interface PromptSuggestionRequest {
+  mode: 'random' | 'guided'
+  category: PromptCategory | 'any'
+  guidance?: string
+  exclude: string[]
+}
+
+export interface PromptSuggestions {
+  suggestions: PromptIdea[]
+  /** 'fallback' means ready-made ideas, not AI output. */
+  source: 'ai' | 'fallback'
+}
+
 export class GameApiError extends Error {
   readonly status: number
 
@@ -96,6 +114,15 @@ export class GameApi {
 
   submitPrompt(prompt: string, signal: AbortSignal): Promise<SessionState> {
     return this.request('/prompts', signal, { prompt: prompt.trim() })
+  }
+
+  async suggestPrompts(options: PromptSuggestionRequest, signal: AbortSignal): Promise<PromptSuggestions> {
+    const result = await this.request<PromptSuggestions>('/prompt-suggestions', signal, options)
+    if (!Array.isArray(result.suggestions) || !result.suggestions.length ||
+        !result.suggestions.every(idea => typeof idea?.text === 'string' && idea.text)) {
+      throw new Error('The API returned invalid suggestions.')
+    }
+    return result
   }
 
   async getAssignment(signal: AbortSignal): Promise<Assignment> {
