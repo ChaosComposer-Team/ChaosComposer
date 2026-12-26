@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
+import PianoRoll from './PianoRoll'
 import { SequencerPlayer } from './audio'
 import {
   createPattern, INSTRUMENTS, isValidTempo, MAX_TEMPO, MIN_TEMPO,
@@ -208,7 +209,7 @@ export default function BeatSequencer({
         Add instrument
         <select aria-label="Add instrument" value="" disabled={importing || locked} onChange={(event) => {
           const instrument = event.target.value as Instrument
-          updatePattern({ ...pattern, tracks: [...pattern.tracks, { instrument, steps: Array<boolean>(STEP_COUNT).fill(false) }] })
+          updatePattern({ ...pattern, tracks: [...pattern.tracks, { instrument, steps: Array<boolean>(STEP_COUNT).fill(false), ...(pattern.schema_version === '2.0' ? {notes: []} : {}) }] })
         }}>
           <option value="" disabled>Choose an instrument</option>
           {(Object.keys(INSTRUMENTS) as Instrument[])
@@ -217,6 +218,10 @@ export default function BeatSequencer({
         </select>
       </label>}
 
+      <PianoRoll pattern={pattern} locked={locked || importing} activeStep={activeStep}
+        onChange={updatePattern} onPreview={(instrument,pitch) => {
+          void playerRef.current?.preview(instrument,pitch).catch(() => setError('Note added, but preview failed.'))
+        }} />
       <div className="pattern-actions">
         <div className="file-controls">
           <button onClick={save} disabled={importing || tempoInvalid}>Save in browser</button>
@@ -233,7 +238,7 @@ export default function BeatSequencer({
           updatePattern({
             ...pattern,
             tracks: pattern.tracks.map((track) => ({
-              ...track, steps: Array<boolean>(STEP_COUNT).fill(false),
+              ...track, steps: Array<boolean>(STEP_COUNT).fill(false), ...(track.notes ? {notes: []} : {}),
             })),
           })
           setMessage('All steps cleared.')
