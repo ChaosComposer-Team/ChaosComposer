@@ -78,12 +78,12 @@ resource is `aoai-chaoscomposer-dev` in Sweden Central, in
 
 | Deployment | Model and version | Request limit | Token limit |
 | --- | --- | --- | --- |
-| `chaoscomposer-gpt` | `gpt-4.1-mini` (`2025-04-14`) | 1 per 60 seconds | 1,000 per minute |
-| `chaoscomposer-embeddings` | `text-embedding-3-small` (version `1`) | 1 per 10 seconds | 1,000 per minute |
+| `chaoscomposer-gpt` | `gpt-4.1-mini` (`2025-04-14`) | 100 per 60 seconds | 100,000 per minute |
+| `chaoscomposer-embeddings` | `text-embedding-3-small` (version `1`) | 100 per 10 seconds | 100,000 per minute |
 
-All features and workers share these limits. Pace chat calls across callers
-and defer queued jobs on rate limits. Keep the input and requested output
-within the deployment budget.
+Both deployments have capacity 100. Azure reports the per-deployment request
+and token limits above. All features and workers share each deployment's
+quota. The embedding request limit renews every 10 seconds.
 
 Use Azure deployment names in the settings. Run live tests when selecting or
 changing deployments. The chat deployment must accept system messages,
@@ -202,8 +202,7 @@ header. Each POST runs one fixed probe. For an additional plain-text check,
 wait at least 60 seconds after the structured call and use `check=text`.
 A 200 from each deployment confirms runtime managed identity access. The
 embedding check also returns its dimension. A 503 includes a safe failure code.
-Record the tested revision, timestamp and outcome, then remove the opt-in
-setting to disable the endpoint.
+Record the tested revision, timestamp and outcome.
 [Azure Functions HTTP authorization](https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-http-webhook-trigger#authorization-level).
 
 Mocked tests cover the SDK request contract and failure handling. The developer
@@ -214,4 +213,6 @@ managed identity.
 On 26 December 2026, the Azure CLI identity passed all three live probes in
 Sweden Central. The chat deployment returned text and valid structured JSON.
 The embedding deployment returned 1,536 dimensions. The backend regression
-suite passed 359 tests with live calls disabled.
+suite passed 359 tests with live calls disabled. After deployment, both
+authenticated probes to the Function App, `check=structured` and
+`check=embedding`, returned HTTP 200 using its user-assigned managed identity.
