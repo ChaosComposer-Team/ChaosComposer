@@ -12,11 +12,22 @@ export const INSTRUMENTS = {
 
 export type Instrument = keyof typeof INSTRUMENTS
 
+export interface MusicalNote { pitch: number; start: number; duration: number }
+export interface PatternTrack { instrument: Instrument; steps: boolean[]; notes?: MusicalNote[] }
+export const MELODIC_INSTRUMENTS = ['bass', 'synth', 'piano'] as const
+export function isMelodic(instrument: Instrument): boolean {
+  return (MELODIC_INSTRUMENTS as readonly string[]).includes(instrument)
+}
+export function defaultPitch(instrument: Instrument): number { return instrument === 'bass' ? 36 : 60 }
+export function noteSteps(notes: MusicalNote[]): boolean[] {
+  return Array.from({length: 16}, (_, step) => notes.some(note => note.start === step))
+}
+
 export interface MusicalPattern {
-  schema_version: '1.0'
+  schema_version: '1.0' | '2.0'
   tempo: number
   step_count: 16
-  tracks: { instrument: Instrument; steps: boolean[] }[]
+  tracks: PatternTrack[]
 }
 
 export const MIN_TEMPO = 30
@@ -39,7 +50,28 @@ export function createPattern(): MusicalPattern {
   }
 }
 
+export function upgradePattern(pattern: MusicalPattern): MusicalPattern {
+  if (pattern.schema_version === '2.0') return pattern
+  return { ...pattern, schema_version: '2.0', tracks: pattern.tracks.map(track => ({
+    ...track, notes: isMelodic(track.instrument)
+      ? track.steps.flatMap((active, start) => active ? [{pitch: defaultPitch(track.instrument), start, duration: 1}] : [])
+      : [],
+  })) }
+}
+
+export function setNotes(pattern: MusicalPattern, instrument: Instrument, notes: MusicalNote[]): MusicalPattern {
+  const upgraded = upgradePattern(pattern)
+  return { ...upgraded, tracks: upgraded.tracks.map(track => track.instrument === instrument
+    ? { ...track, notes, steps: noteSteps(notes) } : track) }
+}
+
 export function toggleStep(pattern: MusicalPattern, instrument: Instrument, step: number): MusicalPattern {
+  if (pattern.schema_version === '2.0' && isMelodic(instrument)) {
+    const notes = pattern.tracks.find(track => track.instrument === instrument)?.notes ?? []
+    return setNotes(pattern, instrument, notes.some(note => note.start === step)
+      ? notes.filter(note => note.start !== step)
+      : [...notes, { pitch: defaultPitch(instrument), start: step, duration: 1 }])
+  }
   return {
     ...pattern,
     tracks: pattern.tracks.map((track) => track.instrument === instrument
@@ -67,8 +99,8 @@ export function parsePattern(json: string): MusicalPattern {
   }
   const value = checkedObject(parsed, ['schema_version', 'tempo', 'step_count', 'tracks'], 'Pattern')
   // These two fields also have defaults in the backend model.
-  if (value.schema_version !== undefined && value.schema_version !== '1.0') {
-    throw new Error('Only pattern schema 1.0 is supported.')
+  if (value.schema_version !== undefined && value.schema_version !== '1.0' && value.schema_version !== '2.0') {
+    throw new Error('Only pattern schemas 1.0 and 2.0 are supported.')
   }
   if (value.step_count !== undefined && value.step_count !== STEP_COUNT) {
     throw new Error('Patterns must have exactly 16 steps.')
@@ -80,9 +112,10 @@ export function parsePattern(json: string): MusicalPattern {
     throw new Error('A pattern must contain between 1 and 16 tracks.')
   }
 
+  const version = value.schema_version === '2.0' ? '2.0' : '1.0'
   const seen = new Set<string>()
   const tracks = value.tracks.map((item, index) => {
-    const track = checkedObject(item, ['instrument', 'steps'], `Track ${index + 1}`)
+    const track = checkedObject(item, version === '2.0' ? ['instrument', 'steps', 'notes'] : ['instrument', 'steps'], `Track ${index + 1}`)
     if (typeof track.instrument !== 'string') {
       throw new Error(`Track ${index + 1} needs an instrument ID.`)
     }
@@ -98,9 +131,31 @@ export function parsePattern(json: string): MusicalPattern {
         track.steps.some((step) => typeof step !== 'boolean')) {
       throw new Error(`Track ${index + 1} needs exactly 16 true/false steps.`)
     }
-    return { instrument: instrument as Instrument, steps: [...track.steps] as boolean[] }
+    const result: PatternTrack = { instrument: instrument as Instrument, steps: [...track.steps] as boolean[] }
+    if (version === '2.0') {
+      if (!Array.isArray(track.notes) || track.notes.length > 128) throw new Error('Invalid notes array.')
+      const seenNotes = new Set<string>()
+      result.notes = track.notes.map(item => {
+        const note = checkedObject(item, ['pitch', 'start', 'duration'], 'Note')
+        const {pitch, start, duration} = note
+        if (typeof pitch !== 'number' || !Number.isInteger(pitch) || pitch < 0 || pitch > 127 ||
+            typeof start !== 'number' || !Number.isInteger(start) || start < 0 || start >= 16 ||
+            typeof duration !== 'number' || !Number.isInteger(duration) || duration < 1 || start + duration > 16) {
+          throw new Error('Invalid pitch, start or duration.')
+        }
+        const key = pitch + ':' + start
+        if (seenNotes.has(key)) throw new Error('Duplicate note.')
+        seenNotes.add(key)
+        return { pitch, start, duration }
+      })
+      if (!isMelodic(result.instrument) && result.notes.length) throw new Error('Percussion cannot contain pitched notes.')
+      if (isMelodic(result.instrument) && noteSteps(result.notes).some((active, step) => active !== result.steps[step])) {
+        throw new Error('Melodic steps must match note onsets.')
+      }
+    }
+    return result
   })
-  return { schema_version: '1.0', tempo: value.tempo, step_count: STEP_COUNT, tracks }
+  return { schema_version: version, tempo: value.tempo, step_count: STEP_COUNT, tracks }
 }
 
 export function serializePattern(pattern: MusicalPattern): string {

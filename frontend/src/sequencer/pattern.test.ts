@@ -66,3 +66,20 @@ describe('pattern contract and editing', () => {
     expect(() => parsePattern(JSON.stringify({ ...createPattern(), tracks: [track] }))).toThrow('unsupported fields')
   })
 })
+
+import pitchedExample from '../../../backend/schemas/sample_pattern_v2.json?raw'
+import { upgradePattern, setNotes } from './pattern'
+
+describe('pitched pattern contract', () => {
+  it('round-trips the shared v2 fixture', () => {
+    expect(JSON.parse(serializePattern(parsePattern(pitchedExample)))).toEqual(JSON.parse(pitchedExample))
+  })
+  it('converts legacy melodic hits and supports chords without mutating history', () => {
+    const legacy = toggleStep(createPattern(), 'piano', 0)
+    const upgraded = upgradePattern(legacy)
+    expect(upgraded.tracks.find(track => track.instrument === 'piano')?.notes).toEqual([{pitch:60,start:0,duration:1}])
+    const chord = setNotes(upgraded, 'piano', [{pitch:60,start:0,duration:4},{pitch:64,start:0,duration:2}])
+    expect(parsePattern(serializePattern(chord))).toEqual(chord)
+    expect(legacy.schema_version).toBe('1.0')
+  })
+})
