@@ -13,6 +13,7 @@ export default function VoiceRecorder({ids, locked, upload, onAdd, onRemove}: {
   const timer = useRef<ReturnType<typeof setTimeout>|null>(null)
   const controller = useRef<AbortController|null>(null)
   const mounted = useRef(true)
+  const lockedRef = useRef(locked)
   useEffect(() => {
     mounted.current = true
     return () => {
@@ -23,6 +24,13 @@ export default function VoiceRecorder({ids, locked, upload, onAdd, onRemove}: {
       stream.current?.getTracks().forEach(track=>track.stop())
     }
   },[])
+  useEffect(() => {
+    lockedRef.current = locked
+    if (locked) {
+      controller.current?.abort()
+      if (media.current?.state === 'recording') media.current.stop()
+    }
+  }, [locked])
   useEffect(()=>()=>{if(preview) URL.revokeObjectURL(preview.url)},[preview])
   async function start() {
     if (locked || pending || recording || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
@@ -31,7 +39,7 @@ export default function VoiceRecorder({ids, locked, upload, onAdd, onRemove}: {
     setPending(true); setError(''); setPreview(null)
     try {
       const input = await navigator.mediaDevices.getUserMedia({audio:true})
-      if (!mounted.current) {input.getTracks().forEach(t=>t.stop());return}
+      if (!mounted.current || lockedRef.current) {input.getTracks().forEach(t=>t.stop());return}
       stream.current = input
       const mime = ['audio/webm','audio/ogg','audio/mp4'].find(type=>MediaRecorder.isTypeSupported(type))
       if (!mime) throw new Error('No supported recording format.')
@@ -44,6 +52,7 @@ export default function VoiceRecorder({ids, locked, upload, onAdd, onRemove}: {
         if(timer.current) clearTimeout(timer.current)
         if (!mounted.current) return
         setRecording(false)
+        if (lockedRef.current) return
         const blob = new Blob(chunks,{type:mime})
         if(!blob.size || blob.size > 2*1024*1024) {setError('Recording is empty or too large.');return}
         setPreview({blob,url:URL.createObjectURL(blob)})
@@ -58,9 +67,9 @@ export default function VoiceRecorder({ids, locked, upload, onAdd, onRemove}: {
     if (!preview || locked || pending || ids.length>=4) return
     const request=new AbortController();controller.current=request;setPending(true)
     try {const id=await upload(preview.blob,AbortSignal.any([request.signal,AbortSignal.timeout(20000)]))
-      if(!request.signal.aborted){onAdd(id);setPreview(null)}
+      if(!request.signal.aborted && !lockedRef.current){onAdd(id);setPreview(null)}
     } catch(cause){if(!request.signal.aborted)setError(cause instanceof Error?cause.message:'Upload failed.')}
-    finally{if(!request.signal.aborted)setPending(false);controller.current=null}
+    finally{if(mounted.current)setPending(false);controller.current=null}
   }
   return <section aria-label="Voice recordings">
     <h2>Voice recordings</h2>

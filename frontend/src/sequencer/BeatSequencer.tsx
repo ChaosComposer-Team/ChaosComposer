@@ -31,6 +31,7 @@ export default function BeatSequencer({
   submitDisabled = false, submitLabel = 'Submit pattern',
 }: BeatSequencerProps) {
   const [pattern, setPattern] = useState(() => initialPattern ?? createPattern())
+  const patternRef = useRef(pattern)
   const [tempoDraft, setTempoDraft] = useState(String(initialPattern?.tempo ?? 120))
   const [playback, setPlayback] = useState<'stopped' | 'starting' | 'playing'>('stopped')
   const [activeStep, setActiveStep] = useState<number | null>(null)
@@ -61,7 +62,8 @@ export default function BeatSequencer({
 
   function updatePattern(next: MusicalPattern) {
     if (locked) return
-    if (JSON.stringify(next.recordings ?? []) !== JSON.stringify(pattern.recordings ?? [])) playerRef.current?.stop()
+    if (JSON.stringify(next.recordings ?? []) !== JSON.stringify(patternRef.current.recordings ?? [])) playerRef.current?.stop()
+    patternRef.current = next
     setPattern(next)
     onPatternChange?.(next)
     playerRef.current?.updatePattern(next)
@@ -272,8 +274,12 @@ export default function BeatSequencer({
           void playerRef.current?.preview(instrument,pitch).catch(() => setError('Note added, but preview failed.'))
         }} />
       {onUploadRecording && <VoiceRecorder ids={pattern.recordings ?? []} locked={locked || importing}
-        upload={onUploadRecording} onAdd={id => updatePattern({...upgradePattern(pattern), recordings:[...(pattern.recordings ?? []),id]})}
-        onRemove={id => updatePattern({...pattern, recordings:pattern.recordings?.filter(value=>value!==id)})} />}
+        upload={onUploadRecording} onAdd={id => {
+          const current = patternRef.current
+          if ((current.recordings?.length ?? 0) < 4)
+            updatePattern({...upgradePattern(current), recordings:[...(current.recordings ?? []),id]})
+        }}
+        onRemove={id => updatePattern({...patternRef.current, recordings:patternRef.current.recordings?.filter(value=>value!==id)})} />}
       <div className="pattern-actions">
         <div className="file-controls">
           <button onClick={save} disabled={importing || tempoInvalid}>Save in browser</button>
