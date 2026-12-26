@@ -356,14 +356,16 @@ def test_lazy_initialization_recovers_and_reuses_the_client_across_threads(azure
 
 
 def test_smoke_checks_make_three_bounded_requests(azure, caplog):
-    from ai_smoke import check_ai_deployments
+    from ai_smoke import check_ai_deployment
 
     transport, *_ = azure
     transport.side_effect = [chat("OK"), chat('{"status":"ok"}'), embedding([0.1, -0.3])]
     caplog.set_level(logging.INFO)
-    assert check_ai_deployments(INVOCATION_ID) == {
+    assert check_ai_deployment("text", INVOCATION_ID) == {"status": "ok", "check": "text"}
+    assert check_ai_deployment("structured", INVOCATION_ID) == {"status": "ok", "check": "structured"}
+    assert check_ai_deployment("embedding", INVOCATION_ID) == {
         "status": "ok",
-        "checks": ["text", "structured", "embedding"],
+        "check": "embedding",
         "embedding_dimensions": 2,
     }
     text, structured, embed = [json.loads(call.args[0].content) for call in transport.call_args_list]

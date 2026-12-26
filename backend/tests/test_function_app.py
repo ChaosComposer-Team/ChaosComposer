@@ -80,7 +80,7 @@ def test_ai_probe_is_admin_only_and_disabled_by_default(functions, monkeypatch):
     assert route["methods"] == [func.HttpMethod.POST]
     probe = Mock()
     monkeypatch.delenv("AZURE_OPENAI_ENABLE_SMOKE_CHECK", raising=False)
-    monkeypatch.setattr(ai_smoke, "check_ai_deployments", probe)
+    monkeypatch.setattr(ai_smoke, "check_ai_deployment", probe)
     req = func.HttpRequest(method="POST", url="/api/health/ai", body=b"")
     handler = functions["ai_readiness"].get_user_function()
     assert handler(req, SimpleNamespace(invocation_id="unused")).status_code == 404
@@ -92,13 +92,13 @@ def test_ai_probe_uses_invocation_context_and_contains_failures(functions, monke
     from ai_service import AIAuthenticationError
 
     probe = Mock(side_effect=[
-        {"status": "ok", "checks": ["text", "structured", "embedding"], "embedding_dimensions": 3},
+        {"status": "ok", "check": "embedding", "embedding_dimensions": 3},
         AIAuthenticationError("Provider error contains private detail"),
     ])
-    monkeypatch.setattr(ai_smoke, "check_ai_deployments", probe)
+    monkeypatch.setattr(ai_smoke, "check_ai_deployment", probe)
     monkeypatch.setenv("AZURE_OPENAI_ENABLE_SMOKE_CHECK", "1")
     monkeypatch.setenv("AZURE_OPENAI_AUTH_MODE", "azure_cli")
-    request = func.HttpRequest(method="POST", url="/api/health/ai", body=b"")
+    request = func.HttpRequest(method="POST", url="/api/health/ai", body=b"", params={"check": "embedding"})
     context = SimpleNamespace(invocation_id="ead41873-aa04-473b-a7f1-53156641037f")
     handler = functions["ai_readiness"].get_user_function()
     assert handler(request, context).status_code == 503
@@ -106,7 +106,7 @@ def test_ai_probe_uses_invocation_context_and_contains_failures(functions, monke
 
     monkeypatch.setenv("AZURE_OPENAI_AUTH_MODE", "managed_identity")
     assert json.loads(handler(request, context).get_body())["embedding_dimensions"] == 3
-    probe.assert_called_once_with(context.invocation_id)
+    probe.assert_called_once_with("embedding", context.invocation_id)
     response = handler(request, context)
     assert response.status_code == 503
     assert json.loads(response.get_body())["code"] == "authentication"

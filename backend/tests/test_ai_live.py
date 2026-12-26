@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 
 from ai_service import get_ai_service
-from ai_smoke import check_chat_deployment, check_embedding_deployment
+from ai_smoke import check_chat_structure, check_chat_text, check_embedding_deployment
 
 
 pytestmark = pytest.mark.skipif(
@@ -13,9 +13,15 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_azure_openai_chat_deployment():
-    check_chat_deployment(get_ai_service(), uuid4())
+def test_azure_openai_chat_text():
+    check_chat_text(get_ai_service(), uuid4())
+
+
+def test_azure_openai_chat_structure():
+    check_chat_structure(get_ai_service(), uuid4())
 
 
 def test_azure_openai_embedding_deployment():
-    assert check_embedding_deployment(get_ai_service(), uuid4()) > 0
+    dimensions = check_embedding_deployment(get_ai_service(), uuid4())
+    print(f"Embedding dimensions: {dimensions}")
+    assert dimensions > 0

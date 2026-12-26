@@ -12,11 +12,14 @@ class SmokeResult(BaseModel):
     status: str
 
 
-def check_chat_deployment(service: AIService, correlation_id: str | UUID) -> None:
+def check_chat_text(service: AIService, correlation_id: str | UUID) -> None:
     service.generate_text(
         "Reply with OK.", system="Keep the reply short.",
         max_output_tokens=32, correlation_id=correlation_id,
     )
+
+
+def check_chat_structure(service: AIService, correlation_id: str | UUID) -> None:
     result = service.generate_structured(
         'Set the status field to "ok".', SmokeResult,
         max_output_tokens=64, correlation_id=correlation_id,
@@ -30,13 +33,16 @@ def check_embedding_deployment(service: AIService, correlation_id: str | UUID) -
     return len(vector)
 
 
-def check_ai_deployments(correlation_id: str | UUID | None = None) -> dict:
+def check_ai_deployment(operation: str, correlation_id: str | UUID | None = None) -> dict:
     correlation_id = correlation_id or uuid4()
     service = get_ai_service()
-    check_chat_deployment(service, correlation_id)
-    dimensions = check_embedding_deployment(service, correlation_id)
-    return {
-        "status": "ok",
-        "checks": ["text", "structured", "embedding"],
-        "embedding_dimensions": dimensions,
-    }
+    result = {"status": "ok", "check": operation}
+    if operation == "text":
+        check_chat_text(service, correlation_id)
+    elif operation == "structured":
+        check_chat_structure(service, correlation_id)
+    elif operation == "embedding":
+        result["embedding_dimensions"] = check_embedding_deployment(service, correlation_id)
+    else:
+        raise ValueError("Unknown AI smoke check.")
+    return result

@@ -176,12 +176,15 @@ def ai_readiness(req: func.HttpRequest, context: func.Context) -> func.HttpRespo
         return json_error("not_found", "Not found.", 404)
     if os.environ.get("AZURE_OPENAI_AUTH_MODE") != "managed_identity":
         return json_error("configuration", "The smoke check requires managed identity mode.", 503)
+    operation = req.params.get("check")
+    if operation not in {"text", "structured", "embedding"}:
+        return json_error("invalid_check", "Choose text, structured or embedding.", 400)
 
     from ai_service import AIError
-    from ai_smoke import check_ai_deployments
+    from ai_smoke import check_ai_deployment
 
     try:
-        result = check_ai_deployments(context.invocation_id)
+        result = check_ai_deployment(operation, context.invocation_id)
     except AIError as exc:
         return json_error(exc.code, "Azure OpenAI smoke check failed. See the Function App logs.", 503)
     return func.HttpResponse(json.dumps(result), mimetype="application/json")

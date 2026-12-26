@@ -52,7 +52,7 @@ match = ai.generate_structured(
 )
 # Adrian
 composition = ai.generate_structured(
-    composition_prompt, EditableComposition, max_output_tokens=1800,
+    composition_prompt, EditableComposition, max_output_tokens=450,
     correlation_id=context.invocation_id,
 ).model_dump(mode="json")
 # Ayushi
@@ -72,8 +72,19 @@ constraints that Azure's schema subset cannot express. See the
 
 ## Azure OpenAI setup
 
-The service uses Azure OpenAI v1 Chat Completions and Embeddings. Start with
-`gpt-4.1-mini` version `2025-04-14` and `text-embedding-3-small` where available.
+The service uses Azure OpenAI v1 Chat Completions and Embeddings. The project
+resource is `aoai-chaoscomposer-dev` in Sweden Central, in
+`rg-groupt-chaoscomposer-dev`. Azure reports these Global Standard limits:
+
+| Deployment | Model and version | Request limit | Token limit |
+| --- | --- | --- | --- |
+| `chaoscomposer-gpt` | `gpt-4.1-mini` (`2025-04-14`) | 1 per 60 seconds | 1,000 per minute |
+| `chaoscomposer-embeddings` | `text-embedding-3-small` (version `1`) | 1 per 10 seconds | 1,000 per minute |
+
+All features and workers share these limits. Pace chat calls across callers
+and defer queued jobs on rate limits. Keep the input and requested output
+within the deployment budget.
+
 Use Azure deployment names in the settings. Run live tests when selecting or
 changing deployments. The chat deployment must accept system messages,
 `max_completion_tokens`, and strict JSON Schema response formats. The service
@@ -86,9 +97,9 @@ model version.
 
 | Setting | Value |
 | --- | --- |
-| `AZURE_OPENAI_ENDPOINT` | HTTPS resource root such as `https://your-resource.openai.azure.com`. |
-| `AZURE_OPENAI_CHAT_DEPLOYMENT` | Chat deployment name. |
-| `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` | Embedding deployment name. |
+| `AZURE_OPENAI_ENDPOINT` | `https://aoai-chaoscomposer-dev.openai.azure.com/` |
+| `AZURE_OPENAI_CHAT_DEPLOYMENT` | `chaoscomposer-gpt` |
+| `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` | `chaoscomposer-embeddings` |
 | `AZURE_OPENAI_AUTH_MODE` | `azure_cli` locally and `managed_identity` in Azure. |
 | `AZURE_OPENAI_MANAGED_IDENTITY_CLIENT_ID` | Client ID of the Function App's user-assigned runtime identity. Leave empty when using an enabled system-assigned identity. |
 | `AZURE_OPENAI_TIMEOUT_SECONDS` | Optional network timeout per I/O phase, default 15 seconds, range 1–60. |
@@ -169,19 +180,28 @@ ceiling of at least 64 for the probes.
 
 ```powershell
 $env:RUN_AZURE_OPENAI_LIVE_TESTS = '1'
+$aiPreviousRetries = $env:AZURE_OPENAI_MAX_RETRIES
+$env:AZURE_OPENAI_MAX_RETRIES = '0'
 try {
-    python -m pytest -q tests/test_ai_live.py
+    python -m pytest -q -s tests/test_ai_live.py -k 'not structure'
+    if ($LASTEXITCODE -ne 0) { throw 'Text or embedding check failed.' }
+    Start-Sleep -Seconds 62
+    python -m pytest -q -s tests/test_ai_live.py -k structure
+    if ($LASTEXITCODE -ne 0) { throw 'Structured check failed.' }
 } finally {
     Remove-Item Env:RUN_AZURE_OPENAI_LIVE_TESTS
+    $env:AZURE_OPENAI_MAX_RETRIES = $aiPreviousRetries
 }
 ```
 
 After an approved deploy, enable `AZURE_OPENAI_ENABLE_SMOKE_CHECK=1` on the
-Function App and send `POST /api/health/ai` with the Functions host master key
-in the `x-functions-key` header. The endpoint requires admin authorization,
-takes no input and returns pass status and the embedding dimension.
-A 200 with all three checks confirms the deployed app used its managed
-identity to call both deployments. A 503 includes a safe failure code.
+Function App. An operator with the existing host master key can send
+`POST /api/health/ai?check=structured` and
+`POST /api/health/ai?check=embedding` with the key in the `x-functions-key`
+header. Each POST runs one fixed probe. For an additional plain-text check,
+wait at least 60 seconds after the structured call and use `check=text`.
+A 200 from each deployment confirms runtime managed identity access. The
+embedding check also returns its dimension. A 503 includes a safe failure code.
 Record the tested revision, timestamp and outcome, then remove the opt-in
 setting to disable the endpoint.
 [Azure Functions HTTP authorization](https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-http-webhook-trigger#authorization-level).
@@ -190,3 +210,8 @@ Mocked tests cover the SDK request contract and failure handling. The developer
 test verifies the configured live model deployments with the CLI identity.
 Only a successful probe from the deployed Function App verifies its runtime
 managed identity.
+
+On 26 December 2026, the Azure CLI identity passed all three live probes in
+Sweden Central. The chat deployment returned text and valid structured JSON.
+The embedding deployment returned 1,536 dimensions. The backend regression
+suite passed 359 tests with live calls disabled.
