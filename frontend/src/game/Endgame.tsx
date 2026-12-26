@@ -126,21 +126,21 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain }: {
     <div aria-live="polite" className="ending-announcement">{stageTitles[stage]}</div>
     {stage === 'finished' ? (
       <Awards
-        state={state}
+        state={state} session={session} apiBaseUrl={apiBaseUrl}
         isHost={Boolean(state.room.players.find(player => player.player_id === session.player_id)?.is_host)}
         busy={busy}
         onPlayAgain={() => void handlePlayAgain()}
         onExit={onExit}
       />
     ) : state.chain &&
-      <TrackCeremony key={state.chain.chain_id} state={state} session={session} busy={busy} submit={submit} />}
+      <TrackCeremony key={state.chain.chain_id} state={state} session={session} apiBaseUrl={apiBaseUrl} busy={busy} submit={submit} />}
   </main>
 }
 
 type Submit = (action: string, fields?: Partial<EndgameCommand>) => Promise<boolean>
 
-function TrackCeremony({ state, session, busy, submit }: {
-  state: EndgameState; session: PlayerSession; busy: boolean; submit: Submit
+function TrackCeremony({ state, session, apiBaseUrl, busy, submit }: {
+  state: EndgameState; session: PlayerSession; apiBaseUrl?: string; busy: boolean; submit: Submit
 }) {
   const chain = state.chain!
   const [versionId, setVersionId] = useState<string | null>(null)
@@ -157,7 +157,7 @@ function TrackCeremony({ state, session, busy, submit }: {
     </section>}
     <div className={`ending-track-layout ${state.stage === 'listening' ? 'is-listening' : ''}`}>
       <div>
-        <CompositionPlayer pattern={selected?.pattern ?? chain.pattern}
+        <CompositionPlayer pattern={selected?.pattern ?? chain.pattern} session={session} chainId={chain.chain_id} apiBaseUrl={apiBaseUrl}
           label={selected ? `Round ${selected.round} · ${selected.player_name}` : 'Final composition'}
           sharedStart={state.stage === 'listening' ? state.playback_started_at : null} />
         {state.stage === 'listening' && <section className="ending-listening-note">
@@ -296,8 +296,8 @@ function AIPlaceholder({ award = false }: { award?: boolean }) {
     <p>{award ? 'AI results not available yet' : 'Coming soon'}</p></div></aside>
 }
 
-function Awards({ state, isHost, busy, onPlayAgain, onExit }: {
-  state: EndgameState; isHost: boolean; busy: boolean; onPlayAgain: () => void; onExit?: () => void
+function Awards({ state, session, apiBaseUrl, isHost, busy, onPlayAgain, onExit }: {
+  state: EndgameState; session: PlayerSession; apiBaseUrl?: string; isHost: boolean; busy: boolean; onPlayAgain: () => void; onExit?: () => void
 }) {
   const rankings = state.results?.best_tracks ?? []
   const fans = state.results?.fan_favourites ?? []
@@ -317,7 +317,7 @@ function Awards({ state, isHost, busy, onPlayAgain, onExit }: {
         <span className="ending-podium-creator">Prompt: {name(findChain(row.chain_id)?.prompt_creator_id)}</span>
         <span>▶ Listen</span>
       </button>)}</div> : <p>No submitted ratings. Every track is still here to enjoy.</p>}
-      {selected && <CompositionPlayer key={selected.chain_id} pattern={selected.pattern} label={selected.original_prompt} />}
+      {selected && <CompositionPlayer key={selected.chain_id} pattern={selected.pattern} session={session} chainId={selected.chain_id} apiBaseUrl={apiBaseUrl} label={selected.original_prompt} />}
       <h3>Every track, every contributor</h3>
       <div className="ending-track-rankings">{rankings.map(row => {
         const chain = findChain(row.chain_id)

@@ -10,6 +10,8 @@ export function scheduleInstrument(
   noise: AudioBuffer,
   instrument: Instrument,
   time: number,
+  pitch?: number,
+  length?: number,
 ): () => void {
   const voices: { source: AudioScheduledSourceNode; nodes: AudioNode[] }[] = []
 
@@ -45,6 +47,7 @@ export function scheduleInstrument(
     envelope(source, [source, filter], duration, 0.22, start)
   }
 
+  const frequency = pitch === undefined ? undefined : 440 * 2 ** ((pitch - 69) / 12)
   switch (instrument) {
     case 'kick': tone(150, 45, 0.35, 'sine'); break
     case 'snare':
@@ -56,11 +59,11 @@ export function scheduleInstrument(
       for (const offset of [0, 0.012, 0.024]) hiss(1500, 0.07, 'bandpass', time + offset)
       break
     case 'tom': tone(220, 80, 0.25, 'sine'); break
-    case 'bass': tone(65.41, 65.41, 0.3, 'triangle', 0.2); break
-    case 'synth': tone(261.63, 261.63, 0.2, 'sawtooth', 0.12); break
+    case 'bass': tone(frequency ?? 65.41, frequency ?? 65.41, length ?? 0.3, 'triangle', 0.2); break
+    case 'synth': tone(frequency ?? 261.63, frequency ?? 261.63, length ?? 0.2, 'sawtooth', 0.12); break
     case 'piano':
-      tone(261.63, 261.63, 0.6, 'sine', 0.22)
-      tone(523.25, 523.25, 0.3, 'sine', 0.06)
+      tone(frequency ?? 261.63, frequency ?? 261.63, length ?? 0.6, 'sine', 0.22)
+      tone(frequency === undefined ? 523.25 : frequency * 2, frequency === undefined ? 523.25 : frequency * 2, length === undefined ? 0.3 : length / 2, 'sine', 0.06)
       break
   }
   return () => voices.forEach(({ source, nodes }) => {
@@ -76,6 +79,9 @@ export class SequencerPlayer {
   private timer: ReturnType<typeof setInterval> | null = null
   private generation = 0
   private pattern: MusicalPattern | null = null
+  private recordingBuffers: AudioBuffer[] = []
+  private recordingRequest: AbortController | null = null
+  private initialRecordingStep = false
   private nextStep = 0
   private nextTime = 0
   private queuedSteps: { step: number; time: number }[] = []
@@ -111,7 +117,7 @@ export class SequencerPlayer {
     return this.context
   }
 
-  async preview(instrument: Instrument): Promise<void> {
+  async preview(instrument: Instrument, pitch?: number): Promise<void> {
     const generation = this.generation
     const context = this.getAudioContext()
     if (context.state !== 'running') await context.resume()
@@ -122,11 +128,11 @@ export class SequencerPlayer {
     this.hits = this.hits.filter((hit) => hit.endTime > time)
     this.hits.push({
       endTime: time + MAX_HIT_DURATION,
-      cancel: scheduleInstrument(context, this.output, this.noise, instrument, time),
+      cancel: scheduleInstrument(context, this.output, this.noise, instrument, time, pitch),
     })
   }
 
-  async start(pattern: MusicalPattern, startStep = 0): Promise<boolean> {
+  async start(pattern: MusicalPattern, startStep = 0, readRecording?: (id: string, signal: AbortSignal) => Promise<Blob>): Promise<boolean> {
     this.stop()
     const generation = this.generation
     this.pattern = pattern
@@ -136,6 +142,17 @@ export class SequencerPlayer {
       await context.resume()
       if (generation !== this.generation) return false
       if (context.state !== 'running') throw new Error('The browser could not start audio. Try Play again.')
+      if (pattern.recordings?.length && readRecording) {
+        const request = new AbortController()
+        this.recordingRequest = request
+        const buffers = await Promise.all(pattern.recordings.map(async id => {
+          const blob = await readRecording(id, AbortSignal.any([request.signal, AbortSignal.timeout(15000)]))
+          return context.decodeAudioData(await blob.arrayBuffer())
+        }))
+        if (generation !== this.generation) return false
+        this.recordingBuffers = buffers
+      }
+      this.initialRecordingStep = true
       this.nextTime = context.currentTime + 0.03
       this.tick()
       this.timer = setInterval(() => this.tick(), 25)
@@ -153,8 +170,31 @@ export class SequencerPlayer {
     // Avoid a burst of old beats after a delayed timer or a sleeping device.
     if (this.nextTime < now) this.nextTime = now + 0.03
     while (this.nextTime < now + 0.1) {
+      if (this.nextStep === 0 || this.initialRecordingStep) {
+        const secondsPerStep = 60 / this.pattern.tempo / 4
+        const offset = this.nextStep * secondsPerStep
+        for (const buffer of this.recordingBuffers) {
+          const duration = Math.min(buffer.duration - offset, (16 - this.nextStep) * secondsPerStep)
+          if (duration <= 0) continue
+          const source = this.context.createBufferSource()
+          source.buffer = buffer
+          source.connect(this.output)
+          source.onended = () => source.disconnect()
+          source.start(this.nextTime, offset, duration)
+          this.hits.push({endTime:this.nextTime+duration,cancel:()=>{source.stop();source.disconnect()}})
+        }
+        this.initialRecordingStep = false
+      }
       for (const track of this.pattern.tracks) {
-        if (track.steps[this.nextStep]) {
+        if (track.notes?.length) {
+          for (const note of track.notes.filter(note => note.start === this.nextStep)) {
+            const length = note.duration * 60 / this.pattern.tempo / 4
+            this.hits.push({
+              endTime: this.nextTime + length,
+              cancel: scheduleInstrument(this.context, this.output, this.noise, track.instrument, this.nextTime, note.pitch, length),
+            })
+          }
+        } else if (track.steps[this.nextStep]) {
           this.hits.push({
             endTime: this.nextTime + MAX_HIT_DURATION,
             cancel: scheduleInstrument(this.context, this.output, this.noise, track.instrument, this.nextTime),
@@ -173,6 +213,9 @@ export class SequencerPlayer {
 
   stop() {
     this.generation++
+    this.recordingRequest?.abort()
+    this.recordingRequest = null
+    this.recordingBuffers = []
     if (this.timer !== null) clearInterval(this.timer)
     this.timer = null
     this.hits.forEach((hit) => hit.cancel())

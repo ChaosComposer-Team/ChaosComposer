@@ -116,6 +116,29 @@ export class GameApi {
     throw new Error('The API returned an invalid assignment.')
   }
 
+  async uploadRecording(blob: Blob, signal: AbortSignal): Promise<string> {
+    const response = await fetch(`${this.baseUrl}/sessions/${encodeURIComponent(this.session.session_code)}/recordings`, {
+      method: 'POST', headers: {'X-Player-Token': this.session.player_token,'Content-Type':blob.type},
+      body: blob, signal, redirect:'error',
+    })
+    if (!response.ok) throw new GameApiError('Recording upload failed. Check storage configuration and try again.', response.status)
+    const result = await response.json()
+    if (typeof result.recording_id !== 'string' || !/^[0-9a-f]{32}$/.test(result.recording_id)) throw new Error('Invalid recording response.')
+    return result.recording_id
+  }
+
+  async getRecording(chain: string, id: string, signal: AbortSignal): Promise<Blob> {
+    const response = await fetch(`${this.baseUrl}/sessions/${encodeURIComponent(this.session.session_code)}/recordings/${encodeURIComponent(chain)}/${encodeURIComponent(id)}`, {
+      headers: {'X-Player-Token':this.session.player_token}, signal, redirect:'error',
+    })
+    if (!response.ok) throw new GameApiError('Recording unavailable.', response.status)
+    return response.blob()
+  }
+
+  async generateStarter(signal: AbortSignal): Promise<MusicalPattern> {
+    return parsePattern(JSON.stringify(await this.request('/starter-composition', signal, {})))
+  }
+
   submitPattern(submission: PatternSubmission, signal: AbortSignal): Promise<SessionState> {
     return this.request('/submissions', signal, submission)
   }

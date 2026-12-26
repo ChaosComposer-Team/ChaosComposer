@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
+import { insertPercussionPreset, PERCUSSION_PRESETS } from './presets'
+import VoiceRecorder from './VoiceRecorder'
+import PianoRoll from './PianoRoll'
 import { SequencerPlayer } from './audio'
 import {
   createPattern, INSTRUMENTS, isValidTempo, MAX_TEMPO, MIN_TEMPO,
-  parsePattern, serializePattern, STEP_COUNT, toggleStep,
+  parsePattern, serializePattern, STEP_COUNT, toggleStep, upgradePattern,
 } from './pattern'
 import type { MusicalPattern } from './pattern'
 import type { Instrument } from './pattern'
@@ -13,6 +16,9 @@ const STEPS = Array.from({ length: STEP_COUNT }, (_, index) => index)
 
 interface BeatSequencerProps {
   initialPattern?: MusicalPattern
+  onUploadRecording?: (blob: Blob, signal: AbortSignal) => Promise<string>
+  onReadRecording?: (id: string, signal: AbortSignal) => Promise<Blob>
+  onGenerateStarter?: (signal: AbortSignal) => Promise<MusicalPattern>
   locked?: boolean
   onPatternChange?: (pattern: MusicalPattern) => void
   onSubmit?: () => void
@@ -21,15 +27,19 @@ interface BeatSequencerProps {
 }
 
 export default function BeatSequencer({
-  initialPattern, locked = false, onPatternChange, onSubmit,
+  initialPattern, onGenerateStarter, onUploadRecording, onReadRecording, locked = false, onPatternChange, onSubmit,
   submitDisabled = false, submitLabel = 'Submit pattern',
 }: BeatSequencerProps) {
   const [pattern, setPattern] = useState(() => initialPattern ?? createPattern())
+  const patternRef = useRef(pattern)
   const [tempoDraft, setTempoDraft] = useState(String(initialPattern?.tempo ?? 120))
   const [playback, setPlayback] = useState<'stopped' | 'starting' | 'playing'>('stopped')
   const [activeStep, setActiveStep] = useState<number | null>(null)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [starter, setStarter] = useState<MusicalPattern | null>(null)
+  const [generating, setGenerating] = useState(false)
+  const generator = useRef<AbortController | null>(null)
   const [importing, setImporting] = useState(false)
   const playerRef = useRef<SequencerPlayer | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
@@ -44,6 +54,7 @@ export default function BeatSequencer({
     document.addEventListener('visibilitychange', stopWhenHidden)
     return () => {
       document.removeEventListener('visibilitychange', stopWhenHidden)
+      generator.current?.abort()
       player.dispose()
       playerRef.current = null
     }
@@ -51,6 +62,8 @@ export default function BeatSequencer({
 
   function updatePattern(next: MusicalPattern) {
     if (locked) return
+    if (JSON.stringify(next.recordings ?? []) !== JSON.stringify(patternRef.current.recordings ?? [])) playerRef.current?.stop()
+    patternRef.current = next
     setPattern(next)
     onPatternChange?.(next)
     playerRef.current?.updatePattern(next)
@@ -70,6 +83,23 @@ export default function BeatSequencer({
     }
   }
 
+  async function generate() {
+    if (!onGenerateStarter || locked || generator.current) return
+    const controller = new AbortController()
+    generator.current = controller
+    setGenerating(true)
+    setError('')
+    try {
+      const next = await onGenerateStarter(AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]))
+      if (!controller.signal.aborted) setStarter(next)
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Generation failed.')
+    } finally {
+      if (!controller.signal.aborted) setGenerating(false)
+      generator.current = null
+    }
+  }
+
   function loadPattern(json: string, success: string) {
     const next = parsePattern(json)
     playerRef.current?.stop()
@@ -82,7 +112,7 @@ export default function BeatSequencer({
     const player = playerRef.current
     if (!player) return
     setError('')
-    const startup = player.start(pattern)
+    const startup = pattern.recordings?.length ? player.start(pattern, 0, onReadRecording) : player.start(pattern)
     setPlayback('starting')
     try {
       if (await startup && playerRef.current === player) setPlayback('playing')
@@ -157,6 +187,19 @@ export default function BeatSequencer({
         <span className="loop-length">1 bar · 16 steps</span>
       </div>
 
+      {onGenerateStarter && <section aria-label="AI starter composition">
+        <button disabled={locked || generating || importing} onClick={() => void generate()}>
+          {generating ? 'Generating…' : starter ? 'Regenerate starter' : 'Generate AI starter'}
+        </button>
+        {starter && <div className="transport">
+          <span>Starter ready: {starter.tempo} BPM · {starter.tracks.length} tracks</span>
+          <button disabled={locked || generating} onClick={() => {
+            loadPattern(serializePattern(starter), 'Starter loaded. You can now edit every note.')
+            setStarter(null)
+          }}>Replace with starter</button>
+          <button onClick={() => setStarter(null)}>Discard starter</button>
+        </div>}
+      </section>}
       <div className="transport">
         <div className="playback-controls">
           <button className="primary" onClick={() => void play()}
@@ -208,7 +251,7 @@ export default function BeatSequencer({
         Add instrument
         <select aria-label="Add instrument" value="" disabled={importing || locked} onChange={(event) => {
           const instrument = event.target.value as Instrument
-          updatePattern({ ...pattern, tracks: [...pattern.tracks, { instrument, steps: Array<boolean>(STEP_COUNT).fill(false) }] })
+          updatePattern({ ...pattern, tracks: [...pattern.tracks, { instrument, steps: Array<boolean>(STEP_COUNT).fill(false), ...(pattern.schema_version === '2.0' ? {notes: []} : {}) }] })
         }}>
           <option value="" disabled>Choose an instrument</option>
           {(Object.keys(INSTRUMENTS) as Instrument[])
@@ -217,6 +260,26 @@ export default function BeatSequencer({
         </select>
       </label>}
 
+      <label className="add-instrument">Add percussion preset
+        <select aria-label="Add percussion preset" value="" disabled={locked || importing} onChange={event => {
+          updatePattern(insertPercussionPreset(pattern,event.target.value as keyof typeof PERCUSSION_PRESETS))
+          setMessage('Percussion added without replacing existing notes.')
+        }}>
+          <option value="" disabled>Choose a rhythm</option>
+          {Object.keys(PERCUSSION_PRESETS).map(preset => <option key={preset}>{preset}</option>)}
+        </select>
+      </label>
+      <PianoRoll pattern={pattern} locked={locked || importing} activeStep={activeStep}
+        onChange={updatePattern} onPreview={(instrument,pitch) => {
+          void playerRef.current?.preview(instrument,pitch).catch(() => setError('Note added, but preview failed.'))
+        }} />
+      {onUploadRecording && <VoiceRecorder ids={pattern.recordings ?? []} locked={locked || importing}
+        upload={onUploadRecording} onAdd={id => {
+          const current = patternRef.current
+          if ((current.recordings?.length ?? 0) < 4)
+            updatePattern({...upgradePattern(current), recordings:[...(current.recordings ?? []),id]})
+        }}
+        onRemove={id => updatePattern({...patternRef.current, recordings:patternRef.current.recordings?.filter(value=>value!==id)})} />}
       <div className="pattern-actions">
         <div className="file-controls">
           <button onClick={save} disabled={importing || tempoInvalid}>Save in browser</button>
@@ -233,7 +296,7 @@ export default function BeatSequencer({
           updatePattern({
             ...pattern,
             tracks: pattern.tracks.map((track) => ({
-              ...track, steps: Array<boolean>(STEP_COUNT).fill(false),
+              ...track, steps: Array<boolean>(STEP_COUNT).fill(false), ...(track.notes ? {notes: []} : {}),
             })),
           })
           setMessage('All steps cleared.')

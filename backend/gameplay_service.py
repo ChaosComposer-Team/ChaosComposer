@@ -40,7 +40,7 @@ from models import (
     StartGameRequest,
     AdvanceRoundRequest,
     SubmitPromptRequest,
-    MusicalPattern,
+    MusicalPattern, parse_musical_pattern,
     PatternTrack,
 )
 from pattern_store import (
@@ -408,7 +408,7 @@ def _reconcile_patterns(game: GameState, room_doc: dict[str, Any], chain_repo: C
         if len(versions) < game.current_round and expired:
             pattern = (
                 MusicalPattern(tempo=120, tracks=[PatternTrack(instrument="kick", steps=[False] * 16)])
-                if game.current_round == 1 else MusicalPattern.model_validate(versions[game.current_round - 2]["pattern"])
+                if game.current_round == 1 else parse_musical_pattern(versions[game.current_round - 2]["pattern"])
             )
             request = SubmitPatternRequest(
                 chain_id=chain_id, expected_round=game.current_round,
@@ -583,6 +583,9 @@ def execute_submit_pattern(
             if not _is_exact_persisted_retry(chain_repo, session_code, player_id, submit_req):
                 return json_error("conflict", "Round deadline has passed.", 409)
         else:
+            from recordings import validate_recording_refs
+            validate_recording_refs(session_code, expected_chain_id, player_id, game.current_round,
+                                    getattr(submit_req.pattern, "recordings", []), chain_repo)
             record_pattern_submission(chain_repo, session_code, player_id, player_name, submit_req)
 
         state, events = reconcile_room(session_code, room_repo, chain_repo)

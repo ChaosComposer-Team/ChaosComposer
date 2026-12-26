@@ -20,7 +20,7 @@ from azure.cosmos.exceptions import (
 from azure.identity import AzureCliCredential, ManagedIdentityCredential
 from pydantic import ValidationError
 from typing import Any, Protocol
-from models import MusicalPattern, PatternAssignment, PromptAssignment, SubmitPatternRequest, StageResult, ChainResult, RevealResponse, ErrorResponse, AssignmentResponse
+from models import Pattern, parse_musical_pattern, PatternAssignment, PromptAssignment, SubmitPatternRequest, StageResult, ChainResult, RevealResponse, ErrorResponse, AssignmentResponse
 
 ALLOWED_INSTRUMENTS = {"kick", "snare", "hihat", "clap", "tom", "bass", "synth", "piano"}
 
@@ -74,7 +74,7 @@ def cosmos_operation():
         raise CosmosStoreError("The Azure SDK could not complete the Cosmos operation.") from None
 
 
-def validate_musical_pattern(pattern: MusicalPattern) -> None:
+def validate_musical_pattern(pattern: Pattern) -> None:
     """Enforces unique instrument tracks and allowed instrument IDs."""
     seen_instruments: set[str] = set()
     for track in pattern.tracks:
@@ -277,7 +277,7 @@ def get_chain_assignment_for_round(repo: ChainRepository, session_code: str, cha
     if len(versions) < current_round - 1:
         raise ConflictError(f"Round {current_round - 1} pattern has not been submitted yet.")
     previous_version = versions[current_round - 2]
-    return PatternAssignment(chain_id=chain_id, round=current_round, previous_version_id=previous_version["version_id"], pattern=MusicalPattern.model_validate(previous_version["pattern"]))
+    return PatternAssignment(chain_id=chain_id, round=current_round, previous_version_id=previous_version["version_id"], pattern=parse_musical_pattern(previous_version["pattern"]))
 
 def get_session_reveal(
     repo: ChainRepository,
@@ -297,7 +297,7 @@ def get_session_reveal(
         if not versions:
             raise ConflictError(f"Chain '{doc['id']}' has no saved versions to reveal.")
         stages = [
-            StageResult(version_id=v["version_id"], round=v["round"], player_id=v["player_id"], player_name=v["player_name"], pattern=MusicalPattern.model_validate(v["pattern"]), automatically_generated=v.get("automatically_generated", False))
+            StageResult(version_id=v["version_id"], round=v["round"], player_id=v["player_id"], player_name=v["player_name"], pattern=parse_musical_pattern(v["pattern"]), automatically_generated=v.get("automatically_generated", False))
             for v in sorted(versions, key=lambda x: x["round"])
         ]
         chain_results.append(ChainResult(chain_id=doc["id"], original_prompt=doc["original_prompt"], stages=stages, final_version_id=stages[-1].version_id, prompt_automatically_generated=doc.get("prompt_automatically_generated", False)))

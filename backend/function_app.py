@@ -456,6 +456,47 @@ def get_assignment(req: func.HttpRequest) -> func.HttpResponse:
     )
 
 
+@app.route(route='sessions/{session_code}/starter-composition', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
+def starter_composition(req: func.HttpRequest) -> func.HttpResponse:
+    """Use only the authenticated first-round prompt, never a client-supplied prompt."""
+    from ai_service import AIError, get_ai_service
+    from starter_composition import generate_starter
+    code = normalize_room_code(req.route_params.get("session_code", ""))
+    if not ROOM_CODE_PATTERN.fullmatch(code):
+        return json_error("not_found", "Room not found.", 404)
+    assignment_response = execute_get_assignment(req, code, get_gameplay_room_repository(), get_chain_repository())
+    if assignment_response.status_code != 200:
+        return assignment_response
+    assignment = AssignmentResponse.model_validate_json(assignment_response.get_body()).assignment
+    if assignment.kind != "prompt":
+        return json_error("conflict", "AI starters are only available in the first composing round.", 409)
+    try:
+        pattern = generate_starter(assignment.prompt, get_ai_service())
+        return func.HttpResponse(pattern.model_dump_json(), mimetype="application/json",
+                                 headers={"Cache-Control": "no-store"})
+    except (AIError, ValueError):
+        return json_error("starter_unavailable", "Unable to generate a starter. Compose manually or retry.", 503)
+
+
+@app.route(route='sessions/{session_code}/recordings', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
+def record_audio(req: func.HttpRequest) -> func.HttpResponse:
+    from recordings import upload_recording
+    code = normalize_room_code(req.route_params.get("session_code", ""))
+    if not ROOM_CODE_PATTERN.fullmatch(code):
+        return json_error("not_found", "Room not found.", 404)
+    return upload_recording(req, code, get_gameplay_room_repository())
+
+
+@app.route(route='sessions/{session_code}/recordings/{chain_id}/{recording_id}', methods=['GET'], auth_level=func.AuthLevel.ANONYMOUS)
+def get_recording(req: func.HttpRequest) -> func.HttpResponse:
+    from recordings import download_recording
+    code = normalize_room_code(req.route_params.get("session_code", ""))
+    if not ROOM_CODE_PATTERN.fullmatch(code):
+        return json_error("not_found", "Room not found.", 404)
+    return download_recording(req, code, req.route_params["chain_id"], req.route_params["recording_id"],
+                              get_gameplay_room_repository(), get_chain_repository())
+
+
 @app.route(route='sessions/{session_code}/submissions', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
 @openapi(
     summary='Submit my musical pattern',

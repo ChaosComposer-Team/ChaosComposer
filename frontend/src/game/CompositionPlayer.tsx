@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { GameApi } from './api'
+import type { PlayerSession } from './api'
 import { SequencerPlayer } from '../sequencer/audio'
 import { INSTRUMENTS, parsePattern } from '../sequencer/pattern'
 import type { MusicalPattern } from '../sequencer/pattern'
 
-export default function CompositionPlayer({ pattern, sharedStart, label = 'Final composition' }: {
-  pattern: MusicalPattern; sharedStart?: string | null; label?: string
+export default function CompositionPlayer({ pattern, sharedStart, session, chainId, apiBaseUrl, label = 'Final composition' }: {
+  pattern: MusicalPattern; sharedStart?: string | null; label?: string; session?: PlayerSession; chainId?: string; apiBaseUrl?: string
 }) {
   const player = useRef<SequencerPlayer | null>(null)
   const resumeStep = useRef(0)
@@ -14,6 +16,10 @@ export default function CompositionPlayer({ pattern, sharedStart, label = 'Final
   const [error, setError] = useState('')
   const seenStart = useRef<string | null>(null)
   const signature = JSON.stringify(pattern)
+  const readRecording = useCallback((id: string, signal: AbortSignal) => {
+    if (!session || !chainId) return Promise.reject(new Error('Recording context unavailable.'))
+    return new GameApi(session,apiBaseUrl).getRecording(chainId,id,signal)
+  },[session,chainId,apiBaseUrl])
 
   useEffect(() => {
     const audio = new SequencerPlayer(setStep, () => setPlaying(false))
@@ -29,17 +35,18 @@ export default function CompositionPlayer({ pattern, sharedStart, label = 'Final
     const elapsed = Math.max(0, Date.now() - Date.parse(sharedStart)) / 1000
     const offset = Math.floor(elapsed / (60 / saved.tempo / 4)) % 16
     let active = true
-    void player.current?.start(saved, offset).then(started => { if (active) setPlaying(started) })
+    void (saved.recordings?.length ? player.current?.start(saved, offset, readRecording) : player.current?.start(saved, offset))?.then(started => { if (active) setPlaying(started) })
       .catch(() => { if (active) setError('Tap Play to enable browser audio.') })
     return () => { active = false }
-  }, [enabled, sharedStart, signature])
+  }, [enabled, sharedStart, signature, readRecording])
 
   async function play(replay = false) {
     setError('')
     try {
       // This user gesture unlocks Web Audio; future shared starts can then play.
       if (sharedStart) seenStart.current = sharedStart
-      const started = await player.current?.start(pattern, replay ? 0 : resumeStep.current)
+      const offset = replay ? 0 : resumeStep.current
+      const started = await (pattern.recordings?.length ? player.current?.start(pattern, offset, readRecording) : player.current?.start(pattern, offset))
       if (started) { setPlaying(true); setEnabled(true) }
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Audio could not start. Try Play again.') }
   }

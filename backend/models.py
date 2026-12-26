@@ -5,7 +5,7 @@ Pattern format and instrument identifiers must be agreed with the sequencer owne
 """
 from enum import Enum
 from typing import Annotated, Literal, Union
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator, TypeAdapter
 from datetime import datetime
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=24)]
@@ -115,6 +115,69 @@ class MusicalPattern(APIModel):
     step_count: Literal[16] = 16
     tracks: list[PatternTrack] = Field(min_length=1, max_length=16, description="Proposed percussion-only MVP format. Instrument IDs must be unique.")
 
+MELODIC_INSTRUMENTS = {"bass", "synth", "piano"}
+PATTERN_INSTRUMENTS = MELODIC_INSTRUMENTS | {"kick", "snare", "hihat", "clap", "tom"}
+
+
+class MusicalNote(APIModel):
+    pitch: int = Field(strict=True, ge=0, le=127, description="MIDI pitch")
+    start: int = Field(strict=True, ge=0, le=15, description="Zero-based sixteenth-note onset")
+    duration: int = Field(strict=True, ge=1, le=16, description="Length in sixteenth-note steps")
+
+
+class PatternTrackV2(PatternTrack):
+    steps: list[Annotated[bool, Field(strict=True)]] = Field(min_length=16, max_length=16)
+    notes: list[MusicalNote] = Field(max_length=128)
+
+    @model_validator(mode="after")
+    def validate_notes(self):
+        self.instrument = self.instrument.strip().lower()
+        if self.instrument not in PATTERN_INSTRUMENTS:
+            raise ValueError("Unsupported instrument")
+        if self.instrument not in MELODIC_INSTRUMENTS:
+            if self.notes:
+                raise ValueError("Percussion tracks must have empty notes")
+            return self
+        positions = set()
+        for note in self.notes:
+            if note.start + note.duration > 16:
+                raise ValueError("Notes must end within the bar")
+            key = (note.pitch, note.start)
+            if key in positions:
+                raise ValueError("Duplicate note onset and pitch")
+            positions.add(key)
+        if self.steps != [any(note.start == step for note in self.notes) for step in range(16)]:
+            raise ValueError("Melodic steps must match note onsets")
+        return self
+
+
+class MusicalPatternV2(APIModel):
+    schema_version: Literal["2.0"]
+    tempo: float = Field(ge=30, le=300)
+    step_count: Literal[16] = 16
+    tracks: list[PatternTrackV2] = Field(min_length=1, max_length=8)
+    recordings: list[Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]] = Field(
+        default_factory=list, max_length=4, exclude_if=lambda value: not value)
+
+
+    @model_validator(mode="after")
+    def unique_instruments(self):
+        if len(set(self.recordings)) != len(self.recordings):
+            raise ValueError("Duplicate recordings")
+        instruments = [track.instrument for track in self.tracks]
+        if len(set(instruments)) != len(instruments):
+            raise ValueError("Duplicate instrument tracks")
+        return self
+
+
+Pattern = Union[MusicalPattern, MusicalPatternV2]
+_pattern_adapter = TypeAdapter(Pattern)
+
+
+def parse_musical_pattern(value):
+    return _pattern_adapter.validate_python(value)
+
+
 class PromptAssignment(APIModel):
     kind: Literal["prompt"] = "prompt"
     chain_id: Identifier
@@ -126,7 +189,7 @@ class PatternAssignment(APIModel):
     chain_id: Identifier
     round: int = Field(ge=2)
     previous_version_id: Identifier
-    pattern: MusicalPattern
+    pattern: Pattern
 
 class AssignmentResponse(APIModel):
     assignment: Annotated[Union[PromptAssignment, PatternAssignment], Field(discriminator="kind")]
@@ -135,7 +198,7 @@ class SubmitPatternRequest(APIModel):
     chain_id: Identifier
     expected_round: int = Field(ge=1)
     submission_id: Identifier = Field(description="Client-generated unique ID retained across retries; conflicting reuse is rejected.")
-    pattern: MusicalPattern
+    pattern: Pattern
 
 class AdvanceRoundRequest(APIModel):
     expected_round: int = Field(ge=1)
@@ -150,7 +213,7 @@ class StageResult(APIModel):
     round: int = Field(ge=1)
     player_id: Identifier
     player_name: str
-    pattern: MusicalPattern
+    pattern: Pattern
     automatically_generated: bool = False
 
 class ChainResult(APIModel):
