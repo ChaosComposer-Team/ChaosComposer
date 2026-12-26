@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
+import { insertPercussionPreset, PERCUSSION_PRESETS } from './presets'
 import PianoRoll from './PianoRoll'
 import { SequencerPlayer } from './audio'
 import {
@@ -218,6 +219,15 @@ export default function BeatSequencer({
         </select>
       </label>}
 
+      <label className="add-instrument">Add percussion preset
+        <select aria-label="Add percussion preset" value="" disabled={locked || importing} onChange={event => {
+          updatePattern(insertPercussionPreset(pattern,event.target.value as keyof typeof PERCUSSION_PRESETS))
+          setMessage('Percussion added without replacing existing notes.')
+        }}>
+          <option value="" disabled>Choose a rhythm</option>
+          {Object.keys(PERCUSSION_PRESETS).map(preset => <option key={preset}>{preset}</option>)}
+        </select>
+      </label>
       <PianoRoll pattern={pattern} locked={locked || importing} activeStep={activeStep}
         onChange={updatePattern} onPreview={(instrument,pitch) => {
           void playerRef.current?.preview(instrument,pitch).catch(() => setError('Note added, but preview failed.'))
