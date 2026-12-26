@@ -156,9 +156,14 @@ class MusicalPatternV2(APIModel):
     tempo: float = Field(ge=30, le=300)
     step_count: Literal[16] = 16
     tracks: list[PatternTrackV2] = Field(min_length=1, max_length=8)
+    recordings: list[Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]] = Field(
+        default_factory=list, max_length=4, exclude_if=lambda value: not value)
+
 
     @model_validator(mode="after")
     def unique_instruments(self):
+        if len(set(self.recordings)) != len(self.recordings):
+            raise ValueError("Duplicate recordings")
         instruments = [track.instrument for track in self.tracks]
         if len(set(instruments)) != len(instruments):
             raise ValueError("Duplicate instrument tracks")

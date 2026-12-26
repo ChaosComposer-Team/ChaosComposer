@@ -15,3 +15,18 @@ pitch changes from legacy 1.0 step arrays: legacy melodic hits use fixed
 instrument pitches. Analysis should compare notes by instrument, pitch and
 start and detect duration changes separately. A track with no active notes
 or hits is silent. Playback uses a shared sixteenth-note clock.
+
+## Optional recordings (AD4)
+A v2 pattern may also contain a unique `recordings` array of up to four
+32-character lowercase hex IDs. A recording is separate musical material,
+not a pitch event. The client records at most ten seconds and caps uploads
+at 2 MiB. Server checks container signature and byte size, not codec duration.
+Configure a private Azure Blob container with RECORDINGS_BLOB_ENDPOINT
+(https://ACCOUNT.blob.core.windows.net) and RECORDINGS_BLOB_CONTAINER.
+Grant the Function App managed identity Storage Blob Data Contributor scoped
+to that container. Local development uses Azure CLI identity. Apply a blob
+lifecycle expiration policy appropriate for coursework data, including
+unsubmitted uploads; do not enable public access. Existing rooms and games
+without recordings need no new configuration. IDs remain scoped to the
+assigned chain and authenticated room members. No recording recognition
+or transcription is performed.
