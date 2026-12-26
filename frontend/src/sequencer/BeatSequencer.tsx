@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import { insertPercussionPreset, PERCUSSION_PRESETS } from './presets'
 import VoiceRecorder from './VoiceRecorder'
@@ -43,7 +43,37 @@ export default function BeatSequencer({
   const [importing, setImporting] = useState(false)
   const playerRef = useRef<SequencerPlayer | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
+  const sequencerRef = useRef<HTMLElement | null>(null)
   const tempoInvalid = tempoDraft.trim() === '' || !isValidTempo(Number(tempoDraft))
+
+  const canPlay = playback === 'stopped' && !importing && !tempoInvalid
+
+  const handlePlaybackShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key !== ' ' || event.defaultPrevented || event.isComposing ||
+        event.altKey || event.ctrlKey || event.metaKey) return
+
+    const target = event.target
+    if (!(target instanceof Element) ||
+        (target !== document.body && !sequencerRef.current?.contains(target))) return
+
+    const gridButton = target.closest('.grid-scroll button.step')
+    const control = target.closest('button, input, select, textarea, a, summary, audio, video, [contenteditable]')
+    if (event.shiftKey ? !gridButton : control) return
+    if (playback === 'stopped' && !canPlay) return
+
+    event.preventDefault()
+    if (event.repeat) return
+    if (playback === 'stopped') void play()
+    else playerRef.current?.stop()
+  })
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      handlePlaybackShortcut(event)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   useEffect(() => {
     const player = new SequencerPlayer(setActiveStep, () => setPlayback('stopped'))
@@ -179,7 +209,7 @@ export default function BeatSequencer({
   }
 
   return (
-    <section className="sequencer" aria-labelledby="sequencer-title">
+    <section ref={sequencerRef} className="sequencer" aria-labelledby="sequencer-title">
       <div className="sequencer-heading">
         <div>
           <h1 id="sequencer-title">Beat sequencer</h1>
@@ -203,10 +233,11 @@ export default function BeatSequencer({
       <div className="transport">
         <div className="playback-controls">
           <button className="primary" onClick={() => void play()}
-            disabled={playback !== 'stopped' || importing || tempoInvalid}>
+            disabled={!canPlay} aria-keyshortcuts="Space Shift+Space">
             {playback === 'starting' ? 'Starting…' : 'Play'}
           </button>
-          <button onClick={() => playerRef.current?.stop()} disabled={playback === 'stopped'}>Stop</button>
+          <button onClick={() => playerRef.current?.stop()} disabled={playback === 'stopped'}
+            aria-keyshortcuts="Space Shift+Space">Stop</button>
         </div>
         <div className="tempo-control">
           <label htmlFor="tempo">Tempo <span>BPM</span></label>
@@ -221,6 +252,7 @@ export default function BeatSequencer({
         </span>
       </div>
 
+      <p>Space plays or stops. On a grid button, use Shift + Space for playback.</p>
       <div className="grid-scroll" tabIndex={0} role="region" aria-label="Beat grid, scroll horizontally on small screens">
         <table className="beat-grid">
           <caption>Toggle steps to add or remove a note. Each group of four steps is one beat.</caption>
