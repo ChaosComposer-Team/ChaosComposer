@@ -21,7 +21,7 @@ Contract tests must be written solely against this specification without inspect
 - When the host starts a game with `game_mode == "ai_secret"`:
   1. The backend calls the secret challenge generator with `(count=len(players), theme=challenge_theme)`.
   2. The generator must return `count` distinct, non-empty prompt strings. If the generator fails or returns invalid/duplicate prompts, the room must remain in `lobby` and return HTTP `503`.
-  3. One chain is created per player with its generated secret prompt.
+  3. One chain is created per player with its generated secret prompt. Chain IDs are unique to each start attempt, so a retried start uses one consistent set.
   4. The game transitions **directly** from `lobby` to `composing` (`status == "composing"`, `current_round == 1`, `total_rounds == relay_circles * len(players)`), skipping `prompt_submission`.
 - **Secrecy rules:**
   - `SessionState` (`GET /api/sessions/{code}` and `POST /api/sessions/{code}/start`) must **never** contain any generated prompt text.
@@ -37,7 +37,7 @@ Contract tests must be written solely against this specification without inspect
 ### 2.1 Test Harness Wiring
 - Same repository wiring as P1 (`function_app.get_room_repository`, `function_app.get_gameplay_room_repository` -> shared `InMemoryRoomRepository`, `function_app.get_chain_repository` -> `InMemoryChainRepository`).
 - **Prompt generator hook:** `function_app.get_secret_challenge_generator()` returns a callable `(count: int, theme: str | None) -> list[str]`.
-  - By default, it returns a built-in mock generator that produces `count` distinct non-empty prompts (reflecting `theme` if given).
+  - By default, it returns `ai_prompts.generate_secret_challenges`, which uses the shared AI service and falls back to ready-made prompts if AI fails (see [ai-prompts.md](ai-prompts.md)). `503` is then a last resort.
   - Tests may monkeypatch `function_app.get_secret_challenge_generator` to return a custom/spy callable or raise an error.
 
 ### 2.2 Updated Endpoints & Schemas
@@ -57,7 +57,7 @@ Contract tests must be written solely against this specification without inspect
      - `"game_mode": "player_created" | "ai_secret"`
      - `"challenge_theme": str | null`
      - When `game_mode == "ai_secret"`: `status == "composing"`, `current_round == 1`, `total_rounds == relay_circles * len(players)`, `round_deadline != null`.
-   - `422`: invalid `game_mode` or `challenge_theme` > 100 chars.
+   - `422`: invalid `game_mode`, `challenge_theme` > 100 chars, or a theme rejected by prompt moderation (once implemented).
    - `503`: secret challenge generator unavailable / failed (room stays in `lobby`).
 
 2. **`function_app.get_session`** — `GET /api/sessions/{session_code}`

@@ -70,6 +70,12 @@ objects to additional properties. Use Pydantic validators for domain
 constraints that Azure's schema subset cannot express. See the
 [structured output schema rules](https://learn.microsoft.com/en-us/azure/ai-services/openai/how-to/structured-outputs#supported-schemas-and-limitations).
 
+## Prompt ideas and secret challenges
+
+Prompt suggestions and AI-hosted secret challenges are implemented in
+`backend/ai_prompts.py`. See [ai-prompts.md](ai-prompts.md) for the interface,
+fallback, privacy rules and moderation hook.
+
 ## Azure OpenAI setup
 
 The service uses Azure OpenAI v1 Chat Completions and Embeddings. The project
