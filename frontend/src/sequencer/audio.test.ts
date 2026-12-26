@@ -178,3 +178,24 @@ describe('audio scheduling and lifecycle', () => {
     expect(context.close).toHaveBeenCalledOnce()
   })
 })
+
+it('schedules pitched chords with individual frequencies and lengths', async () => {
+  vi.stubGlobal('AudioContext', FakeContext)
+  vi.useFakeTimers()
+  vi.setSystemTime(0)
+  const player = new SequencerPlayer(() => {}, () => {})
+  try {
+    const pattern = createPattern()
+    pattern.schema_version = '2.0'
+    pattern.tracks = [{instrument:'synth', steps:[true,...Array(15).fill(false)], notes:[
+      {pitch:69,start:0,duration:4}, {pitch:81,start:0,duration:2},
+    ]}]
+    await player.start(pattern)
+    const sources = FakeContext.latest.sources
+    expect(sources).toHaveLength(2)
+    expect(sources[0].frequency.setValueAtTime).toHaveBeenCalledWith(440, 0.03)
+    expect(sources[1].frequency.setValueAtTime).toHaveBeenCalledWith(880, 0.03)
+    expect(sources[0].stop).toHaveBeenCalledWith(0.53)
+    expect(sources[1].stop).toHaveBeenCalledWith(0.28)
+  } finally { player.dispose(); vi.useRealTimers(); vi.unstubAllGlobals() }
+})
