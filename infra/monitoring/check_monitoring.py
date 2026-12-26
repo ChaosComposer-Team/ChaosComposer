@@ -2,10 +2,11 @@
 
 python infra/monitoring/check_monitoring.py [--timespan P7D]
 
-1. Runs every query in queries/ and alerts/ against the real Application Insights data.
+1. Runs every query in queries/ and optional-paid-log-alerts/ against the real Application Insights data.
 2. Runs the parsing and alert logic on synthetic rows, using the real query engine.
    Nothing is written to Azure.
 3. Confirms that every platform metric in the workbook and alert rules exists.
+4. Counts the alert rules in the subscription against the free metric time series.
 """
 
 import argparse
@@ -28,6 +29,9 @@ SAMPLES = (ROOT / "telemetry_samples.txt").read_text(encoding="utf-8").splitline
     "queue_job job_type=evaluation job_id=9cef687e-09dc-471e-bfd8-cf70e5dfcf23 outcome=succeeded "
     "attempt=2 queue_ms=1200 duration_ms=2500",
 ]
+# Redacted Cosmos DB records, produced by the real SDK in backend/tests/test_log_redaction.py.
+COSMOS_SAMPLES = json.loads((ROOT / "cosmos_log_samples.json").read_text(encoding="utf-8"))
+FREE_METRIC_SERIES = 10
 
 
 def az(*args: str) -> str:
@@ -54,8 +58,8 @@ def run_query(token: str, resource_id: str, query: str, timespan: str) -> list[d
     return [dict(zip(names, row)) for row in table["rows"]]
 
 
-def synthetic_traces() -> str:
-    rows = ",\n".join(f'datetime(2026-12-26), {json.dumps(line)}, "op1", "sample", 1' for line in SAMPLES)
+def synthetic_traces(lines: list[str] = SAMPLES) -> str:
+    rows = ",\n".join(f'datetime(2026-12-26), {json.dumps(line)}, "op1", "sample", 1' for line in lines)
     return ("let traces = datatable(timestamp:datetime, message:string, operation_Id:string, "
             f"operation_Name:string, itemCount:int)[\n{rows}];\n")
 
@@ -83,10 +87,12 @@ def query_text(path: str) -> str:
 def contract_checks() -> list[tuple[str, str, object]]:
     """(name, query, predicate over the returned rows)"""
     traces, ai = synthetic_traces(), lambda n: query_text(f"queries/{n}")
+    cosmos = synthetic_traces(COSMOS_SAMPLES)
+    one_request = synthetic_requests(1).replace("tostring(i)", "'op1'")
 
     def alert(name: str, fires: bool, *setup: str):
         label = f"alert {name} {'fires' if fires else 'stays quiet'}"
-        return label, "".join(setup) + query_text(f"alerts/{name}"), lambda rows: bool(rows) is fires
+        return label, "".join(setup) + query_text(f"optional-paid-log-alerts/{name}"), lambda rows: bool(rows) is fires
 
     return [
         ("ai_summary parses requests", traces + ai("ai_summary"), lambda rows: {
@@ -101,6 +107,16 @@ def contract_checks() -> list[tuple[str, str, object]]:
         ("queue_jobs parses proposed contract", traces + ai("queue_jobs"), lambda rows: [
             (r["JobType"], r["Outcome"], r["Retries"], r["P95WaitMs"]) for r in rows
         ] == [("evaluation", "succeeded", 1, 1200)]),
+        ("cosmos_by_function works after redaction", cosmos + ai("cosmos_by_function"), lambda rows: [
+            (r["Function"], r["Calls"], r["RequestUnits"], r["P95ServerMs"]) for r in rows
+        ] == [("sample", 2, 1.4, 21.3)]),
+        ("cosmos_errors works after redaction", cosmos + ai("cosmos_errors"), lambda rows: [
+            (r["Status"], r["Meaning"], r["Calls"]) for r in rows] == [(429, "Throttled", 1)]),
+        ("operation_trace works after redaction",
+         cosmos + one_request + ai("operation_trace").replace('operation = ""', 'operation = "op1"'),
+         lambda rows: {(r["Kind"], r["Detail"]) for r in rows} == {
+             ("request", "get_session returned 200"), ("http out", "GET example.documents.azure.com"),
+             ("http in", "status 200, 1.05 RU"), ("http in", "status 429, 0.38 RU")}),
         alert("api_server_errors", True, synthetic_requests(100, errors=5)),
         alert("api_server_errors", False, synthetic_requests(100, errors=4)),
         alert("api_server_errors", False, synthetic_requests(200, errors=5)),
@@ -123,10 +139,29 @@ def used_metrics() -> set[tuple[str, str]]:
         if item["type"] == 10:
             for entry in item["content"]["metrics"]:
                 metrics.add((entry["namespace"], entry["metric"].rsplit("-", 1)[1]))
-    alerts = (ROOT / "alerts.bicep").read_text(encoding="utf-8")
+    alerts = (ROOT / "free-alerts.bicep").read_text(encoding="utf-8")
     for namespace, name in re.findall(r"namespace: '([^']+)'\s+metric: '([^']+)'", alerts):
         metrics.add((namespace.lower(), name))
     return metrics
+
+
+def monitored_series(rule: dict) -> int:
+    """Time series in one metric alert rule. Wildcards and exclusions are unbounded."""
+    properties, total = rule["properties"], 0
+    for criterion in properties["criteria"].get("allOf", []):
+        series = len(properties["scopes"])
+        for dimension in criterion.get("dimensions") or []:
+            if dimension["operator"] != "Include" or "*" in dimension["values"]:
+                return 10_000
+            series *= len(dimension["values"])
+        total += series
+    return total
+
+
+def alert_rules(kind: str, version: str) -> list[dict]:
+    subscription = az("account", "show", "--query", "id", "-o", "tsv")
+    url = f"https://management.azure.com/subscriptions/{subscription}/providers/Microsoft.Insights/{kind}"
+    return json.loads(az("rest", "--method", "get", "--url", f"{url}?api-version={version}", "-o", "json"))["value"]
 
 
 def main() -> int:
@@ -158,7 +193,7 @@ def main() -> int:
             except (ValueError, OSError) as exc:
                 return exc
 
-    paths = sorted(ROOT.glob("queries/*.kql")) + sorted(ROOT.glob("alerts/*.kql"))
+    paths = sorted(ROOT.glob("queries/*.kql")) + sorted(ROOT.glob("optional-paid-log-alerts/*.kql"))
     checks = contract_checks()
     with ThreadPoolExecutor(max_workers=4) as pool:
         live = pool.map(lambda path: attempt(path.read_text(encoding="utf-8"), args.timespan), paths)
@@ -177,6 +212,12 @@ def main() -> int:
         ))), types)))
         for namespace, name in sorted(metrics):
             report("metric", f"{namespace}/{name}", "exists" if name in definitions[namespace] else "FAIL not defined")
+
+    series = sum(monitored_series(rule) for rule in alert_rules("metricAlerts", "2018-03-01"))
+    over = "FAIL " if series > FREE_METRIC_SERIES else ""
+    report("alerts", "metric time series in subscription", f"{over}{series} of {FREE_METRIC_SERIES} free")
+    report("alerts", "activity log rules (free)", str(len(alert_rules("activityLogAlerts", "2020-10-01"))))
+    report("alerts", "log search rules (paid)", str(len(alert_rules("scheduledQueryRules", "2023-12-01"))))
 
     print(f"\n{failures} failure(s)")
     return 1 if failures else 0

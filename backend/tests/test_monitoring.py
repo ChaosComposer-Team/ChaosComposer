@@ -15,7 +15,7 @@ from ai_service import AIRequestError, AIResponseError, AITimeoutError, get_ai_s
 from test_ai_service import INVOCATION_ID, PRIVATE_TEXT, azure, chat, settings  # noqa: F401
 
 MONITORING = Path(__file__).resolve().parents[2] / "infra" / "monitoring"
-QUERY_FILES = sorted(MONITORING.glob("queries/*.kql")) + sorted(MONITORING.glob("alerts/*.kql"))
+QUERY_FILES = sorted(MONITORING.glob("queries/*.kql")) + sorted(MONITORING.glob("optional-paid-log-alerts/*.kql"))
 SAMPLES = (MONITORING / "telemetry_samples.txt").read_text(encoding="utf-8").splitlines()
 
 
@@ -98,9 +98,30 @@ def test_workbook_is_generated_from_the_queries_and_has_no_resource_ids(builder)
     assert set(re.findall(r"__[A-Z_]+_ID__", text)) <= set(re.findall(r"__[A-Z_]+_ID__", bicep))
 
 
-def test_alert_template_uses_every_alert_query_and_no_default_recipient():
-    bicep = (MONITORING / "alerts.bicep").read_text(encoding="utf-8")
-    used = set(re.findall(r"loadTextContent\('alerts/(\w+)\.kql'\)", bicep))
-    assert used == {path.stem for path in MONITORING.glob("alerts/*.kql")}
+def test_free_alerts_cannot_create_billable_rules_or_exceed_the_allowance():
+    bicep = (MONITORING / "free-alerts.bicep").read_text(encoding="utf-8")
+    assert set(re.findall(r"^resource \w+ '([^@']+)@", bicep, re.M)) == {
+        "Microsoft.Insights/metricAlerts", "Microsoft.Insights/activityLogAlerts",
+    }
+    assert set(re.findall(r"criterionType: '(\w+)'", bicep)) == {"StaticThresholdCriterion"}
+    # One time series per condition: a single resource, and exactly one value per dimension.
+    dimensions = re.findall(r"dimensions: \[(.*)\]", bicep)
+    assert len(dimensions) == len(re.findall(r"^\s+metric: '", bicep, re.M)) == 8
+    for dimension in filter(None, dimensions):
+        assert re.fullmatch(r"\{ name: '[\w/]+', operator: 'Include', values: \['\w+'\] \}", dimension)
+    assert "scopes: [alert.resourceId]" in bicep
+
+
+@pytest.mark.parametrize("name", ["free-alerts", "optional-paid-log-alerts"])
+def test_alert_templates_have_no_default_recipient(name):
+    bicep = (MONITORING / f"{name}.bicep").read_text(encoding="utf-8")
     assert "param actionGroupIds array = []" in bicep
+    assert "actionGroups@" not in bicep
     assert "/subscriptions/" not in bicep
+
+
+def test_paid_alerts_need_explicit_acceptance():
+    bicep = (MONITORING / "optional-paid-log-alerts.bicep").read_text(encoding="utf-8")
+    assert "@allowed([true])\nparam acceptMonthlyCharges bool\n" in bicep.replace("\r\n", "\n")
+    used = set(re.findall(r"loadTextContent\('optional-paid-log-alerts/(\w+)\.kql'\)", bicep))
+    assert used == {path.stem for path in MONITORING.glob("optional-paid-log-alerts/*.kql")}

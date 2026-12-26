@@ -2,8 +2,8 @@
 
 ChaosComposer uses the Application Insights resource that already belongs to
 the Function App, its Log Analytics workspace, and Azure Monitor platform
-metrics. Monitoring adds one free resource, an Azure Monitor Workbook. The
-alert rules are ready as a template and have not been deployed.
+metrics. Monitoring adds an Azure Monitor Workbook and 12 alert rules, all free.
+Four paid log alerts are kept as an optional template and are not deployed.
 
 ```text
 Function App ── requests, traces, exceptions, host counters ──> Application Insights ─┐
@@ -14,11 +14,14 @@ Cosmos DB, SignalR, Storage, Azure OpenAI ── platform metrics ──> Azure 
 | Path | Purpose |
 | --- | --- |
 | `infra/monitoring/queries/*.kql` | Diagnostic queries. They also run as they are in the portal's Logs page. |
-| `infra/monitoring/alerts/*.kql` | Alert conditions. Each returns a row only when its threshold is breached. |
+| `infra/monitoring/optional-paid-log-alerts/*.kql` | Conditions of the paid alerts. Each returns a row only when its threshold is breached. |
 | `infra/monitoring/build_workbook.py` | Layout. Generates `workbook.json` from the queries. |
-| `infra/monitoring/workbook.bicep`, `alerts.bicep` | Deployment templates. They reference existing resources by name. |
-| `infra/monitoring/check_monitoring.py` | Read-only check of queries, alert logic and metric names against Azure. |
+| `infra/monitoring/workbook.bicep`, `free-alerts.bicep` | Deployed templates. They reference existing resources by name. |
+| `infra/monitoring/optional-paid-log-alerts.bicep` | Paid log alerts. Not deployed. |
+| `infra/monitoring/check_monitoring.py` | Read-only check of queries, alert logic, metric names and free alert allowance against Azure. |
 | `infra/monitoring/telemetry_samples.txt` | Exact log lines shared by the unit tests and the live check. |
+| `infra/monitoring/cosmos_log_samples.json` | The same for redacted Cosmos DB records. |
+| `backend/log_redaction.py` | Removes room codes from Azure SDK logs. |
 
 ## Dashboard
 
@@ -104,11 +107,14 @@ python infra/monitoring/build_workbook.py
 python infra/monitoring/check_monitoring.py --timespan P7D
 az deployment group what-if -g rg-groupt-chaoscomposer-dev -f infra/monitoring/workbook.bicep
 az deployment group create -g rg-groupt-chaoscomposer-dev -f infra/monitoring/workbook.bicep
+az deployment group what-if -g rg-groupt-chaoscomposer-dev -f infra/monitoring/free-alerts.bicep
+az deployment group create -g rg-groupt-chaoscomposer-dev -f infra/monitoring/free-alerts.bicep
 ```
 
-Repeating the deployment updates the same workbook. For another environment,
+Repeating a deployment updates the same resources. For another environment,
 pass the resource names as parameters. The subscription policy allows only
-certain regions, so the templates default to Germany West Central.
+certain regions, so the workbook and paid alerts default to Germany West Central.
+The free alert rules are global resources.
 
 `backend/tests/test_monitoring.py` checks offline that the service emits the
 sample lines, the queries use fields that exist, and `workbook.json` is current.
@@ -131,7 +137,7 @@ sample lines, the queries use fields that exist, and `workbook.json` is current.
 | `ai_rate_limit` | Azure OpenAI quota used up | Compare tokens with the quota in `docs/ai-infrastructure.md`. |
 | `authentication` or `configuration` outcome | AI settings or role | Follow `docs/ai-infrastructure.md`. |
 | Fallbacks rising, API healthy | AI is unavailable and the game is coping | No player outage. Check the reason. |
-| Game timer stopped | Host down, bad deployment or storage lock | Check recent deployments and host warnings. |
+| Functions stopped alert | Host down, bad deployment or storage lock | Check recent deployments and host warnings. |
 | SignalR quota near 100% | Free tier limit of 20 connections | Clients fall back to polling. Close old sessions. |
 
 Three details affect how the data should be read:
@@ -145,27 +151,109 @@ Three details affect how the data should be read:
 
 ## Alerts
 
-These rules are templates. Creating them needs Tharun's approval because log
-alerts are billed. They have no notification recipients by default and would
-appear only in Azure Monitor.
+### Free rules, deployed
 
-| Rule | Fires when, over 15 minutes | Reason |
+**No one is notified.** The rules have no action group, so a fired alert appears
+only in the portal under **Monitor > Alerts**. Someone has to look there.
+
+Metric rules run every 5 minutes over the last 15 minutes:
+
+| Rule (`chaoscomposer-...`) | Fires when | Series |
 | --- | --- | --- |
-| API server errors | At least 5 responses and 5% of responses are 5xx | Both limits stop one failure in a quiet period from firing. |
-| API latency | p95 above 2 s over at least 20 requests | Baseline p95 is about 250 ms. AI requests are excluded because they take seconds. |
-| Game timer stopped | Fewer than 30 successful runs | 60 are expected. This also detects a dead app when nobody is playing. |
-| AI failures | At least 3 and 20% of AI requests fail | Content filtering and operator probes are excluded. |
-| Cosmos DB throttling | More than 10 responses with status 429 | The SDK retries occasional 429s itself. |
-| Azure OpenAI rate limited | At least 3 responses with status 429 | Shows quota pressure, including calls that later succeed. |
-| SignalR connections | At least 80% of the quota | 16 of 20 connections leaves time to act. |
+| `api-unhandled-errors` | At least 5 HTTP 500 responses | 1 |
+| `api-dependency-errors` | At least 5 HTTP 503 responses, usually unavailable game storage | 1 |
+| `api-latency` | Average above 1 s over at least 20 responses with status 200 | 2 |
+| `functions-stopped` | Fewer than 30 executions of any function. The game timer alone should run 60 times. | 1 |
+| `cosmos-throttling` | More than 10 Cosmos DB responses with status 429 | 1 |
+| `openai-rate-limited` | At least 3 Azure OpenAI responses with status 429 | 1 |
+| `signalr-connections` | At least 80% of the connection quota, 16 of 20 | 1 |
+| **Total** | | **8 of 10 free** |
+
+Activity Log rules react to events and use no time series:
+
+| Rule (`chaoscomposer-...`) | Fires when |
+| --- | --- |
+| `function-app-changed` | The Function App is stopped or its configuration is written. Planned setting changes also fire it. |
+| `resource-deleted` | A main project resource or a role assignment is deleted. |
+| `deployment-failed` | A deployment to the resource group fails. |
+| `service-health` | Azure reports an incident, maintenance or required action in Germany West Central, Sweden Central or globally. It covers every service there, not only ours. |
+| `resource-health` | Azure reports a project resource as unavailable or degraded, and a user did not cause it. |
+
+Limits:
+
+- Firing has not been tested live. That would need a real fault or generated load.
+- The metric rules see less than the paid log rules. Latency is an average, not
+  p95, and it includes AI requests. Errors use a count, not a percentage, and
+  502 and 504 responses are not covered. AI failures other than rate limits
+  have no free rule.
+- A failing game timer is hidden if players generate 30 or more executions in the
+  window. If the platform stops sending the metric completely, the rule may not
+  fire, because missing data is not zero.
+- `Microsoft.ResourceHealth` is not registered in the subscription, and no Resource
+  Health event appeared in its Activity Log. That rule may stay silent until an
+  owner registers the provider.
+
+### Why they are free
+
+Checked on 26 December 2026:
+
+- The [Azure Monitor pricing page](https://azure.microsoft.com/pricing/details/monitor/)
+  includes 10 monitored metric time series per month. It states that Activity Log,
+  Service Health and Resource Health rules have no charge.
+- [Each combination of resource, condition and dimension value is one time series](https://learn.microsoft.com/azure/azure-monitor/alerts/alerts-metric-multiple-time-series-single-rule).
+  Every condition here has one resource and at most one fixed dimension value, so
+  the total cannot grow. Dynamic thresholds have no free allowance and are not used.
+- The subscription had no metric rules before, so 2 series remain. The pricing page
+  does not say whether the 10 are shared across a billing account. The billing
+  account we can see contains only this subscription. Usage in any account we
+  cannot see is unknown. Each series beyond 10 costs $0.10 a month.
+
+Run `check_monitoring.py` before adding a metric rule. It counts the time series in
+the whole subscription and fails above 10.
+
+### Notifications
+
+To notify someone, create an action group with their consent and pass its ID:
 
 ```bash
-az deployment group what-if -g rg-groupt-chaoscomposer-dev -f infra/monitoring/alerts.bicep
-az deployment group create -g rg-groupt-chaoscomposer-dev -f infra/monitoring/alerts.bicep
+az deployment group create -g rg-groupt-chaoscomposer-dev -f infra/monitoring/free-alerts.bicep \
+  -p actionGroupIds='["<action group resource ID>"]'
 ```
 
-The thresholds come from a small amount of coursework traffic. Review them
-after the load tests.
+Alerts and notifications are billed separately. Free amounts each month:
+
+| Type | Free | After that |
+| --- | --- | --- |
+| Email | 1,000 | $0.02 per 1,000 |
+| Azure mobile app push | 1,000 | $0.02 per 1,000 |
+| Webhook | 100,000 | Billed |
+| Secure webhook | Unclear: the pricing page says 1, the price list 1,000 | Billed |
+| SMS | None for UK numbers | $0.036 each |
+| Voice call | 10 | $0.02 each to UK numbers |
+
+Email or app push is the free choice for this project. Avoid SMS.
+
+### Optional paid log alerts, not deployed
+
+These are more precise than the free rules but cost about $0.50 each a month, $2.00
+in total. Tharun has decided not to activate them.
+
+| Rule (`chaoscomposer-log-...`) | Fires when, over 15 minutes |
+| --- | --- |
+| `api-server-errors` | At least 5 responses and 5% of responses are 5xx |
+| `api-latency` | p95 above 2 s over at least 20 requests, excluding AI requests |
+| `game-timer-stopped` | Fewer than 30 successful timer runs |
+| `ai-failures` | At least 3 and 20% of AI requests fail, excluding content filtering and probes |
+
+The template refuses to deploy unless the cost is accepted explicitly:
+
+```bash
+az deployment group what-if -g rg-groupt-chaoscomposer-dev \
+  -f infra/monitoring/optional-paid-log-alerts.bicep -p acceptMonthlyCharges=true
+```
+
+All thresholds come from a small amount of coursework traffic. Review them after
+the load tests.
 
 ## Cost and sampling
 
@@ -175,8 +263,9 @@ on 26 December 2026, in US dollars before tax.
 | Item | Monthly cost |
 | --- | --- |
 | Workbook and platform metrics | No charge |
-| 4 log alerts, checked every 15 minutes | 4 x $0.50 = $2.00 |
-| 3 metric alerts, one time series each | $0 within the first 10 series, then $0.10 each |
+| 5 Activity Log, Service Health and Resource Health alerts | No charge |
+| 7 metric alerts, 8 time series | $0 within the first 10 series, then $0.10 each |
+| Optional: 4 log alerts, every 15 minutes | Not deployed. 4 x $0.50 = $2.00 |
 | Log ingestion | First 5 GB free per billing account, then $2.99 per GB |
 
 - An idle day ingests about 105 MB, or 3.2 GB in a 30-day month. Most of it
@@ -184,8 +273,6 @@ on 26 December 2026, in US dollars before tax.
   about 63% of the free allowance before anyone plays.
 - The same timer accounts for about 96% of the request units logged so far. A
   longer interval would reduce both costs but delay expired rounds.
-- Checking log alerts every 15 minutes costs a third of the 5-minute price.
-  Detection can therefore take up to 15 minutes longer.
 - `backend/host.json` keeps every request and samples other telemetry when an
   instance sends a lot of it. Request counts and percentiles stay exact. Counts
   from logs use `sum(itemCount)` and become estimates under load. No sampling
@@ -195,12 +282,28 @@ on 26 December 2026, in US dollars before tax.
 
 Actual spending is in Cost Management. Filter it by the resource group.
 
-**Room codes in logs.** The Azure SDK's Cosmos DB log lines include the partition
-key, which is the room code. They contain no player tokens, prompts or
-request bodies. The workbook hides these headers, but anyone with log access can
-read them. Raising the `azure` logger to WARNING would remove them and most of
-the ingestion, but also the per-function request units and Cosmos DB trace
-steps. The team should decide this before wider use.
+## Room codes in logs
+
+The room code is the Cosmos DB partition key, and the Azure SDK logs that header
+with every request. `backend/log_redaction.py` replaces the value with `REDACTED`
+before the record leaves the Python worker. Status, request units, duration,
+activity ID, method and URL are unchanged, so per-function cost and performance
+data still work. `pattern_store.py` installs the filter when it creates the client.
+
+| Location | State |
+| --- | --- |
+| Partition key header in Azure SDK log records | Redacted once this branch is deployed. The live app still logs it. |
+| `requests.url`, `HttpPath` and `url.path` for `/api/sessions/<code>` routes | **Not redacted.** The Functions host writes these outside Python. |
+| Records already stored | Unchanged until their retention period ends. |
+
+So room codes will still be in Application Insights after deployment, and anyone
+with log access can read them. Removing them from request records would need a
+different route design or an ingestion-time transformation. No other location was
+found in a 30-day search of logs, exceptions, custom metrics and request fields.
+The SDK records contain no player tokens, prompts or request bodies.
+
+If the Azure SDK's Cosmos DB diagnostics logging is ever enabled, test this again,
+because it logs in a different way.
 
 ## Load tests
 
@@ -246,8 +349,10 @@ managed identity access; and keeping private data out of telemetry.
 | Azure OpenAI | Measured from operator and developer probes only. No player traffic yet. |
 | AI retries, rate limits, fallbacks | Empty in Azure. Parsing was checked with synthetic lines in the real query engine. |
 | `feature` label | Pending deployment of this branch. Existing records show `unspecified`. |
+| Room code redaction | Pending deployment of this branch. Tested with the real SDK logging policy, and its output with the real query engine. |
 | Queue jobs | Pending Earl's integration. |
 | Cosmos DB normalised RU and throttled percentage, Azure OpenAI time to response | Defined by Azure but returned no data points here, so they are not used. |
 | Function App and plan CPU | Unavailable: reported 0 or no data. |
 | Workbook | Deployed. Every query and metric in it ran without errors. Its appearance in the portal has not been checked. |
-| Alerts | Validated and previewed. Not deployed. Each log condition was tested on both sides of its threshold with synthetic rows. |
+| Free alerts | Deployed: 12 rules, 8 time series, no recipients. Firing has not been tested. |
+| Paid log alerts | Validated only. Not deployed. Each condition was tested on both sides of its threshold with synthetic rows. |
