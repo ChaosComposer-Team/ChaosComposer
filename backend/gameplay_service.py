@@ -6,6 +6,7 @@ import hmac
 import json
 from threading import Lock
 from typing import Any, Protocol
+from uuid import uuid4
 
 from azure.core import MatchConditions
 from azure.cosmos.exceptions import (
@@ -15,6 +16,7 @@ from azure.cosmos.exceptions import (
 import azure.functions as func
 from pydantic import ValidationError
 
+from ai_prompts import suggest_prompts
 from game.lifecycle import (
     MIN_PLAYERS,
     allowed_relay_circles,
@@ -40,6 +42,7 @@ from models import (
     StartGameRequest,
     AdvanceRoundRequest,
     SubmitPromptRequest,
+    PromptSuggestionsRequest,
     MusicalPattern,
     PatternTrack,
 )
@@ -56,6 +59,7 @@ from pattern_store import (
     record_pattern_submission,
     create_chain_document,
 )
+from prompt_moderation import is_prompt_allowed
 
 
 class StaleRoomError(ConflictError):
@@ -642,7 +646,7 @@ _MOCK_SECRET_PROMPTS = (
 
 
 def default_secret_challenge_generator(count: int, theme: str | None) -> list[str]:
-    """Mock secret challenge generator used until Tharun's shared AI service is integrated."""
+    """Deterministic offline generator for load tests. The app uses ai_prompts instead."""
     if theme:
         motifs = (
             "dawn awakening",
@@ -703,6 +707,8 @@ def execute_start_game(
     if start_request.game_mode == GameMode.ai_secret:
         if chain_repo is None:
             return json_error("storage_unavailable", "Chain storage unavailable.", 503)
+        if theme and not is_prompt_allowed(theme):
+            return json_error("prompt_not_allowed", "Choose a different challenge theme.", 422)
         generator = secret_challenge_generator or default_secret_challenge_generator
         try:
             prompts = list(generator(len(players), theme))
@@ -713,9 +719,14 @@ def execute_start_game(
             return json_error("ai_unavailable", "Secret challenge generator returned invalid prompts.", 503)
 
         chain_ids: list[str] = []
+        # Chains are saved before the room. IDs unique to this attempt mean that a retried or
+        # concurrent start cannot collide with, or reuse, prompts from an uncommitted attempt.
+        # Only the chain IDs in the conditionally saved room are ever read by the game.
+        attempt_id = uuid4().hex[:8]
+        prefix = "" if game_state.game_number <= 1 else f"g{game_state.game_number}_"
         try:
             for pid, prompt in zip(game_state.player_order, cleaned_prompts):
-                chain_id = f"chain_{pid}" if game_state.game_number <= 1 else f"g{game_state.game_number}_chain_{pid}"
+                chain_id = f"{prefix}chain_{pid}_{attempt_id}"
                 create_chain_document(chain_repo, session_code, chain_id, prompt, automatically_generated=True)
                 chain_ids.append(chain_id)
         except CosmosStoreError:
@@ -893,6 +904,8 @@ def execute_submit_prompt(
                 return json_error("conflict", "Prompts can only be submitted during prompt_submission.", 409)
             if deadline_expired(game, datetime.now(timezone.utc)):
                 return json_error("conflict", "Prompt deadline has passed.", 409)
+            if not is_prompt_allowed(prompt):
+                return json_error("prompt_not_allowed", "Choose a different prompt.", 422)
             try:
                 chain = create_chain_document(chain_repo, session_code, chain_id, prompt)
             except ConflictError:
@@ -912,3 +925,48 @@ def execute_submit_prompt(
         return json_error("conflict", str(exc), 409)
     except CosmosStoreError:
         return json_error("storage_unavailable", "Game storage unavailable.", 503)
+
+
+def execute_suggest_prompts(
+    req: func.HttpRequest,
+    session_code: str,
+    room_repo: RoomRepository,
+    correlation_id: str,
+) -> func.HttpResponse:
+    """Generate prompt ideas for one player without changing any game state."""
+    try:
+        request = PromptSuggestionsRequest.model_validate(req.get_json())
+    except (ValueError, ValidationError):
+        return json_error(
+            "invalid_req",
+            "Choose a valid mode and prompt type. Guided mode needs 1-200 characters of guidance.",
+            422,
+        )
+
+    try:
+        room_doc = room_repo.get_room(session_code)
+    except CosmosStoreError:
+        return json_error("storage_unavailable", "Game storage unavailable.", 503)
+    if room_doc is None:
+        return json_error("not_found", "Room not found.", 404)
+    auth = authenticate_player(req, room_doc)
+    if isinstance(auth, func.HttpResponse):
+        return auth
+    player_id, _ = auth
+    game = room_doc_to_game_state(room_doc)
+    # Only a player who still owes a prompt can use AI quota.
+    if (
+        game.phase != GamePhase.PROMPT_SUBMISSION
+        or player_id in game.prompt_chain_ids
+        or deadline_expired(game, datetime.now(timezone.utc))
+    ):
+        return json_error("conflict", "Prompt ideas are only available before you submit a prompt.", 409)
+    if player_id not in game.player_order:
+        return json_error("forbidden", "Player is not part of the active game roster.", 403)
+    if request.guidance and not is_prompt_allowed(request.guidance):
+        return json_error("prompt_not_allowed", "Try different guidance.", 422)
+
+    suggestions = suggest_prompts(request, correlation_id=correlation_id)
+    return func.HttpResponse(
+        suggestions.model_dump_json(), mimetype="application/json", headers={"Cache-Control": "no-store"},
+    )

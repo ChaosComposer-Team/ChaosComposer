@@ -5,7 +5,7 @@ Pattern format and instrument identifiers must be agreed with the sequencer owne
 """
 from enum import Enum
 from typing import Annotated, Literal, Union
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 from datetime import datetime
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=24)]
@@ -18,6 +18,11 @@ MAX_PLAYERS = 6
 MIN_RELAY_CIRCLES = 1
 MAX_RELAY_CIRCLES = 3
 MAX_CONTRIBUTIONS_PER_CHAIN = 12
+SUGGESTION_COUNT = 3
+MAX_IDEA_LENGTH = 120
+
+PromptCategory = Literal["song", "creative", "genre", "emotion", "scenario"]
+IdeaText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_IDEA_LENGTH)]
 
 class APIModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -104,6 +109,26 @@ class StartGameRequest(APIModel):
 
 class SubmitPromptRequest(APIModel):
     prompt: PromptText
+
+class PromptSuggestionsRequest(APIModel):
+    mode: Literal["random", "guided"] = Field(default="random", description="guided requires guidance; random does not accept it.")
+    category: Literal["any"] | PromptCategory = "any"
+    guidance: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
+    exclude: list[IdeaText] = Field(default=[], max_length=SUGGESTION_COUNT, description="Ideas just shown, to avoid repeating them.")
+
+    @model_validator(mode="after")
+    def _match_guidance_to_mode(self):
+        if (self.mode == "guided") != bool(self.guidance):
+            raise ValueError("Guided mode requires guidance and random mode does not accept it.")
+        return self
+
+class PromptIdea(APIModel):
+    text: IdeaText
+    category: PromptCategory
+
+class PromptSuggestionsResponse(APIModel):
+    suggestions: list[PromptIdea] = Field(min_length=SUGGESTION_COUNT, max_length=SUGGESTION_COUNT)
+    source: Literal["ai", "fallback"] = Field(description="fallback means ready-made ideas, not AI output.")
 
 class PatternTrack(APIModel):
     instrument: Identifier = Field(description="Agreed sequencer instrument ID, e.g. kick. No audio file required.")
