@@ -51,7 +51,7 @@ it('preserves Space on controls and plays with Shift+Space from a grid cell', as
   expect(cell.getAttribute('aria-pressed')).toBe('false')
 })
 
-it('paints crossed beat steps and keeps already active cells on', () => {
+it('adds or erases crossed beat steps based on the starting cell', () => {
   render(<BeatSequencer />)
   const cells = [1, 2, 3].map(step => screen.getByRole('button', { name: `Kick, step ${step}` }))
   const grid = screen.getByRole('region', { name: /Beat grid/ })
@@ -69,8 +69,15 @@ it('paints crossed beat steps and keeps already active cells on', () => {
     fireEvent.click(cells[0], { detail: 1 })
     expect(cells.map(cell => cell.getAttribute('aria-pressed'))).toEqual(['true', 'true', 'true'])
 
-    fireEvent.click(cells[0], { detail: 0 })
-    expect(cells[0].getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(cells[1], { detail: 0 })
+    expect(cells[1].getAttribute('aria-pressed')).toBe('false')
+
+    fireEvent.pointerDown(cells[0], { ...pointer, button: 0, clientX: 10 })
+    fireEvent.pointerMove(grid, { ...pointer, clientX: 90 })
+    fireEvent.pointerMove(grid, { ...pointer, clientX: 10 })
+    fireEvent.pointerUp(grid, { ...pointer, clientX: 90 })
+    fireEvent.click(cells[0], { detail: 1 })
+    expect(cells.map(cell => cell.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false'])
   } finally {
     if (hitTest) Object.defineProperty(document, 'elementFromPoint', hitTest)
     else Reflect.deleteProperty(document, 'elementFromPoint')

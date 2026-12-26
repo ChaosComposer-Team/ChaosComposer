@@ -48,12 +48,12 @@ export default function BeatSequencer({
   const sequencerRef = useRef<HTMLElement | null>(null)
   const tempoInvalid = tempoDraft.trim() === '' || !isValidTempo(Number(tempoDraft))
 
-  const gridStroke = useGridStroke((cells) => {
+  const gridStroke = useGridStroke((cells, active) => {
     if (locked || importing) return
     let next = patternRef.current
     for (const { row, step } of cells) {
       const track = next.tracks.find(candidate => candidate.instrument === row)
-      if (track?.steps[step] === false && (track.notes?.length ?? 0) < 128) {
+      if (track && track.steps[step] !== active && (!active || (track.notes?.length ?? 0) < 128)) {
         next = toggleStep(next, track.instrument, step)
       }
     }
@@ -273,7 +273,7 @@ export default function BeatSequencer({
       </div>
       <div className="grid-scroll" tabIndex={0} role="region" aria-label="Beat grid, scroll horizontally on small screens" {...gridStroke}>
         <table className="beat-grid">
-          <caption>Tap a step to toggle it, or drag across cells to add several. Four steps make one beat.</caption>
+          <caption>Tap to toggle a step. Drag from an empty step to add, or from an active step to erase.</caption>
           <thead><tr><th scope="col">Instrument</th>{STEPS.map((step) => (
             <th scope="col" key={step} className={activeStep === step ? 'current-step' : ''}>
               {step + 1}

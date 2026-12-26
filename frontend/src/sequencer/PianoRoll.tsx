@@ -24,8 +24,17 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
   const pitches = Array.from({length:12}, (_, i) => (octave + 1) * 12 + 11 - i).filter(pitch => pitch <= 127)
   const allowed = (pitch: number) => scale === 'chromatic' ||
     (scale === 'major' ? [0,2,4,5,7,9,11] : [0,2,3,5,7,8,10]).includes((pitch - root + 12) % 12)
-  const gridStroke = useGridStroke((cells) => {
+  const gridStroke = useGridStroke((cells, active) => {
     if (locked || !track) return
+
+    if (!active) {
+      const erased = new Set(cells.map(({ row, step }) => `${row}:${step}`))
+      const remaining = notes.filter(({ pitch, start }) => !erased.has(`${pitch}:${start}`))
+      if (remaining.length === notes.length) return
+      if (selected && erased.has(`${selected.pitch}:${selected.start}`)) selectNote(null)
+      onChange(setNotes(pattern, track.instrument, remaining))
+      return
+    }
     const next = [...notes]
     let lastNote: typeof selected = null
     for (const { row, step: start } of cells) {
@@ -68,7 +77,7 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
       </select></label>
     </div>
     <div className="grid-scroll" tabIndex={0} role="region" aria-label="Pitched note grid" {...gridStroke}>
-      <table className="beat-grid"><caption>Tap or drag across empty cells to add notes. Select a note to change its length or remove it.</caption>
+      <table className="beat-grid"><caption>Drag from an empty cell to add notes, or from a note to erase. Select a note to change its length or remove it.</caption>
         <thead><tr><th scope="col">Pitch</th>{steps.map(step => <th scope="col" key={step} className={activeStep === step ? 'current-step' : ''}>{step+1}</th>)}</tr></thead>
         <tbody>{pitches.map(pitch => <tr key={pitch}><th scope="row" className={name(pitch).includes('♯') ? 'sharp-key' : undefined}>{name(pitch)}</th>{steps.map(start => {
           const note = notes.find(n => n.pitch === pitch && n.start === start)

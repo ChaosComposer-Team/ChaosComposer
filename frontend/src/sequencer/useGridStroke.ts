@@ -17,9 +17,10 @@ interface Stroke {
   origin: HTMLButtonElement
   visited: Set<HTMLButtonElement>
   dragging: boolean
+  active: boolean
 }
 
-export function useGridStroke(activate: (cells: GridCell[]) => void) {
+export function useGridStroke(apply: (cells: GridCell[], active: boolean) => void) {
   const stroke = useRef<Stroke | null>(null)
   const suppressClick = useRef(false)
 
@@ -38,6 +39,7 @@ export function useGridStroke(activate: (cells: GridCell[]) => void) {
       origin,
       visited: new Set(),
       dragging: false,
+      active: origin.getAttribute('aria-pressed') !== 'true',
     }
     origin.setPointerCapture?.(event.pointerId)
   }
@@ -76,7 +78,7 @@ export function useGridStroke(activate: (cells: GridCell[]) => void) {
     }
     current.x = event.clientX
     current.y = event.clientY
-    if (cells.length) activate(cells)
+    if (cells.length) apply(cells, current.active)
   }
 
   function end(event: PointerEvent<HTMLDivElement>) {
