@@ -110,8 +110,13 @@ jobs:
       - name: Check public API health
         if: steps.revision.outputs.current == 'true'
         run: |
-          hostname="$(az functionapp show --resource-group "$RESOURCE_GROUP" \
-            --name "$FUNCTION_APP" --query defaultHostName --output tsv)"
+          hostname="$(az resource show --resource-group "$RESOURCE_GROUP" \
+            --name "$FUNCTION_APP" --resource-type Microsoft.Web/sites \
+            --query properties.defaultHostName --output tsv)"
+          if [[ -z "$hostname" ]]; then
+            echo "Azure returned no hostname for $FUNCTION_APP." >&2
+            exit 1
+          fi
           curl --fail --silent --show-error --retry 8 --retry-all-errors \
             --retry-delay 5 --max-time 15 "https://$hostname/api/health" \
             | jq -e '.status == "ok" and .service == "ChaosComposer API"'
