@@ -13,6 +13,8 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
 }) {
   const [instrument, selectInstrument] = useState<Instrument>('piano')
   const [octave, setOctave] = useState(4)
+  const [scale, setScale] = useState('chromatic')
+  const [root, setRoot] = useState(0)
   const [duration, setDuration] = useState(1)
   const [selected, selectNote] = useState<{pitch:number;start:number} | null>(null)
   const tracks = upgradePattern(pattern).tracks.filter(track => isMelodic(track.instrument))
@@ -20,6 +22,8 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
   if (!track) return null
   const notes = track.notes ?? []
   const pitches = Array.from({length:12}, (_, i) => (octave + 1) * 12 + 11 - i).filter(pitch => pitch <= 127)
+  const allowed = (pitch: number) => scale === 'chromatic' ||
+    (scale === 'major' ? [0,2,4,5,7,9,11] : [0,2,3,5,7,8,10]).includes((pitch - root + 12) % 12)
   const current = selected && notes.find(note => note.pitch === selected.pitch && note.start === selected.start)
   function updateLength(length: number) {
     if (!current || locked) return
@@ -35,6 +39,12 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
       <label>Octave <select value={octave} onChange={event => setOctave(Number(event.target.value))}>
         {Array.from({length:11}, (_, i) => i - 1).map(o => <option key={o}>{o}</option>)}
       </select></label>
+      <label>Scale <select value={scale} onChange={event => setScale(event.target.value)}>
+        <option value="chromatic">All notes</option><option value="major">Major</option><option value="minor">Natural minor</option>
+      </select></label>
+      {scale !== 'chromatic' && <label>Root <select value={root} onChange={event => setRoot(Number(event.target.value))}>
+        {noteNames.map((n,i) => <option key={n} value={i}>{n}</option>)}
+      </select></label>}
       <label>New note length <select value={duration} disabled={locked} onChange={event => setDuration(Number(event.target.value))}>
         {[1,2,3,4,6,8,12,16].map(d => <option value={d} key={d}>{d} steps</option>)}
       </select></label>
@@ -46,7 +56,7 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
           const note = notes.find(n => n.pitch === pitch && n.start === start)
           const sustained = notes.some(n => n.pitch === pitch && n.start < start && n.start+n.duration > start)
           return <td key={start}><button type="button" className={`step ${note || sustained ? 'active' : ''} ${start % 4 === 0 ? 'beat-start' : ''}`}
-            aria-label={`${name(pitch)}, step ${start+1}`} aria-pressed={!!note} disabled={locked}
+            aria-label={`${name(pitch)}, step ${start+1}`} aria-pressed={!!note} disabled={locked || (!note && !allowed(pitch))}
             onClick={() => {
               selectNote({pitch,start})
               if (!note && notes.length < 128) {
