@@ -116,6 +116,10 @@ export class GameApi {
     throw new Error('The API returned an invalid assignment.')
   }
 
+  async generateStarter(signal: AbortSignal): Promise<MusicalPattern> {
+    return parsePattern(JSON.stringify(await this.request('/starter-composition', signal, {})))
+  }
+
   submitPattern(submission: PatternSubmission, signal: AbortSignal): Promise<SessionState> {
     return this.request('/submissions', signal, submission)
   }

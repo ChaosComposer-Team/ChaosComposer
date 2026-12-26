@@ -175,7 +175,8 @@ function RoundEditor({ session, apiBaseUrl, assignment, timeUp, connectionError,
         {assignment.kind === 'prompt' ? <p className="assigned-prompt">{assignment.prompt}</p>
           : <p>Listen to the previous player’s pattern, then change the notes and instruments to make your version.</p>}
       </section>
-      <BeatSequencer initialPattern={pattern} locked={Boolean(attempt) || accepted || timeUp}
+      <BeatSequencer initialPattern={pattern}
+        onGenerateStarter={assignment.kind === 'prompt' ? signal => new GameApi(session,apiBaseUrl).generateStarter(signal) : undefined} locked={Boolean(attempt) || accepted || timeUp}
         onPatternChange={setPattern}
         onSubmit={() => void submit()} submitDisabled={connectionError || busy || accepted || timeUp}
         submitLabel={busy ? 'Submitting…' : accepted ? 'Submitted' : attempt ? 'Retry submission' : 'Submit pattern'} />

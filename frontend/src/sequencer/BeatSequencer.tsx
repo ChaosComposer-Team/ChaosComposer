@@ -15,6 +15,7 @@ const STEPS = Array.from({ length: STEP_COUNT }, (_, index) => index)
 
 interface BeatSequencerProps {
   initialPattern?: MusicalPattern
+  onGenerateStarter?: (signal: AbortSignal) => Promise<MusicalPattern>
   locked?: boolean
   onPatternChange?: (pattern: MusicalPattern) => void
   onSubmit?: () => void
@@ -23,7 +24,7 @@ interface BeatSequencerProps {
 }
 
 export default function BeatSequencer({
-  initialPattern, locked = false, onPatternChange, onSubmit,
+  initialPattern, onGenerateStarter, locked = false, onPatternChange, onSubmit,
   submitDisabled = false, submitLabel = 'Submit pattern',
 }: BeatSequencerProps) {
   const [pattern, setPattern] = useState(() => initialPattern ?? createPattern())
@@ -32,6 +33,9 @@ export default function BeatSequencer({
   const [activeStep, setActiveStep] = useState<number | null>(null)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [starter, setStarter] = useState<MusicalPattern | null>(null)
+  const [generating, setGenerating] = useState(false)
+  const generator = useRef<AbortController | null>(null)
   const [importing, setImporting] = useState(false)
   const playerRef = useRef<SequencerPlayer | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
@@ -46,6 +50,7 @@ export default function BeatSequencer({
     document.addEventListener('visibilitychange', stopWhenHidden)
     return () => {
       document.removeEventListener('visibilitychange', stopWhenHidden)
+      generator.current?.abort()
       player.dispose()
       playerRef.current = null
     }
@@ -69,6 +74,23 @@ export default function BeatSequencer({
       await player.preview(instrument)
     } catch {
       if (playerRef.current === player) setError('The step was added, but its sound could not play. Check your browser audio permissions.')
+    }
+  }
+
+  async function generate() {
+    if (!onGenerateStarter || locked || generator.current) return
+    const controller = new AbortController()
+    generator.current = controller
+    setGenerating(true)
+    setError('')
+    try {
+      const next = await onGenerateStarter(AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]))
+      if (!controller.signal.aborted) setStarter(next)
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Generation failed.')
+    } finally {
+      if (!controller.signal.aborted) setGenerating(false)
+      generator.current = null
     }
   }
 
@@ -159,6 +181,19 @@ export default function BeatSequencer({
         <span className="loop-length">1 bar · 16 steps</span>
       </div>
 
+      {onGenerateStarter && <section aria-label="AI starter composition">
+        <button disabled={locked || generating || importing} onClick={() => void generate()}>
+          {generating ? 'Generating…' : starter ? 'Regenerate starter' : 'Generate AI starter'}
+        </button>
+        {starter && <div className="transport">
+          <span>Starter ready: {starter.tempo} BPM · {starter.tracks.length} tracks</span>
+          <button disabled={locked || generating} onClick={() => {
+            loadPattern(serializePattern(starter), 'Starter loaded. You can now edit every note.')
+            setStarter(null)
+          }}>Replace with starter</button>
+          <button onClick={() => setStarter(null)}>Discard starter</button>
+        </div>}
+      </section>}
       <div className="transport">
         <div className="playback-controls">
           <button className="primary" onClick={() => void play()}
