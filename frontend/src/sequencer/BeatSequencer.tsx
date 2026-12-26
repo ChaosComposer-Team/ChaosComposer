@@ -17,7 +17,6 @@ const STEPS = Array.from({ length: STEP_COUNT }, (_, index) => index)
 interface BeatSequencerProps {
   initialPattern?: MusicalPattern
   focusOnMount?: boolean
-  title?: string
   onUploadRecording?: (blob: Blob, signal: AbortSignal) => Promise<string>
   onReadRecording?: (id: string, signal: AbortSignal) => Promise<Blob>
   onGenerateStarter?: (signal: AbortSignal) => Promise<MusicalPattern>
@@ -30,7 +29,7 @@ interface BeatSequencerProps {
 
 export default function BeatSequencer({
   initialPattern, onGenerateStarter, onUploadRecording, onReadRecording, locked = false, onPatternChange, onSubmit,
-  focusOnMount = false, title = 'Beat sequencer', submitDisabled = false, submitLabel = 'Submit pattern',
+  focusOnMount = false, submitDisabled = false, submitLabel = 'Submit pattern',
 }: BeatSequencerProps) {
   const [pattern, setPattern] = useState(() => initialPattern ?? createPattern())
   const patternRef = useRef(pattern)
@@ -217,7 +216,7 @@ export default function BeatSequencer({
   return (
     <section ref={sequencerRef} className="sequencer" tabIndex={-1} aria-labelledby="sequencer-title">
       <div className="sequencer-heading">
-        <h1 id="sequencer-title">{title}</h1>
+        <h1 id="sequencer-title">Beat sequencer</h1>
         <span className="loop-length">1 bar · 16 steps</span>
       </div>
 

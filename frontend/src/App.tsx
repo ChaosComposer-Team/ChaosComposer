@@ -37,7 +37,7 @@ function App() {
   }
 
   return (
-    <div className={screen === 'studio' || screen === 'editor' ? 'arcade-app studio-app' : 'arcade-app'}>
+    <div className={screen === 'editor' ? 'arcade-app studio-app' : 'arcade-app'}>
       <header className="arcade-header">
         <button
           type="button"
@@ -79,8 +79,12 @@ function App() {
       )}
 
       {screen === 'studio' && (
-        <main className="studio">
-          <BeatSequencer title="Beat lab" focusOnMount />
+        <main className="container arcade-legacy">
+          <div className="arcade-legacy-heading">
+            <h1>Beat lab</h1>
+            <p>Try the sequencer.</p>
+          </div>
+          <BeatSequencer focusOnMount />
           {!session && (
             <details className="arcade-developer-connect">
               <summary>Developer tools: connect using existing room credentials</summary>

@@ -1,4 +1,5 @@
-.studio-app {
+.studio-app,
+.arcade-legacy .piano-roll {
   --studio-bg: #141514;
   --studio-panel: #1b1d1b;
   --studio-raised: #262926;
@@ -7,6 +8,9 @@
   --studio-muted: #b8beb5;
   --studio-accent: #ddfa75;
   --studio-error: #ffc0b8;
+}
+
+.studio-app {
   color-scheme: dark;
   background: var(--studio-bg);
   overflow-x: clip;
@@ -108,7 +112,7 @@
   font-weight: 600;
 }
 
-.studio h2 { margin: 0; font-size: 1.125rem; font-weight: 600; }
+:is(.studio, .arcade-legacy .piano-roll) h2 { margin: 0; font-size: 1.125rem; font-weight: 600; }
 
 .studio :is(.loop-length, #tempo-hint, .playback-state, .storage-hint, .shortcut-hint) {
   color: var(--studio-muted);
@@ -118,7 +122,7 @@
 
 .studio .starter-controls { margin-top: 16px; }
 
-.studio .transport {
+:is(.studio, .arcade-legacy .piano-roll) .transport {
   gap: 8px 16px;
   margin: 12px 0;
   padding: 0;
@@ -162,7 +166,7 @@
   font: inherit;
 }
 
-.studio :is(button:not(.step), select, input:not([type='file'])) {
+:is(.studio, .arcade-legacy .piano-roll) :is(button:not(.step), select, input:not([type='file'])) {
   min-height: 40px;
   padding: 8px 12px;
   border: 1px solid var(--studio-line);
@@ -174,7 +178,7 @@
 
 .studio input[aria-invalid='true'] { border-color: var(--studio-error); }
 
-.studio button:not(.step):hover:enabled {
+:is(.studio, .arcade-legacy .piano-roll) button:not(.step):hover:enabled {
   border-color: var(--studio-muted);
   background: #303530;
 }
@@ -187,14 +191,14 @@
   color: #222716;
 }
 
-.studio button:active:enabled { filter: brightness(.88); }
+:is(.studio, .arcade-legacy .piano-roll) button:active:enabled { filter: brightness(.88); }
 
-.studio-app :is(button, input, select, summary, .grid-scroll):focus-visible {
+:is(.studio-app, .arcade-legacy .piano-roll) :is(button, input, select, summary, .grid-scroll):focus-visible {
   outline: 2px solid var(--studio-accent);
   outline-offset: 2px;
 }
 
-.studio .grid-scroll {
+:is(.studio, .arcade-legacy .piano-roll) .grid-scroll {
   --instrument-width: 88px;
   overflow-x: auto;
   padding: 4px 4px 8px;
@@ -203,32 +207,32 @@
   background: var(--studio-bg);
 }
 
-.studio .beat-grid {
+:is(.studio, .arcade-legacy .piano-roll) .beat-grid {
   min-width: 708px;
   border-spacing: 4px;
   font-variant-numeric: tabular-nums;
 }
 
-.studio .beat-grid th,
-.studio .beat-grid caption { color: var(--studio-muted); }
+:is(.studio, .arcade-legacy .piano-roll) .beat-grid th,
+:is(.studio, .arcade-legacy .piano-roll) .beat-grid caption { color: var(--studio-muted); }
 
-.studio .beat-grid caption {
+:is(.studio, .arcade-legacy .piano-roll) .beat-grid caption {
   position: sticky;
   inset-inline-start: 0;
   max-inline-size: calc(100vw - 80px);
   padding: 8px 12px 4px;
 }
 
-.studio .beat-grid th:first-child {
+:is(.studio, .arcade-legacy .piano-roll) .beat-grid th:first-child {
   padding-inline: 8px;
   background: var(--studio-bg);
   color: var(--studio-ink);
 }
 
-.studio .beat-grid th.sharp-key { background: var(--studio-raised); }
-.studio .beat-grid thead th:nth-child(4n + 2) { color: var(--studio-ink); }
+:is(.studio, .arcade-legacy .piano-roll) .beat-grid th.sharp-key { background: var(--studio-raised); }
+:is(.studio, .arcade-legacy .piano-roll) .beat-grid thead th:nth-child(4n + 2) { color: var(--studio-ink); }
 
-.studio .step {
+:is(.studio, .arcade-legacy .piano-roll) .step {
   height: 32px;
   border: 1px solid var(--studio-line);
   border-radius: 4px;
@@ -236,28 +240,29 @@
   color: var(--studio-ink);
 }
 
-.studio .step.beat-start { border-inline-start: 2px solid #767f72; }
-.studio .step:hover:enabled { background: #343b34; }
-.studio .step.active { background: var(--studio-accent); color: #222716; }
-.studio .step.sustain { background: #414b2f; }
-.studio .step:focus-visible { outline-offset: 1px; }
+:is(.studio, .arcade-legacy .piano-roll) .step.beat-start { border-inline-start: 2px solid #767f72; }
+:is(.studio, .arcade-legacy .piano-roll) .step:hover:enabled { background: #343b34; }
+:is(.studio, .arcade-legacy .piano-roll) .step.active { background: var(--studio-accent); color: #222716; }
+:is(.studio, .arcade-legacy .piano-roll) .step.sustain { background: #414b2f; }
+:is(.studio, .arcade-legacy .piano-roll) .step:focus-visible { outline-offset: 1px; }
 
-.studio .beat-grid .current-step {
+:is(.studio, .arcade-legacy .piano-roll) .beat-grid .current-step {
   background: #414b2f;
   color: var(--studio-accent);
   box-shadow: none;
 }
 
-.studio .current-step .step { box-shadow: inset 0 -3px var(--studio-accent); }
-.studio .current-step .step.active { box-shadow: inset 0 -3px #526719; }
+:is(.studio, .arcade-legacy .piano-roll) .current-step .step { box-shadow: inset 0 -3px var(--studio-accent); }
+:is(.studio, .arcade-legacy .piano-roll) .current-step .step.active { box-shadow: inset 0 -3px #526719; }
 
-.studio :is(.piano-roll, .voice-recordings, .pattern-actions) {
+.studio :is(.piano-roll, .voice-recordings, .pattern-actions),
+.arcade-legacy .piano-roll {
   margin-top: 24px;
   padding-top: 16px;
   border-top: 1px solid var(--studio-line);
 }
 
-.studio .piano-roll label { display: grid; font-size: .8125rem; }
+:is(.studio, .arcade-legacy) .piano-roll label { display: grid; font-size: .8125rem; }
 .studio .voice-recordings audio { max-width: 100%; }
 .studio .pattern-actions { gap: 8px; }
 .studio .feedback { min-height: 0; }
@@ -278,12 +283,12 @@
   .studio .playback-state { margin-inline-start: 0; }
   .studio .tempo-control { flex: 1 1 148px; }
   .studio .tempo-control input { width: 64px; }
-  .studio .beat-grid { min-width: 792px; }
-  .studio .step { height: 40px; }
+  :is(.studio, .arcade-legacy .piano-roll) .beat-grid { min-width: 792px; }
+  :is(.studio, .arcade-legacy .piano-roll) .step { height: 40px; }
 }
 
 @media (prefers-contrast: more) {
-  .studio-app { --studio-line: #8a9187; }
+  .studio-app, .arcade-legacy .piano-roll { --studio-line: #8a9187; }
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
