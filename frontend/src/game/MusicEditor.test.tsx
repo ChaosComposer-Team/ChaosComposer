@@ -196,17 +196,31 @@ describe('music editor API integration', () => {
     expect(posts[0].pattern.tracks[1].steps[0]).toBe(true)
   })
 
-  it('preserves edits during polling and loads a fresh assignment when the round changes', async () => {
-    await openEditor()
+  it('polls room progress and keeps edits without refetching the assignment until the round changes', async () => {
+    vi.useFakeTimers()
+    room.round_deadline = new Date(Date.now() + 60_000).toISOString()
+    const assignmentRequests = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/assignment'))
+    const view = render(<MusicEditor session={session} apiBaseUrl="https://game.example/api" />)
+    await act(async () => {})
+    expect(assignmentRequests()).toHaveLength(1)
     fireEvent.click(screen.getByLabelText('Kick, step 1'))
-    await nextPoll()
+    room = { ...room, submitted_player_ids: ['alex'], state_version: 5 }
+    await act(async () => { await vi.advanceTimersByTimeAsync(58_000) })
+    expect(screen.getByText('1 of 4 submitted')).toBeTruthy()
+    expect(assignmentRequests()).toHaveLength(1)
+    expect(fetchMock).toHaveBeenCalledTimes(31)
     expect(screen.getByLabelText('Kick, step 1').getAttribute('aria-pressed')).toBe('true')
+    view.rerender(<MusicEditor session={session} apiBaseUrl="https://game.example/api" onEnding={vi.fn()} />)
+    await act(async () => {})
+    expect(assignmentRequests()).toHaveLength(1)
     const pattern = createPattern()
     pattern.tempo = 85
     pattern.tracks[1].steps[7] = true
-    room = { ...room, current_round: 2, state_version: 5 }
+    room = { ...room, current_round: 2, submitted_player_ids: [], state_version: 6,
+      round_deadline: new Date(Date.now() + 62_000).toISOString() }
     assignment = { kind: 'pattern', chain_id: 'chain-b', round: 2, previous_version_id: 'v2', pattern }
-    await nextPoll()
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+    expect(assignmentRequests()).toHaveLength(2)
     expect(screen.queryByText('A robot in a haunted arcade')).toBeNull()
     expect(screen.getByLabelText('Kick, step 1').getAttribute('aria-pressed')).toBe('false')
     expect(screen.getByLabelText('Snare, step 8').getAttribute('aria-pressed')).toBe('true')
