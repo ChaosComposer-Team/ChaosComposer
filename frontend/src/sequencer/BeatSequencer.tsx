@@ -18,6 +18,7 @@ const STEPS = Array.from({ length: STEP_COUNT }, (_, index) => index)
 interface BeatSequencerProps {
   initialPattern?: MusicalPattern
   focusOnMount?: boolean
+  showStarterBeat?: boolean
   onUploadRecording?: (blob: Blob, signal: AbortSignal) => Promise<string>
   onReadRecording?: (id: string, signal: AbortSignal) => Promise<Blob>
   onGenerateStarter?: (signal: AbortSignal) => Promise<MusicalPattern>
@@ -30,7 +31,7 @@ interface BeatSequencerProps {
 
 export default function BeatSequencer({
   initialPattern, onGenerateStarter, onUploadRecording, onReadRecording, locked = false, onPatternChange, onSubmit,
-  focusOnMount = false, submitDisabled = false, submitLabel = 'Submit pattern',
+  focusOnMount = false, showStarterBeat = false, submitDisabled = false, submitLabel = 'Submit pattern',
 }: BeatSequencerProps) {
   const [pattern, setPattern] = useState(() => initialPattern ?? createPattern())
   const patternRef = useRef(pattern)
@@ -163,11 +164,11 @@ export default function BeatSequencer({
     setMessage(success)
   }
 
-  async function play() {
+  async function play(next = pattern) {
     const player = playerRef.current
     if (!player) return
     setError('')
-    const startup = pattern.recordings?.length ? player.start(pattern, 0, onReadRecording) : player.start(pattern)
+    const startup = next.recordings?.length ? player.start(next, 0, onReadRecording) : player.start(next)
     setPlayback('starting')
     try {
       if (await startup && playerRef.current === player) setPlayback('playing')
@@ -175,6 +176,12 @@ export default function BeatSequencer({
       setError('Audio could not start. Check your browser audio permissions, then try Play again.')
       setPlayback('stopped')
     }
+  }
+
+  function playStarterBeat() {
+    const next = insertPercussionPreset(patternRef.current, 'Four on the floor')
+    updatePattern(next)
+    void play(next)
   }
 
   function changeTempo(value: string) {
@@ -238,8 +245,14 @@ export default function BeatSequencer({
       <div className="sequencer-heading">
         <h1 id="sequencer-title">Beat sequencer</h1>
         <span className="loop-length">1 bar · 16 steps</span>
+        {onSubmit && <div className="submit-pattern">
+          <button className="primary" onClick={onSubmit} disabled={submitDisabled || importing || tempoInvalid}>{submitLabel}</button>
+        </div>}
       </div>
 
+      {showStarterBeat && <button type="button" disabled={locked || !canPlay} onClick={playStarterBeat}>
+        Add and play starter beat
+      </button>}
       {onGenerateStarter && <section className="starter-controls" aria-label="AI starter composition">
         <button disabled={locked || generating || importing} onClick={() => void generate()}>
           {generating ? 'Generating…' : starter ? 'Regenerate starter' : 'Generate AI starter'}
@@ -365,9 +378,6 @@ export default function BeatSequencer({
         {error ? <p className="error" role="alert">{error}</p> : <p role="status">{message}</p>}
       </div>
       <p className="storage-hint">Save keeps one pattern on this device. Export a JSON file to keep more patterns or share a beat.</p>
-      {onSubmit && <div className="submit-pattern">
-        <button className="primary" onClick={onSubmit} disabled={submitDisabled || importing || tempoInvalid}>{submitLabel}</button>
-      </div>}
     </section>
   )
 }
