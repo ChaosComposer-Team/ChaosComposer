@@ -247,3 +247,41 @@ def test_result_rejects_invalid_scores(score):
     with pytest.raises(ValidationError):
         GuessEvaluationResult(player_id="p", guess="Guess", score=score, classification="related",
                               evaluation_method="embedding_cosine", explanation="Measured cosine.")
+
+
+def test_embedding_explanation_uses_ai_reasoning_when_available():
+    class ReasoningAI(FakeAI):
+        def __init__(self):
+            super().__init__({"Alien disco": [1.0, 0.0], "Space party": [0.8, 0.6]})
+            self.reasoning_calls = []
+
+        def generate_text(self, prompt, **kwargs):
+            self.reasoning_calls.append((prompt, kwargs))
+            return "Both describe an upbeat sci-fi celebration, though the alien detail is missing."
+
+    ai = ReasoningAI()
+    report = evaluate_chain_guesses("Alien disco", {"p1": "Space party"}, ai)
+    assert report.results[0].explanation == (
+        "Both describe an upbeat sci-fi celebration, though the alien detail is missing."
+    )
+    assert len(ai.reasoning_calls) == 1
+    assert ai.reasoning_calls[0][1]["feature"] == "guess_reasoning"
+    assert report.diagnostics.embedding_requests == 2
+
+
+def test_embedding_explanation_falls_back_to_plain_language_on_ai_error():
+    from ai_service import AIUnavailableError
+
+    class FailingReasoningAI(FakeAI):
+        def __init__(self):
+            super().__init__({"Alien disco party": [1.0, 0.0], "Alien jazz": [0.6, 0.8]})
+
+        def generate_text(self, prompt, **kwargs):
+            raise AIUnavailableError("chat model unavailable")
+
+    report = evaluate_chain_guesses("Alien disco party", {"p1": "Alien jazz"}, FailingReasoningAI())
+    explanation = report.results[0].explanation
+    assert "alien" in explanation.lower()
+    assert "cosine" not in explanation.lower()
+    assert "embedding" not in explanation.lower()
+    assert report.results[0].score == pytest.approx(60.0)
