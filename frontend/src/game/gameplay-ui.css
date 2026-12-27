@@ -86,20 +86,29 @@
   color: var(--arcade-lilac, #bea5ff);
 }
 
+.gameplay-with-sidebar {
+  width: min(100%, 1480px);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 264px;
+  gap: 24px;
+  align-items: start;
+}
+
+.gameplay-with-sidebar-main {
+  min-width: 0;
+}
+
 .player-status-sidebar {
-  position: fixed;
-  top: 108px;
-  right: 16px;
-  z-index: 60;
-  width: 248px;
-  max-height: calc(100dvh - 130px);
-  overflow-y: auto;
+  width: 264px;
+  flex: 0 0 264px;
   background: var(--arcade-panel, #132344);
   border: 2px solid var(--arcade-outline, #41638e);
   box-shadow: 5px 5px 0 var(--arcade-shadow, #020916);
   padding: 16px;
   display: grid;
   gap: 14px;
+  align-self: start;
 }
 
 .player-status-sidebar-head {
@@ -216,11 +225,24 @@
   color: var(--arcade-coral, #ff9b92);
 }
 
+.ending-shell.gameplay-with-sidebar {
+  width: min(100%, 1480px);
+  padding: 20px clamp(24px, 3.2vw, 56px) 40px;
+}
+
 @media (max-width: 1180px) {
+  .arcade-lobby-stage {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .arcade-live-lobby {
+    max-width: none;
+  }
+  .gameplay-with-sidebar {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .player-status-sidebar {
-    position: static;
     width: auto;
-    max-height: none;
-    margin: 16px;
+    flex: 1 1 auto;
   }
 }

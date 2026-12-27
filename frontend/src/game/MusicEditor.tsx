@@ -82,8 +82,11 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
 
   if (room && endingStages.includes(room.status)) return <Endgame session={session} apiBaseUrl={apiBaseUrl} onExit={onExit} onPlayAgain={onPlayAgain} />
 
+  const showSidebar = Boolean(room && room.status !== 'lobby')
+
   return (
-    <div className="music-editor">
+    <div className={showSidebar ? 'music-editor gameplay-with-sidebar' : 'music-editor'}>
+      <div className={showSidebar ? 'gameplay-with-sidebar-main' : undefined}>
       <section className="round-status" aria-label="Game progress">
         <strong>Room {session.session_code}</strong>
         {room && <span>Round {room.current_round} of {room.total_rounds}</span>}
@@ -123,7 +126,8 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
         session={session} apiBaseUrl={apiBaseUrl} assignment={currentAssignment}
         secondsLeft={secondsLeft} timeUp={timeUp} connectionError={Boolean(error)} onSubmitted={() => setRefresh((value) => value + 1)}
       />}
-      {room && room.status !== 'lobby' && (
+      </div>
+      {showSidebar && room && (
         <PlayerStatusSidebar
           session={session}
           room={room}

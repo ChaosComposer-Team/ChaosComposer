@@ -1061,17 +1061,20 @@
   .arcade-app .arcade-nav button { padding: 7px 6px; font-size: 10px; }
 }
 .arcade-lobby-stage {
-  width: min(100%, 1440px);
+  width: min(100%, 1480px);
   min-height: calc(100dvh - 106px);
   margin: 0 auto;
-  padding: clamp(18px, 3vh, 36px) clamp(16px, 3vw, 42px) 36px;
+  padding: clamp(18px, 3vh, 36px) clamp(24px, 3.2vw, 56px) 36px;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
+  gap: 24px;
 }
 .arcade-live-lobby {
   position: relative;
-  width: min(100%, 1190px);
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 1190px;
   padding: clamp(24px, 3vw, 38px);
   border: 3px solid #5479a7;
   background: linear-gradient(145deg, #172b4c 0%, #101f3b 76%);

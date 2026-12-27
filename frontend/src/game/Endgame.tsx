@@ -172,7 +172,8 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
 
   const stage = currentStage!
   const visibleError = (actionError && actionError.stage === stage && actionError.index === state.chain_index ? actionError.message : '') || error
-  return <main className={`ending-shell ending-${stage}${guessingTransition ? ' is-transitioning-guessing' : ''}`}>
+  return <main className={`ending-shell ending-${stage} gameplay-with-sidebar${guessingTransition ? ' is-transitioning-guessing' : ''}`}>
+    <div className="gameplay-with-sidebar-main">
     {guessingTransition > 0 && <div className="ending-phase-curtain" key={`curtain-${guessingTransition}`} aria-hidden="true">
       <div className="ending-phase-curtain-card">
         <span className="ending-kicker">ROUND STAGE</span>
@@ -204,6 +205,7 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
     ) : state.chain &&
       <TrackCeremony key={`${state.match_id ?? session.session_code}:${state.chain.chain_id}`} state={state} session={session} apiBaseUrl={apiBaseUrl} busy={busy} submit={submit}
         serverNow={serverNow} audioPreferences={audioPreferences} onAudioPreferences={setAudioPreferences} />}
+    </div>
     <PlayerStatusSidebar
       session={session}
       room={state.room}
