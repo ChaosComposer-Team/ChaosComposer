@@ -1,0 +1,14 @@
+.chat-dock { position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 40; max-width: calc(100vw - 24px); }
+.chat-panel { display: flex; flex-direction: column; align-items: flex-end; color: var(--arcade-ink, #f6f7ff); }
+.chat-toggle { position: relative; }
+.chat-unread { margin-left: 8px; padding: 0 7px; background: var(--arcade-lime, #ddfa75); color: #091426; font-weight: 700; font-size: .8rem; }
+.chat-body { box-sizing: border-box; width: min(320px, calc(100vw - 24px)); margin-top: 10px; padding: 12px; border: 3px solid var(--arcade-outline, #41638e); background: var(--arcade-panel, #132344); }
+.chat-log { max-height: 180px; overflow-y: auto; display: grid; gap: 6px; padding-right: 4px; }
+.chat-line { margin: 0; overflow-wrap: anywhere; }
+.chat-line strong { margin-right: 8px; color: var(--arcade-blue, #72d8f5); }
+.chat-line.is-mine strong { color: var(--arcade-lime, #ddfa75); }
+.chat-empty, .chat-hint, .chat-count { margin: 6px 0 0; color: var(--arcade-muted, #c7d4ea); font-size: .85rem; }
+.chat-count { text-align: right; }
+.chat-form { display: flex; gap: 8px; margin-top: 10px; }
+.chat-form input { flex: 1; min-width: 0; }
+.chat-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

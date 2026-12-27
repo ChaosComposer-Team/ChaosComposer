@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { connectLobbyRealtime } from '../lobby/realtime'
+import type { ChatBridge } from '../lobby/chat'
 import { GameApi, GameApiError } from './api'
 import type { PlayerSession } from './api'
 import type { EndgameCommand, EndgameState, Progress, RevealedChain } from './endgameTypes'
@@ -15,8 +16,8 @@ const stageTitles = {
   voting: 'Give out some love.', finished: 'The Chaos Awards',
 }
 
-export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain }: {
-  session: PlayerSession; apiBaseUrl?: string; onExit?: () => void; onPlayAgain?: () => void
+export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }: {
+  session: PlayerSession; apiBaseUrl?: string; onExit?: () => void; onPlayAgain?: () => void; chatBridge?: ChatBridge
 }) {
   const [state, setState] = useState<EndgameState | null>(null)
   const [error, setError] = useState('')
@@ -76,7 +77,8 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain }: {
     refresh.current = () => void sync()
     const stopRealtime = connectLobbyRealtime(session, {
       onRoomChanged: () => void sync(true),
-      onConnectedChange: value => { online = value; setConnected(value); void sync(true) },
+      onConnectedChange: value => { online = value; setConnected(value); chatBridge?.onLive(value); void sync(true) },
+      onChatMessage: message => chatBridge?.onMessage(message),
       onStatusChange: value => setConnectionStatus({ connecting: 'Connecting', connected: 'Connected', reconnecting: 'Reconnecting', polling: 'Polling fallback' }[value]),
     }, apiBaseUrl)
     // Keep deadline/missed-event reconciliation even with a healthy socket.
@@ -88,10 +90,10 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain }: {
     window.addEventListener('online', resume)
     void sync()
     return () => {
-      controller.abort(); mutation.current?.abort(); stopRealtime(); window.clearInterval(interval)
+      controller.abort(); mutation.current?.abort(); stopRealtime(); chatBridge?.onLive(false); window.clearInterval(interval)
       document.removeEventListener('visibilitychange', resume); window.removeEventListener('online', resume)
     }
-  }, [session, apiBaseUrl, onPlayAgain, remember, serverNow, hasRestarted])
+  }, [session, apiBaseUrl, onPlayAgain, remember, serverNow, hasRestarted, chatBridge])
 
   async function submit(action: string, fields: Partial<EndgameCommand> = {}) {
     if (!state?.chain || mutation.current) return false

@@ -8,6 +8,8 @@ import Endgame from './game/Endgame'
 import type { PlayerSession } from './game/api'
 import LobbyEntry from './lobby/LobbyEntry'
 import LobbyRoom from './lobby/LobbyRoom'
+import ChatDock from './lobby/ChatDock'
+import { useChatStore } from './lobby/chatStore'
 import { clearLobbySession, clearPendingPrompt, readLobbySession, saveLobbySession } from './lobby/session'
 
 type Screen = 'home' | 'room' | 'studio' | 'editor' | 'ending'
@@ -16,6 +18,7 @@ function App() {
   const [session, setSession] = useState<PlayerSession | null>(readLobbySession)
   const [screen, setScreen] = useState<Screen>(session ? 'room' : 'home')
   const [autoOpenEditor, setAutoOpenEditor] = useState(true)
+  const chatStore = useChatStore(session)
 
   function onJoined(next: PlayerSession) {
     saveLobbySession(next)
@@ -75,6 +78,7 @@ function App() {
           onExit={exitRoom}
           onOpenEditor={() => setScreen('editor')}
           autoOpenEditor={autoOpenEditor}
+          chatBridge={chatStore?.bridge}
         />
       )}
 
@@ -119,11 +123,20 @@ function App() {
       {screen === 'ending' && session && (
         <Endgame
           session={session}
+          chatBridge={chatStore?.bridge}
           onExit={exitRoom}
           onPlayAgain={() => {
             setAutoOpenEditor(true)
             setScreen('room')
           }}
+        />
+      )}
+      {session && chatStore && screen !== 'home' && (
+        <ChatDock
+          key={`chat:${session.session_code}:${session.player_id}`}
+          session={session}
+          store={chatStore}
+          ownConnection={screen === 'editor' || screen === 'studio'}
         />
       )}
     </div>
