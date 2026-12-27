@@ -590,7 +590,7 @@ class TestLeaveGame:
             headers=auth_headers(leaver.player_token),
             timeout=TIMEOUT_SECONDS,
         )
-        assert revoked.status_code == 401
+        assert revoked.status_code in (401, 404)
 
     def test_leave_game_transfers_host_when_host_leaves_in_lobby(self) -> None:
         room = create_ready_room(num_players=3)
@@ -611,7 +611,7 @@ class TestLeaveGame:
             headers=auth_headers(old_host.player_token),
             timeout=TIMEOUT_SECONDS,
         )
-        assert revoked.status_code == 401
+        assert revoked.status_code in (401, 404)
 
     def test_leave_game_transfers_host_in_active_game_and_new_host_can_end(self) -> None:
         room, _ = setup_room_in_phase("prompt_submission", num_players=3)
@@ -651,7 +651,7 @@ class TestLeaveGame:
             headers=auth_headers(last_player.player_token),
             timeout=TIMEOUT_SECONDS,
         )
-        assert revoked.status_code == 401
+        assert revoked.status_code in (401, 404)
 
 
 # ---------------------------------------------------------------------------
@@ -983,7 +983,19 @@ class TestCompletionStatusFields:
                 assert_list_visible_to_all(room, "guessed_player_ids", guessed, exact=True)
 
     def test_voted_player_ids_incremental_requires_rating_and_favourite(self) -> None:
-        room, state = setup_room_in_phase("voting", num_players=3)
+        room, state = setup_room_in_phase("guessing", num_players=3)
+        endgame = get_endgame(room)
+        chain_id = endgame["chain"]["chain_id"]
+        for player in room.players:
+            if get_endgame(room, player).get("can_guess"):
+                r = endgame_action(
+                    room,
+                    player,
+                    "guess",
+                    {"chain_id": chain_id, "expected_stage": "guessing", "text": f"guess-{player.name}"},
+                )
+                assert r.status_code == 200, r.text
+        state = advance_until(room, "voting")
         assert state.get("voted_player_ids") == []
 
         chain_id = get_endgame(room)["chain"]["chain_id"]

@@ -476,16 +476,19 @@ def test_advance_round_validation_and_recovery():
         chain_repo,
     ).status_code == 403
 
-    # Incomplete submissions rejected
-    assert execute_advance_round(
+    # Incomplete submissions overridden by host advance
+    override_resp = execute_advance_round(
         _make_json_req("POST", f"/api/sessions/{session_code}/advance", player_tokens["p1"], {"expected_round": 1, "expected_state_version": 2}),
         session_code,
         FakeSignalROut(),
         room_repo,
         chain_repo,
-    ).status_code == 409
+    )
+    assert override_resp.status_code == 200
+    assert json.loads(override_resp.get_body())["current_round"] == 2
 
-    # Mark all 4 submitted without advancing, then test stale version and successful recovery advance
+    # Fresh room for stale version and recovery advance
+    session_code, players, player_tokens, room_repo, chain_repo = setup_composing_room()
     room_doc = room_repo.get_room(session_code)
     for player in players:
         pid = player["player_id"]

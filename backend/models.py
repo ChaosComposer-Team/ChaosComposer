@@ -81,6 +81,8 @@ class SessionState(APIModel):
     players: list[PlayerInfo]
     prompted_player_ids: list[str]
     submitted_player_ids: list[str] = Field(description="Accepted, persisted contributions for the current composing round only.")
+    guessed_player_ids: list[str] = Field(default_factory=list)
+    voted_player_ids: list[str] = Field(default_factory=list)
     round_deadline: datetime | None = None
 
 class SessionStatus(APIModel):
@@ -226,8 +228,12 @@ class SubmitPatternRequest(APIModel):
     pattern: Pattern
 
 class AdvanceRoundRequest(APIModel):
-    expected_round: int = Field(ge=1)
+    expected_round: int | None = Field(default=None, ge=1)
     expected_state_version: int = Field(ge=0)
+
+
+class EndGameRequest(APIModel):
+    expected_state_version: int | None = Field(default=None, ge=0)
 
 
 class PlayAgainRequest(APIModel):

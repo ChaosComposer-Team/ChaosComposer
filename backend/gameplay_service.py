@@ -24,16 +24,19 @@ from game.lifecycle import (
     allowed_relay_circles,
     begin_round_transition,
     complete_round_transition,
+    end_game,
     get_player_assignment,
     reset_game_for_play_again,
     start_ai_secret_composing,
     start_game,
     start_composing
 )
+from game.ending import ENDGAME_PHASES, guessed_player_ids, progress_ending, voted_player_ids
 from game.realtime import build_state_changed_message, emit_signalr_messages
 from game.state import GamePhase, GameState
 from models import (
     AssignmentResponse,
+    EndGameRequest,
     GameMode,
     GameStatus,
     PlayAgainRequest,
@@ -213,17 +216,21 @@ def _parse_dt(value: Any) -> datetime | None:
 
 
 def _resolve_host_id(room_doc: dict[str, Any], players: list[dict[str, Any]]) -> str:
-    if room_doc.get("host_id"):
-        return str(room_doc["host_id"])
+    active_ids = {str(p.get("player_id") or p["id"]) for p in players}
     for player in players:
         if player.get("is_host"):
             return str(player.get("player_id") or player["id"])
+    if room_doc.get("host_id") and (not active_ids or str(room_doc["host_id"]) in active_ids):
+        return str(room_doc["host_id"])
     return str(players[0].get("player_id") or players[0]["id"]) if players else ""
 
 
 def room_doc_to_game_state(room_doc: dict[str, Any]) -> GameState:
     state_block = room_doc.get("state") or room_doc
     players = list(state_block.get("players", []))
+    active_ids = {str(p.get("player_id") or p["id"]) for p in players}
+    raw_player_order = list(room_doc.get("player_order", []))
+    player_order = [pid for pid in raw_player_order if not active_ids or pid in active_ids]
     raw_phase = str(state_block.get("status") or room_doc.get("phase") or "lobby").lower()
     raw_deadline = state_block.get("round_deadline") or room_doc.get("round_deadline")
     return GameState(
@@ -234,7 +241,7 @@ def room_doc_to_game_state(room_doc: dict[str, Any]) -> GameState:
         relay_circles=int(state_block.get("relay_circles", room_doc.get("relay_circles", 1))),
         game_mode=str(state_block.get("game_mode", room_doc.get("game_mode", "player_created"))),
         challenge_theme=state_block.get("challenge_theme", room_doc.get("challenge_theme")),
-        player_order=list(room_doc.get("player_order", [])),
+        player_order=player_order,
         chain_ids=list(room_doc.get("chain_ids", [])),
         initial_assignments=dict(room_doc.get("initial_assignments", {})),
         prompt_chain_ids=dict(room_doc.get("prompt_chain_ids", {})),
@@ -262,6 +269,8 @@ def apply_game_state_to_room_doc(room_doc: dict[str, Any], game: GameState) -> d
     state_block["challenge_theme"] = game.challenge_theme
     state_block["prompted_player_ids"] = sorted(game.prompt_chain_ids.keys())
     state_block["submitted_player_ids"] = sorted(game.submitted_player_ids)
+    state_block["guessed_player_ids"] = guessed_player_ids(game)
+    state_block["voted_player_ids"] = voted_player_ids(game)
     state_block["round_deadline"] = deadline_iso
     updated["phase"] = game.phase.value.upper()
     updated["round_index"] = game.round_index
@@ -306,6 +315,8 @@ def build_session_state(room_doc: dict[str, Any], game: GameState) -> SessionSta
         players=players,
         prompted_player_ids=sorted(game.prompt_chain_ids.keys()),
         submitted_player_ids=sorted(game.submitted_player_ids),
+        guessed_player_ids=guessed_player_ids(game),
+        voted_player_ids=voted_player_ids(game),
         round_deadline=game.round_deadline,
     )
 
@@ -829,15 +840,73 @@ def execute_play_again(
     )
 
     
-def execute_advance_round(req, session_code, signalr_out, room_repo, chain_repo):
+def execute_end_game(
+    req: func.HttpRequest,
+    session_code: str,
+    signalr_out: func.Out[str],
+    room_repo: RoomRepository,
+) -> func.HttpResponse:
+    raw_body = req.get_body()
     try:
-        advance_request = AdvanceRoundRequest.model_validate(req.get_json())
+        if raw_body and raw_body.strip():
+            end_req = EndGameRequest.model_validate(req.get_json())
+        else:
+            end_req = EndGameRequest()
     except (ValueError, ValidationError) as exc:
         return json_error("invalid_req", str(exc), 422)
 
     try:
         room_doc = room_repo.get_room(session_code)
-    except CosmosStoreError as exc:
+    except CosmosStoreError:
+        return json_error("storage_unavailable", "Game storage unavailable", 503)
+
+    if room_doc is None:
+        return json_error("not_found", f"Room {session_code} not found.", 404)
+
+    auth = authenticate_player(req, room_doc)
+    if isinstance(auth, func.HttpResponse):
+        return auth
+
+    player_id, _ = auth
+    game_state = room_doc_to_game_state(room_doc)
+    if player_id != game_state.host_id:
+        return json_error("forbidden", "Only the host can end the game.", 403)
+    if game_state.phase in (GamePhase.LOBBY, GamePhase.FINISHED):
+        return json_error("conflict", "Game can only be ended while in progress.", 409)
+    if end_req.expected_state_version is not None and game_state.state_version != end_req.expected_state_version:
+        return json_error("conflict", "State was not as expected.", 409)
+
+    end_game(game_state, player_id)
+    updated_room_doc = apply_game_state_to_room_doc(room_doc, game_state)
+
+    try:
+        room_repo.save_room(updated_room_doc)
+    except StaleRoomError:
+        return json_error("conflict", "Room state is stale.", 409)
+    except CosmosStoreError:
+        return json_error("storage_unavailable", "Game storage unavailable", 503)
+
+    emit_signalr_messages(signalr_out, [build_state_changed_message(game_state, "game_ended")])
+    return func.HttpResponse(
+        build_session_state(updated_room_doc, game_state).model_dump_json(),
+        status_code=200,
+        mimetype="application/json",
+    )
+
+
+def execute_advance_round(req, session_code, signalr_out, room_repo, chain_repo):
+    raw_body = req.get_body()
+    try:
+        if raw_body and raw_body.strip():
+            advance_request = AdvanceRoundRequest.model_validate(req.get_json())
+        else:
+            return json_error("invalid_req", "Missing expected_state_version.", 422)
+    except (ValueError, ValidationError) as exc:
+        return json_error("invalid_req", str(exc), 422)
+
+    try:
+        room_doc = room_repo.get_room(session_code)
+    except CosmosStoreError:
         return json_error("storage_unavailable", "Game storage unavailable", 503)
 
     if room_doc is None:
@@ -848,23 +917,50 @@ def execute_advance_round(req, session_code, signalr_out, room_repo, chain_repo)
         return auth
 
     game_state = room_doc_to_game_state(room_doc)
-    player_id, player_name = auth
+    player_id, _ = auth
 
     if player_id != game_state.host_id:
         return json_error("forbidden", "Round can only be advanced by the host.", 403)
-    if game_state.phase != GamePhase.COMPOSING:
-        return json_error("conflict", "Round can only be advanced from composing.", 409)
-    if game_state.current_round != advance_request.expected_round:
-        return json_error("conflict", "Not the expected round number.", 409)
+    if game_state.phase in (GamePhase.LOBBY, GamePhase.FINISHED):
+        return json_error("conflict", "Game cannot be advanced from this phase.", 409)
     if game_state.state_version != advance_request.expected_state_version:
         return json_error("conflict", "Not the expected state version.", 409)
-    if game_state.submitted_player_ids != set(game_state.player_order) and not deadline_expired(game_state, datetime.now(timezone.utc)):
-        return json_error("conflict", "Round is still accepting submissions.", 409)
+    if game_state.phase == GamePhase.COMPOSING and advance_request.expected_round is not None and game_state.current_round != advance_request.expected_round:
+        return json_error("conflict", "Not the expected round number.", 409)
 
     try:
-        state, events = reconcile_room(session_code, room_repo, chain_repo, expected_version=advance_request.expected_state_version)
-        emit_signalr_messages(signalr_out, events)
-        return func.HttpResponse(state.model_dump_json(), status_code=200, mimetype="application/json")
+        for attempt in range(5):
+            room_doc = room_repo.get_room(session_code)
+            if room_doc is None:
+                return json_error("not_found", f"Room {session_code} not found.", 404)
+            game = room_doc_to_game_state(room_doc)
+            if game.state_version != advance_request.expected_state_version:
+                return json_error("conflict", "Not the expected state version.", 409)
+            if game.phase in (GamePhase.LOBBY, GamePhase.FINISHED):
+                return json_error("conflict", "Game cannot be advanced from this phase.", 409)
+
+            events = []
+            if game.phase == GamePhase.PROMPT_SUBMISSION:
+                events = _reconcile_prompts(game, chain_repo, expired=True)
+            elif game.phase in (GamePhase.COMPOSING, GamePhase.TRANSITIONING):
+                events = _reconcile_patterns(game, room_doc, chain_repo, expired=True)
+            elif game.phase in ENDGAME_PHASES:
+                if progress_ending(game, datetime.now(timezone.utc), host_advance=True):
+                    events = [build_state_changed_message(game, "ending_stage_changed")]
+
+            updated = apply_game_state_to_room_doc(room_doc, game)
+            try:
+                room_repo.save_room(updated)
+            except StaleRoomError:
+                if attempt == 4:
+                    raise
+                continue
+            emit_signalr_messages(signalr_out, events)
+            return func.HttpResponse(
+                build_session_state(updated, game).model_dump_json(),
+                status_code=200,
+                mimetype="application/json",
+            )
     except (ConflictError, ValueError) as exc:
         return json_error("conflict", str(exc), 409)
     except NotFoundError as exc:

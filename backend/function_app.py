@@ -55,6 +55,7 @@ from gameplay_service import (
     get_room_repository as get_gameplay_room_repository,
     execute_start_game,
     execute_advance_round,
+    execute_end_game,
     execute_submit_prompt,
     execute_suggest_prompts,
     reconcile_room,
@@ -591,6 +592,19 @@ def submit_pattern(req: func.HttpRequest) -> func.HttpResponse:
         signalr_out=GameNotifications(),
         room_repo=get_gameplay_room_repository(),
         chain_repo=get_chain_repository(),
+    )
+
+
+@app.route(route='sessions/{session_code}/end', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
+def end_session_game(req: func.HttpRequest) -> func.HttpResponse:
+    session_code = normalize_room_code(req.route_params.get("session_code", ""))
+    if not ROOM_CODE_PATTERN.fullmatch(session_code):
+        return json_error("not_found", "Room not found.", 404)
+    return execute_end_game(
+        req=req,
+        session_code=session_code,
+        signalr_out=GameNotifications(),
+        room_repo=get_gameplay_room_repository(),
     )
 
 

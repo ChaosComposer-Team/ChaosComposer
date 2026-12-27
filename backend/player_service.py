@@ -234,8 +234,8 @@ def leave_player(
 
         player = authenticate_player(stored, player_token)
 
-        if stored.state.status != GameStatus.lobby:
-            raise LobbyError(409, "Cannot leave after game starts")
+        if stored.state.status == GameStatus.finished:
+            raise LobbyError(409, "Cannot leave after game finishes")
 
         # removing only the authenticated player
         stored.state.players = [

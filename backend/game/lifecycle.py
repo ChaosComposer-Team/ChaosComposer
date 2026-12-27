@@ -7,7 +7,8 @@ MIN_PLAYERS = 3
 MAX_PLAYERS = 6
 MAX_RELAY_CIRCLES = 3
 MAX_CONTRIBUTIONS_PER_CHAIN = 12
-FIRST_COMPOSING_ROUND_DURATION = timedelta(minutes=2)
+ROUND_DURATION = timedelta(minutes=4)
+FIRST_COMPOSING_ROUND_DURATION = ROUND_DURATION
 
 
 def allowed_relay_circles(player_count: int) -> list[int]:
@@ -49,7 +50,7 @@ def start_game(
     game.phase = GamePhase.PROMPT_SUBMISSION
     game.state_version += 1
     game.round_started_at = datetime.now(timezone.utc)
-    game.round_deadline = game.round_started_at + timedelta(0, 60)
+    game.round_deadline = game.round_started_at + ROUND_DURATION
 
 
 def start_ai_secret_composing(game: GameState, chain_ids: list[str]) -> None:
@@ -181,8 +182,24 @@ def complete_round_transition(
         game.round_index += 1
         game.phase = GamePhase.COMPOSING
         game.round_started_at = datetime.now(timezone.utc)
-        game.round_deadline = game.round_started_at + timedelta(0, 60)
+        game.round_deadline = game.round_started_at + ROUND_DURATION
 
+    game.state_version += 1
+
+
+def end_game(game: GameState, requesting_player_id: str) -> None:
+    if requesting_player_id != game.host_id:
+        raise PermissionError("Only the host can end the game")
+    if game.phase in (GamePhase.LOBBY, GamePhase.FINISHED):
+        raise ValueError("Game can only be ended while in progress")
+
+    game.phase = GamePhase.FINISHED
+    game.round_started_at = None
+    game.round_deadline = None
+    if game.endgame and "results" not in game.endgame:
+        from .ending import calculate_results
+        game.endgame["completed_at"] = datetime.now(timezone.utc).isoformat()
+        game.endgame["results"] = calculate_results(game)
     game.state_version += 1
 
 

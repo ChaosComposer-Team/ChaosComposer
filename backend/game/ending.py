@@ -9,9 +9,9 @@ ENDGAME_PHASES = {
     GamePhase.PROMPT_REVEAL, GamePhase.VOTING,
 }
 STAGE_SECONDS = {
-    GamePhase.LISTENING: 45, GamePhase.GUESSING: 90,
+    GamePhase.LISTENING: 45, GamePhase.GUESSING: 240,
     GamePhase.GUESS_REVEAL: 8, GamePhase.PROMPT_REVEAL: 20,
-    GamePhase.VOTING: 90,
+    GamePhase.VOTING: 240,
 }
 PLAYBACK_LEAD_SECONDS = 1
 
@@ -63,6 +63,28 @@ def voting_progress(game: GameState, chain_id: str) -> dict:
     }
 
 
+def guessed_player_ids(game: GameState) -> list[str]:
+    if game.phase not in ENDGAME_PHASES or not game.endgame:
+        return []
+    cid = active_chain_id(game)
+    return sorted(game.endgame["tracks"][cid]["guesses"].keys())
+
+
+def voted_player_ids(game: GameState) -> list[str]:
+    if game.phase not in ENDGAME_PHASES or not game.endgame:
+        return []
+    cid = active_chain_id(game)
+    track = game.endgame["tracks"][cid]
+    done = []
+    for pid in game.player_order:
+        if pid not in track["ratings"]:
+            continue
+        if favourite_targets(game, cid, pid) and pid not in track["favourites"]:
+            continue
+        done.append(pid)
+    return sorted(done)
+
+
 def calculate_results(game: GameState) -> dict:
     tracks = []
     totals = dict.fromkeys(game.player_order, 0)
@@ -112,15 +134,15 @@ def progress_ending(game: GameState, now: datetime, *, host_advance: bool = Fals
     next_phase = None
     if game.phase == GamePhase.LISTENING and (expired or host_advance):
         next_phase = GamePhase.GUESSING
-    elif game.phase == GamePhase.GUESSING and (expired or set(guessers(game, cid)) <= set(track["guesses"])):
+    elif game.phase == GamePhase.GUESSING and (expired or host_advance or set(guessers(game, cid)) <= set(track["guesses"])):
         next_phase = GamePhase.GUESS_REVEAL
-    elif game.phase == GamePhase.GUESS_REVEAL and expired:
+    elif game.phase == GamePhase.GUESS_REVEAL and (expired or host_advance):
         next_phase = GamePhase.PROMPT_REVEAL
-    elif game.phase == GamePhase.PROMPT_REVEAL and expired:
+    elif game.phase == GamePhase.PROMPT_REVEAL and (expired or host_advance):
         next_phase = GamePhase.VOTING
     elif game.phase == GamePhase.VOTING:
         progress = voting_progress(game, cid)
-        if expired or all(p["submitted"] == p["eligible"] for p in progress.values()):
+        if expired or host_advance or all(p["submitted"] == p["eligible"] for p in progress.values()):
             track["completed_at"] = now.isoformat()
             track["expired"] = expired
             if game.endgame["chain_index"] + 1 < len(game.endgame["chain_order"]):
