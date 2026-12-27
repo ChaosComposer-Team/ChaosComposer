@@ -3,11 +3,15 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import BeatSequencer from './BeatSequencer'
 
-const { start } = vi.hoisted(() => ({ start: vi.fn(async () => true) }))
+const { start, preview } = vi.hoisted(() => ({
+  start: vi.fn(async () => true),
+  preview: vi.fn(async () => {}),
+}))
 
 vi.mock('./audio', () => ({
   SequencerPlayer: class {
     start = start
+    preview = preview
     stop: () => void
 
     constructor(...[, onStop]: [unknown, () => void]) {
@@ -21,6 +25,7 @@ vi.mock('./audio', () => ({
 afterEach(() => {
   cleanup()
   start.mockClear()
+  preview.mockClear()
 })
 
 it('plays and stops with Space and ignores a held key', async () => {
@@ -64,6 +69,7 @@ it('adds or erases crossed beat steps based on the starting cell', () => {
     const pointer = { pointerId: 1, pointerType: 'mouse', isPrimary: true, clientY: 10 }
     fireEvent.pointerDown(cells[0], { ...pointer, button: 0, clientX: 10 })
     fireEvent.pointerMove(grid, { ...pointer, clientX: 90 })
+    expect(preview).toHaveBeenCalledWith('kick')
     fireEvent.pointerMove(grid, { ...pointer, clientX: 10 })
     fireEvent.pointerUp(grid, { ...pointer, clientX: 90 })
     fireEvent.click(cells[0], { detail: 1 })
@@ -78,6 +84,7 @@ it('adds or erases crossed beat steps based on the starting cell', () => {
     fireEvent.pointerUp(grid, { ...pointer, clientX: 90 })
     fireEvent.click(cells[0], { detail: 1 })
     expect(cells.map(cell => cell.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false'])
+    expect(preview).toHaveBeenCalledTimes(1)
   } finally {
     if (hitTest) Object.defineProperty(document, 'elementFromPoint', hitTest)
     else Reflect.deleteProperty(document, 'elementFromPoint')

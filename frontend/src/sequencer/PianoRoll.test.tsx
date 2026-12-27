@@ -22,9 +22,10 @@ it('adds a chord, adjusts a selected duration and removes one note', () => {
 })
 
 it('swipes to add and erase piano notes and clears erased selections', () => {
+  const preview = vi.fn()
   function Editor() {
     const [pattern, setPattern] = useState(createPattern())
-    return <PianoRoll pattern={pattern} locked={false} activeStep={null} onChange={setPattern} onPreview={() => {}} />
+    return <PianoRoll pattern={pattern} locked={false} activeStep={null} onChange={setPattern} onPreview={preview} />
   }
   render(<Editor />)
   fireEvent.change(screen.getByLabelText('New note length'), { target: { value: '4' } })
@@ -39,6 +40,7 @@ it('swipes to add and erase piano notes and clears erased selections', () => {
     const pointer = { pointerId: 1, pointerType: 'touch', isPrimary: true, clientY: 10 }
     fireEvent.pointerDown(cells[0], { ...pointer, button: 0, clientX: 10 })
     fireEvent.pointerMove(grid, { ...pointer, clientX: 90 })
+    expect(preview).toHaveBeenCalledWith('piano', 60)
     fireEvent.pointerUp(grid, { ...pointer, clientX: 90 })
     expect(cells.map(cell => cell.textContent)).toEqual(['4', '4', '4'])
     expect(screen.getByText('C4 at step 3')).toBeTruthy()
@@ -49,6 +51,7 @@ it('swipes to add and erase piano notes and clears erased selections', () => {
     fireEvent.click(cells[2], { detail: 1 })
     expect(cells.map(cell => cell.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false'])
     expect(screen.queryByLabelText('Selected note length')).toBeNull()
+    expect(preview).toHaveBeenCalledTimes(1)
   } finally {
     if (hitTest) Object.defineProperty(document, 'elementFromPoint', hitTest)
     else Reflect.deleteProperty(document, 'elementFromPoint')
@@ -75,11 +78,15 @@ it('moves a note across pitch and time, then resizes it from both edges', () => 
     fireEvent.pointerUp(grid, { ...pointer, clientX: 100 + dx, clientY: 100 + dy })
   }
 
-  drag(cell('C4', 2), 80, -60)
+  fireEvent.pointerDown(cell('C4', 2), { ...pointer, button: 0, clientX: 100, clientY: 100 })
+  fireEvent.pointerMove(grid, { ...pointer, clientX: 140, clientY: 70 })
+  fireEvent.pointerMove(grid, { ...pointer, clientX: 180, clientY: 40 })
+  expect(preview.mock.calls).toEqual([['piano', 60], ['piano', 61], ['piano', 62]])
+  fireEvent.pointerUp(grid, { ...pointer, clientX: 180, clientY: 40 })
   fireEvent.click(cell('C4', 2), { detail: 1 })
   expect(cell('C4', 2).getAttribute('aria-pressed')).toBe('false')
   expect(cell('D4', 4).textContent?.trim()).toBe('1')
-  expect(preview).toHaveBeenLastCalledWith('piano', 62)
+  expect(preview).toHaveBeenCalledTimes(3)
 
   drag(cell('D4', 4).querySelector('.note-edge-end')!, 80)
   expect(cell('D4', 4).textContent?.trim()).toBe('3')

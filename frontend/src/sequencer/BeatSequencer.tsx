@@ -51,13 +51,16 @@ export default function BeatSequencer({
   const gridStroke = useGridStroke((cells, active) => {
     if (locked || importing) return
     let next = patternRef.current
+    const previews = new Set<Instrument>()
     for (const { row, step } of cells) {
       const track = next.tracks.find(candidate => candidate.instrument === row)
       if (track && track.steps[step] !== active && (!active || (track.notes?.length ?? 0) < 128)) {
         next = toggleStep(next, track.instrument, step)
+        if (active) previews.add(track.instrument)
       }
     }
     if (next !== patternRef.current) updatePattern(next)
+    for (const instrument of previews) void previewStep(instrument)
   })
 
   const canPlay = playback === 'stopped' && !importing && !tempoInvalid
@@ -119,11 +122,15 @@ export default function BeatSequencer({
     setError('')
   }
 
-  async function changeStep(instrument: Instrument, step: number, active: boolean) {
+  function changeStep(instrument: Instrument, step: number, active: boolean) {
     if (locked || importing) return
     updatePattern(toggleStep(pattern, instrument, step))
+    if (!active) void previewStep(instrument)
+  }
+
+  async function previewStep(instrument: Instrument) {
     const player = playerRef.current
-    if (active || !player) return
+    if (!player) return
     try {
       await player.preview(instrument)
     } catch {
@@ -323,7 +330,7 @@ export default function BeatSequencer({
       </label>
       <PianoRoll pattern={pattern} locked={locked || importing} activeStep={activeStep}
         onChange={updatePattern} onPreview={(instrument,pitch) => {
-          void playerRef.current?.preview(instrument,pitch).catch(() => setError('Note added, but preview failed.'))
+          void playerRef.current?.preview(instrument,pitch).catch(() => setError('The note preview could not play.'))
         }} />
       {onUploadRecording && <VoiceRecorder ids={pattern.recordings ?? []} locked={locked || importing}
         upload={onUploadRecording} onAdd={id => {
