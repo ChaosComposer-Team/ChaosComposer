@@ -106,11 +106,17 @@ export default function BeatSequencer({
     document.addEventListener('visibilitychange', stopWhenHidden)
     return () => {
       document.removeEventListener('visibilitychange', stopWhenHidden)
-      generator.current?.abort()
+      const pending = generator.current
+      generator.current = null
+      pending?.abort()
       player.dispose()
       playerRef.current = null
     }
   }, [])
+
+  useEffect(() => {
+    if (locked) generator.current?.abort()
+  }, [locked])
 
   function updatePattern(next: MusicalPattern) {
     if (locked) return
@@ -140,28 +146,43 @@ export default function BeatSequencer({
   }
 
   async function generate() {
-    if (!onGenerateStarter || locked || generator.current) return
+    if (!onGenerateStarter || locked || importing || generator.current) return
     const controller = new AbortController()
+    const original = patternRef.current
     generator.current = controller
     setGenerating(true)
+    setStarter(null)
     setError('')
     try {
       const next = await onGenerateStarter(AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]))
-      if (!controller.signal.aborted) setStarter(next)
+      if (controller.signal.aborted) return
+      if (patternRef.current === original) applyStarter(next)
+      else setStarter(next)
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Generation failed.')
     } finally {
-      if (!controller.signal.aborted) setGenerating(false)
-      generator.current = null
+      if (generator.current === controller) {
+        generator.current = null
+        setGenerating(false)
+      }
     }
   }
 
   function loadPattern(json: string, success: string) {
     const next = parsePattern(json)
+    replacePattern(next, success)
+  }
+
+  function replacePattern(next: MusicalPattern, success: string) {
     playerRef.current?.stop()
     updatePattern(next)
     setTempoDraft(String(next.tempo))
     setMessage(success)
+  }
+
+  function applyStarter(next: MusicalPattern) {
+    replacePattern(next, 'Starter loaded. You can now edit every note.')
+    setStarter(null)
   }
 
   async function play(next = pattern) {
@@ -257,12 +278,10 @@ export default function BeatSequencer({
         <button disabled={locked || generating || importing} onClick={() => void generate()}>
           {generating ? 'Generating…' : starter ? 'Regenerate starter' : 'Generate AI starter'}
         </button>
+        {!starter && <span>The generated starter replaces the current pattern.</span>}
         {starter && <div className="transport">
-          <span>Starter ready: {starter.tempo} BPM · {starter.tracks.length} tracks</span>
-          <button disabled={locked || generating} onClick={() => {
-            loadPattern(serializePattern(starter), 'Starter loaded. You can now edit every note.')
-            setStarter(null)
-          }}>Replace with starter</button>
+          <span>Starter ready. Your pattern changed while it was generating.</span>
+          <button disabled={locked || generating || importing} onClick={() => applyStarter(starter)}>Replace with starter</button>
           <button onClick={() => setStarter(null)}>Discard starter</button>
         </div>}
       </section>}
