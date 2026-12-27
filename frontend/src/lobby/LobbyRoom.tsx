@@ -7,6 +7,7 @@ import type { ChatBridge } from './chat'
 import PromptSubmission from '../game/PromptSubmission'
 import { clearPendingPrompt } from './session'
 import Endgame from '../game/Endgame'
+import { LoadingStatus } from '../game/PhaseStatus'
 import { endingStages } from '../game/endgameTypes'
 
 const api = new LobbyApi()
@@ -299,7 +300,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
         {copyFeedback && <p className="arcade-lobby-feedback" role="status">{copyFeedback}</p>}
 
         {loading ? (
-          <div className="arcade-lobby-message" role="status">Loading room…</div>
+          <LoadingStatus>Loading room…</LoadingStatus>
         ) : !room || invalidSession ? (
           <div className="arcade-lobby-message">
             <p role="alert">{error || syncError || 'This room is no longer available.'}</p>

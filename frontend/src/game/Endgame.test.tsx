@@ -79,6 +79,20 @@ async function open() { const view = render(<Endgame session={session} />); awai
 async function sync() { await act(async () => realtime.event()) }
 
 describe('shared musical ceremony', () => {
+  it('announces guessing with a countdown and reminds a player of a prompt they already know', async () => {
+    await open()
+    expect(screen.getByText('Listening is open')).toBeTruthy()
+    setStage('guessing')
+    state.can_guess = false
+    state.chain = { ...state.chain!, known_prompt: 'An alien at a disco' }
+    state.room.round_deadline = new Date(Date.now() + 15_000).toISOString()
+    await sync()
+    expect(screen.getByText('Guessing is open')).toBeTruthy()
+    expect(screen.getByRole('timer', { name: 'Theories reveal automatically' })).toBeTruthy()
+    expect(screen.getByText('Time running out')).toBeTruthy()
+    expect(screen.getByLabelText('The prompt you already knew').textContent).toContain('An alien at a disco')
+  })
+
   it('restores the ending through the lobby and releases its old real-time subscription', async () => {
     render(<LobbyRoom session={session} onExit={vi.fn()} onOpenEditor={vi.fn()} />)
     await act(async () => {})

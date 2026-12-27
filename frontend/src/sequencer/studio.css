@@ -129,6 +129,31 @@
 .studio .turn-guide { margin: 0 0 16px; }
 .studio .turn-guide p { margin: 0 0 6px; }
 
+.studio .first-round-prompt {
+  transform-origin: center top;
+  animation: first-round-prompt 440ms cubic-bezier(.2, .8, .2, 1) backwards;
+}
+
+.studio .first-round-guide {
+  animation: first-round-reveal 380ms ease-out 330ms backwards;
+}
+
+.studio .first-round-sequencer {
+  animation: first-round-reveal 720ms cubic-bezier(.16, 1, .3, 1) 520ms backwards;
+}
+
+@keyframes first-round-prompt {
+  0% { opacity: 0; transform: translateY(14px) scale(.97); }
+  70% { opacity: 1; transform: translateY(-2px) scale(1.004); }
+  100% { opacity: 1; transform: none; }
+}
+
+@keyframes first-round-reveal {
+  0% { visibility: hidden; opacity: 0; transform: translateY(18px); }
+  1% { visibility: visible; }
+  100% { visibility: visible; opacity: 1; transform: none; }
+}
+
 .studio .sequencer-heading {
   flex-direction: row;
   align-items: baseline;
