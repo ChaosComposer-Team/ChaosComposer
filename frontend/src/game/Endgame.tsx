@@ -128,7 +128,7 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
       }
       return false
     } finally {
-      if (!controller.signal.aborted) { mutation.current = null; setBusy(false) }
+      if (mutation.current === controller) { mutation.current = null; setBusy(false) }
     }
   }
 

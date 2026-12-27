@@ -177,6 +177,24 @@ describe('shared musical ceremony', () => {
     expect(screen.getByText('✓ Guess saved')).toBeTruthy()
   })
 
+  it('allows retrying a guess after a polling restart cancels its request', async () => {
+    setStage('guessing')
+    const view = await open()
+    fetchMock.mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true })
+    }))
+    fireEvent.change(screen.getByLabelText('What was the original inspiration?'), { target: { value: 'Alien theory' } })
+    fireEvent.click(screen.getByRole('button', { name: /Submit guess/ }))
+    expect(screen.getByRole('button', { name: 'Saving…' })).toHaveProperty('disabled', true)
+
+    view.rerender(<Endgame session={session} onPlayAgain={vi.fn()} />)
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: 'Retry same guess' }))
+    await act(async () => {})
+    expect(commands[0]?.fields.text).toBe('Alien theory')
+    expect(screen.getByText('✓ Guess saved')).toBeTruthy()
+  })
+
   it('restores submitted guesses and excludes players who knew the prompt', async () => {
     setStage('guessing'); state.my_guess = 'Saved before refresh'; const view = await open()
     expect(screen.getByText(/Saved before refresh/)).toBeTruthy()
