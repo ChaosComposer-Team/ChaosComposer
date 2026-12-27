@@ -9,6 +9,7 @@ import CompositionPlayer from './CompositionPlayer'
 import type { AudioPreferences } from './CompositionPlayer'
 import { PlaybackClock } from './playbackClock'
 import { ChainAIStatus, GuessAIScore, MasterGuesser } from './EndgameAI'
+import PlayerStatusSidebar from './PlayerStatusSidebar'
 import './endgame.css'
 import './prompt-card.css'
 
@@ -203,6 +204,13 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
     ) : state.chain &&
       <TrackCeremony key={`${state.match_id ?? session.session_code}:${state.chain.chain_id}`} state={state} session={session} apiBaseUrl={apiBaseUrl} busy={busy} submit={submit}
         serverNow={serverNow} audioPreferences={audioPreferences} onAudioPreferences={setAudioPreferences} />}
+    <PlayerStatusSidebar
+      session={session}
+      room={state.room}
+      apiBaseUrl={apiBaseUrl}
+      onState={() => refresh.current()}
+      onExit={onExit}
+    />
   </main>
 }
 

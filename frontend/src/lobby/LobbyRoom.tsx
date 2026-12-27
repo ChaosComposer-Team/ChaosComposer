@@ -8,6 +8,7 @@ import PromptSubmission from '../game/PromptSubmission'
 import { clearPendingPrompt } from './session'
 import Endgame from '../game/Endgame'
 import { LoadingStatus } from '../game/PhaseStatus'
+import PlayerStatusSidebar from '../game/PlayerStatusSidebar'
 import { endingStages } from '../game/endgameTypes'
 
 const api = new LobbyApi()
@@ -462,6 +463,14 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
           </div>
         )}
       </section>
+      {room && !invalidSession && !isLobby && (
+        <PlayerStatusSidebar
+          session={session}
+          room={room}
+          onState={updateRoom}
+          onExit={onExit}
+        />
+      )}
     </main>
   )
 }

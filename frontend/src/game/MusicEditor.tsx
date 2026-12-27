@@ -7,6 +7,7 @@ import { GameApi, GameApiError } from './api'
 import type { Assignment, PatternSubmission, PlayerSession, SessionState } from './api'
 import Endgame from './Endgame'
 import { Countdown, LoadingStatus } from './PhaseStatus'
+import PlayerStatusSidebar from './PlayerStatusSidebar'
 import { endingStages } from './endgameTypes'
 import './prompt-card.css'
 
@@ -122,6 +123,18 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
         session={session} apiBaseUrl={apiBaseUrl} assignment={currentAssignment}
         secondsLeft={secondsLeft} timeUp={timeUp} connectionError={Boolean(error)} onSubmitted={() => setRefresh((value) => value + 1)}
       />}
+      {room && room.status !== 'lobby' && (
+        <PlayerStatusSidebar
+          session={session}
+          room={room}
+          apiBaseUrl={apiBaseUrl}
+          onState={(next) => {
+            setRoom(next)
+            if (endingStages.includes(next.status)) onEnding?.()
+          }}
+          onExit={onExit}
+        />
+      )}
     </div>
   )
 }
