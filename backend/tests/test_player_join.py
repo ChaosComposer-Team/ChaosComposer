@@ -22,6 +22,7 @@ from player_service import (
     VersionConflict,
     LobbyError,
     join_player,
+    kick_player,
 )
 
 
@@ -235,6 +236,30 @@ def test_ready_retries_after_version_conflict(room):
 
     assert state.players[0].is_ready is True
     assert repo.get_room("K7QX").state.players[0].is_ready is True
+
+
+def test_only_host_can_kick_a_guest_before_start(room):
+    repo = FakeRoomRepository(room)
+    host = join_player(repo, "K7QX", "Ana")
+    guest = join_player(repo, "K7QX", "Ben")
+    repo.room.state.players[0].is_host = True
+
+    for token, target in ((guest.player_token, host.player_id), (host.player_token, host.player_id)):
+        with pytest.raises(LobbyError) as denied:
+            kick_player(repo, "K7QX", token, target)
+        assert denied.value.status_code == 403
+
+    repo.room.state.status = GameStatus.composing
+    with pytest.raises(LobbyError) as started:
+        kick_player(repo, "K7QX", host.player_token, guest.player_id)
+    assert started.value.status_code == 409
+
+    repo.room.state.status = GameStatus.lobby
+    state = kick_player(repo, "K7QX", host.player_token, guest.player_id)
+    assert [player.player_id for player in state.players] == [host.player_id]
+    with pytest.raises(LobbyError) as removed:
+        leave_player(repo, "K7QX", guest.player_token)
+    assert removed.value.status_code == 401
 
 
 def test_non_host_can_leave(room):

@@ -28,6 +28,7 @@ from player_http import (
     handle_get_lobby_http,
     handle_ready_http,
     handle_leave_http,
+    handle_kick_http,
 )
 from room_store import (
     ROOM_CODE_PATTERN,
@@ -361,6 +362,16 @@ def leave_session(req: func.HttpRequest) -> func.HttpResponse:
         if leaving_player_id:
             unsubscribe_player(state["session_code"], leaving_player_id)
         notify_room_changed(state["session_code"], "player_left", state["state_version"])
+    return response
+
+
+@app.route(route='sessions/{session_code}/players/{player_id}/kick', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
+def kick_session_player(req: func.HttpRequest) -> func.HttpResponse:
+    response = run_player_handler(req, handle_kick_http)
+    if response.status_code == 200 and realtime_available():
+        state = json.loads(response.get_body())
+        unsubscribe_player(state["session_code"], req.route_params["player_id"])
+        notify_room_changed(state["session_code"], "player_kicked", state["state_version"])
     return response
 
 

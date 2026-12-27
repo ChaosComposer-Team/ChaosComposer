@@ -10,6 +10,7 @@ from player_service import (
     RoomRepository,
     authenticate_player,
     join_player,
+    kick_player,
     leave_player,
     set_player_ready,
 )
@@ -102,3 +103,9 @@ def handle_leave_http(req, repo: RoomRepository, session_code):
             req.headers.get("X-Player-Token", ""),
         )
     )
+
+
+def handle_kick_http(req, repo: RoomRepository, session_code):
+    return respond(lambda: kick_player(
+        repo, session_code, req.headers.get("X-Player-Token", ""), req.route_params.get("player_id", "")
+    ))
