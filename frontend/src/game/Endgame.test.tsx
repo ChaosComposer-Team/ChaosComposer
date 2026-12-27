@@ -80,6 +80,7 @@ async function sync() { await act(async () => realtime.event()) }
 
 describe('shared musical ceremony', () => {
   it('announces guessing with a countdown and reminds a player of a prompt they already know', async () => {
+    vi.useFakeTimers()
     await open()
     expect(screen.getByText('Listening is open')).toBeTruthy()
     setStage('guessing')

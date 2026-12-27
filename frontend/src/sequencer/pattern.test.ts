@@ -69,8 +69,17 @@ describe('pattern contract and editing', () => {
 
 import pitchedExample from '../../../backend/schemas/sample_pattern_v2.json?raw'
 import { upgradePattern, setNotes } from './pattern'
+import { insertPercussionPreset } from './presets'
 
 describe('pitched pattern contract', () => {
+  it('adds a preset without replacing user hits, and preserves the v2 contract', () => {
+    const original = upgradePattern(toggleStep(createPattern(), 'kick', 1))
+    const next = insertPercussionPreset(original, 'Four on the floor')
+    expect(next.tracks[0].steps.slice(0, 5)).toEqual([true, true, false, false, true])
+    expect(original.tracks[0].steps[0]).toBe(false)
+    expect(parsePattern(serializePattern(next))).toEqual(next)
+  })
+
   it('round-trips the shared v2 fixture', () => {
     expect(JSON.parse(serializePattern(parsePattern(pitchedExample)))).toEqual(JSON.parse(pitchedExample))
   })

@@ -219,6 +219,9 @@ def test_later_invalid_guess_does_not_consume_requests():
 
 
 def test_threshold_configuration_and_boundaries():
+    defaults = ScoringThresholds()
+    assert (defaults.very_close, defaults.related, defaults.weakly_related) == (0.7, 0.45, 0.3)
+    assert [defaults.classify(score) for score in (0.7, 0.45)] == ["very_close", "related"]
     thresholds = ScoringThresholds(very_close=0.9, related=0.6, weakly_related=0.2)
     assert [thresholds.classify(x) for x in [1, 0.9, 0.6, 0.2, -1]] == [
         "very_close", "very_close", "related", "weakly_related", "unrelated",

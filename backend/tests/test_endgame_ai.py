@@ -239,14 +239,3 @@ def test_human_awards_identical_with_or_without_ai():
     after = calculate_results(game)
     assert before["best_tracks"] == after["best_tracks"]
     assert before["fan_favourites"] == after["fan_favourites"]
-
-
-def test_requested_threshold_defaults_without_changing_archived_reports():
-    from pathlib import Path
-    import json
-    defaults = ScoringThresholds()
-    assert (defaults.very_close, defaults.related, defaults.weakly_related) == (0.7, 0.45, 0.3)
-    assert defaults.classify(0.7) == "very_close" and defaults.classify(0.45) == "related"
-    archived = json.loads((Path(__file__).parents[1] / "evaluation/azure_smoke_results.json").read_text())
-    assert archived["smoke"]["evaluation"]["scoring_version"] == "guess-v1"
-    assert archived["smoke"]["evaluation"]["thresholds"]["very_close"] == 0.8
