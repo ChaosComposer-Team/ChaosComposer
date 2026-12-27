@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import BeatSequencer from './BeatSequencer'
+import { createPattern, toggleStep } from './pattern'
 
 const { start, preview } = vi.hoisted(() => ({
   start: vi.fn(async () => true),
@@ -26,6 +27,33 @@ afterEach(() => {
   cleanup()
   start.mockClear()
   preview.mockClear()
+})
+
+it('loads a generated starter into the editor as soon as it is ready', async () => {
+  const starter = { ...toggleStep(createPattern(), 'snare', 3), tempo: 144 }
+  const onPatternChange = vi.fn()
+  render(<BeatSequencer onGenerateStarter={async () => starter} onPatternChange={onPatternChange} />)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Generate AI starter' }))
+  await screen.findByText('Starter loaded. You can now edit every note.')
+  expect(screen.getByRole('spinbutton', { name: 'Tempo BPM' })).toHaveProperty('value', '144')
+  expect(screen.getByLabelText('Snare, step 4').getAttribute('aria-pressed')).toBe('true')
+  expect(onPatternChange).toHaveBeenCalledExactlyOnceWith(starter)
+})
+
+it('keeps edits made while a starter is generating until the player chooses to replace them', async () => {
+  const starter = toggleStep(createPattern(), 'snare', 3)
+  let finish!: (pattern: typeof starter) => void
+  render(<BeatSequencer onGenerateStarter={() => new Promise(resolve => { finish = resolve })} />)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Generate AI starter' }))
+  fireEvent.click(screen.getByLabelText('Kick, step 1'))
+  finish(starter)
+  const replace = await screen.findByRole('button', { name: 'Replace with starter' })
+  expect(screen.getByLabelText('Kick, step 1').getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(replace)
+  expect(screen.getByLabelText('Kick, step 1').getAttribute('aria-pressed')).toBe('false')
+  expect(screen.getByLabelText('Snare, step 4').getAttribute('aria-pressed')).toBe('true')
 })
 
 it('plays and stops with Space and ignores a held key', async () => {
