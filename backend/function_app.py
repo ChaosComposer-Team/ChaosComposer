@@ -61,6 +61,9 @@ from gameplay_service import (
 )
 from endgame_service import EndgameCommand, execute_endgame
 from game.ending import ENDGAME_PHASES
+from ai_job_service import get_ai_job_service
+from ai_job_store import ai_queue_configured
+from ai_jobs import DEFAULT_AI_POISON_QUEUE_NAME, DEFAULT_AI_QUEUE_NAME
 
 app = func.FunctionApp()
 logger = logging.getLogger(__name__)
@@ -257,9 +260,17 @@ def get_session(req: func.HttpRequest) -> func.HttpResponse:
     expired = state.round_deadline is not None and state.round_deadline <= now
     if state.status == "transitioning" or (state.status in {"prompt_submission", "composing"} | {p.value for p in ENDGAME_PHASES} and expired):
         try:
-            state, events = reconcile_room(state.session_code, get_gameplay_room_repository(),
+            room_repo = get_gameplay_room_repository()
+            state, events = reconcile_room(state.session_code, room_repo,
                                            get_chain_repository(), expired_only=True, now=now)
             emit_signalr_messages(GameNotifications(), events)
+            if ai_queue_configured() and events:
+                try:
+                    get_ai_job_service().schedule_closed_chain_evaluations(
+                        state.session_code, room_repo, now=now, signalr_out=GameNotifications()
+                    )
+                except Exception as exc:
+                    logger.warning("AI evaluation scheduling deferred (%s).", type(exc).__name__)
             return func.HttpResponse(state.model_dump_json(), mimetype="application/json")
         except (CosmosStoreError, ConflictError, NotFoundError):
             logger.warning("Deadline reconciliation deferred until next timer invocation.")
@@ -299,7 +310,7 @@ def _run_endgame(req, action=None):
     if not ROOM_CODE_PATTERN.fullmatch(code):
         return json_error('not_found', 'Room not found.', 404)
     try:
-        return execute_endgame(req, code, GameNotifications(), get_gameplay_room_repository(), get_chain_repository(), action)
+        return execute_endgame(req, code, GameNotifications(), get_gameplay_room_repository(), get_chain_repository(), action, ai_job_service=get_ai_job_service() if ai_queue_configured() else None)
     except CosmosStoreError:
         return json_error('storage_unavailable', 'Game storage is unavailable.', 503)
 
@@ -736,10 +747,51 @@ def process_expired_games(timer: func.TimerRequest) -> None:
     now = datetime.now(timezone.utc)
     room_repo = get_gameplay_room_repository()
     chain_repo = get_chain_repository()
+    queue_active = ai_queue_configured()
+    job_service = get_ai_job_service() if queue_active else None
     for code in room_repo.expired_room_codes(now):
         try:
             _, events = reconcile_room(code, room_repo, chain_repo, expired_only=True, now=now)
             emit_signalr_messages(GameNotifications(), events)
+            if job_service is not None and events:
+                job_service.schedule_closed_chain_evaluations(
+                    code, room_repo, now=now, signalr_out=GameNotifications()
+                )
         except (CosmosStoreError, ConflictError, NotFoundError, ValueError, KeyError, TypeError) as exc:
-            # A failed room must not prevent the rest of the bounded batch from progressing.
             logger.warning("Deadline reconciliation deferred (%s).", type(exc).__name__)
+    if job_service is not None:
+        try:
+            recovered = job_service.recover_unqueued_jobs(now=now)
+            if recovered:
+                logger.info("Recovered %d unqueued AI job(s).", recovered)
+        except CosmosStoreError as exc:
+            logger.warning("AI job outbox recovery deferred (%s).", type(exc).__name__)
+
+
+@app.queue_trigger(
+    arg_name="msg",
+    queue_name=DEFAULT_AI_QUEUE_NAME,
+    connection="AzureWebJobsStorage",
+)
+def process_ai_evaluation_job(msg: func.QueueMessage, context: func.Context) -> None:
+    """Execute background AI evaluation jobs from Azure Queue Storage."""
+    outcome = get_ai_job_service().process_queue_message(
+        msg.get_body(),
+        correlation_id=context.invocation_id,
+        signalr_out=GameNotifications(),
+    )
+    logger.info("AI evaluation job processed (outcome=%s).", outcome)
+
+
+@app.queue_trigger(
+    arg_name="msg",
+    queue_name=DEFAULT_AI_POISON_QUEUE_NAME,
+    connection="AzureWebJobsStorage",
+)
+def process_ai_evaluation_poison_job(msg: func.QueueMessage) -> None:
+    """Mark exhausted AI jobs unavailable so players never remain stuck on pending."""
+    outcome = get_ai_job_service().handle_poison_message(
+        msg.get_body(),
+        signalr_out=GameNotifications(),
+    )
+    logger.warning("AI evaluation poison message handled (outcome=%s).", outcome)

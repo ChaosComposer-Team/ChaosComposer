@@ -5,6 +5,7 @@ azure-functions==2.3.0
 azure-functions-openapi==0.31.0
 azure-identity==1.27.0
 azure-storage-blob==12.31.1
+azure-storage-queue==12.18.2
 iniconfig==2.3.1
 MarkupSafe==3.0.4
 openai==2.26.0

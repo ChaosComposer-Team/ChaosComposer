@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 import json
 from typing import Literal
+import logging
 
 import azure.functions as func
 from pydantic import Field, ValidationError
@@ -19,6 +20,7 @@ from gameplay_service import (
 from pattern_store import ConflictError, CosmosStoreError, NotFoundError, json_error
 from endgame_ai import calculate_master_guesser, project_chain_evaluation, match_id
 
+logger = logging.getLogger(__name__)
 
 class EndgameCommand(APIModel):
     chain_id: Identifier
@@ -85,7 +87,7 @@ def project_ending(room_doc, game, chain_repo, player_id):
     return result
 
 
-def execute_endgame(req, session_code, signalr_out, room_repo, chain_repo, action=None, *, now=None):
+def execute_endgame(req, session_code, signalr_out, room_repo, chain_repo, action=None, *, now=None, ai_job_service=None):
     received_at = datetime.now(timezone.utc)
     now = now or datetime.now(timezone.utc)
     command = None
@@ -158,6 +160,20 @@ def execute_endgame(req, session_code, signalr_out, room_repo, chain_repo, actio
                     continue
                 room_doc = updated
                 emit_signalr_messages(signalr_out, [build_state_changed_message(game, "ending_updated")])
+
+            if ai_job_service is not None:
+                 try:
+                     scheduled = ai_job_service.schedule_closed_chain_evaluations(
+                         session_code, room_repo, now=now, signalr_out=signalr_out
+                     )
+                     if scheduled:
+                         refreshed = room_repo.get_room(session_code)
+                         if refreshed is not None:
+                             room_doc = refreshed
+                             game = room_doc_to_game_state(room_doc)
+                 except Exception as exc:
+                     logger.warning("AI evaluation scheduling deferred (%s).", type(exc).__name__)
+                     
             payload = project_ending(room_doc, game, chain_repo, player_id)
             payload.update(server_received_at=received_at.isoformat(), server_time=datetime.now(timezone.utc).isoformat())
             return func.HttpResponse(json.dumps(payload), mimetype="application/json", headers={"Cache-Control": "no-store"})
