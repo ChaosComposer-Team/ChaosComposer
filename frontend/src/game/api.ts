@@ -22,6 +22,10 @@ export interface SessionState {
   players: { player_id: string; name: string; is_host: boolean; is_ready: boolean }[]
   prompted_player_ids: string[]
   submitted_player_ids: string[]
+  guessed_player_ids?: string[]
+  voted_player_ids?: string[]
+  ended_early?: boolean
+  abandon_reason?: string | null
 }
 
 export type Assignment = {
@@ -176,5 +180,31 @@ export class GameApi {
 
   playAgain(signal: AbortSignal): Promise<SessionState> {
     return this.request<SessionState>('/play-again', signal, {})
+  }
+
+  endGame(expectedStateVersion: number, signal: AbortSignal): Promise<SessionState> {
+    return this.request<SessionState>('/end', signal, { expected_state_version: expectedStateVersion })
+  }
+
+  advanceGame(expectedStateVersion: number, signal: AbortSignal): Promise<SessionState> {
+    return this.request<SessionState>('/advance', signal, { expected_state_version: expectedStateVersion })
+  }
+
+  async leaveGame(signal: AbortSignal): Promise<SessionState> {
+    const response = await fetch(`${this.baseUrl}/sessions/${encodeURIComponent(this.session.session_code)}/players/me`, {
+      method: 'DELETE',
+      headers: { 'X-Player-Token': this.session.player_token },
+      signal,
+      redirect: 'error',
+    })
+    if (!response.ok) {
+      let detail = `Leave request failed (${response.status}).`
+      try {
+        const error = await response.json()
+        if (typeof error.detail === 'string') detail = error.detail
+      } catch { /* non-json error */ }
+      throw new GameApiError(detail, response.status)
+    }
+    return response.json()
   }
 }

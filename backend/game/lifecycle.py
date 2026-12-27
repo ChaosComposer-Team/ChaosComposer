@@ -7,7 +7,8 @@ MIN_PLAYERS = 3
 MAX_PLAYERS = 6
 MAX_RELAY_CIRCLES = 3
 MAX_CONTRIBUTIONS_PER_CHAIN = 12
-FIRST_COMPOSING_ROUND_DURATION = timedelta(minutes=2)
+ROUND_DURATION = timedelta(minutes=4)
+FIRST_COMPOSING_ROUND_DURATION = ROUND_DURATION
 
 
 def allowed_relay_circles(player_count: int) -> list[int]:
@@ -49,7 +50,7 @@ def start_game(
     game.phase = GamePhase.PROMPT_SUBMISSION
     game.state_version += 1
     game.round_started_at = datetime.now(timezone.utc)
-    game.round_deadline = game.round_started_at + timedelta(0, 60)
+    game.round_deadline = game.round_started_at + ROUND_DURATION
 
 
 def start_ai_secret_composing(game: GameState, chain_ids: list[str]) -> None:
@@ -72,23 +73,28 @@ def start_composing(game: GameState) -> None:
     if game.phase != GamePhase.PROMPT_SUBMISSION:
         raise ValueError("Game can only progress to composing if in prompt submission")
 
-    if not(bool(game.player_order and set(game.prompt_chain_ids) == set(game.player_order))):
+    active_players = [pid for pid in game.player_order if pid not in game.departed_player_ids]
+    if len(active_players) < MIN_PLAYERS:
+        raise ValueError("Game requires between 3 and 6 players")
+
+    if not set(active_players).issubset(set(game.prompt_chain_ids)):
         raise ValueError("Not everyone has submitted their prompt yet")
 
-    if len(set(game.prompt_chain_ids.values())) != len(game.prompt_chain_ids):
+    active_prompt_chains = {pid: game.prompt_chain_ids[pid] for pid in active_players}
+    if len(set(active_prompt_chains.values())) != len(active_prompt_chains):
         raise ValueError("Not a unique chain per player")
-    
-    chain_ids = [
-        game.prompt_chain_ids[player_id] for player_id in game.player_order
-    ]
 
+    chain_ids = [active_prompt_chains[player_id] for player_id in active_players]
     rotated_chain_ids = chain_ids[1:] + chain_ids[:1]
 
     initial_assignments = create_initial_assignments(
-        game.player_order,
-        rotated_chain_ids
+        active_players,
+        rotated_chain_ids,
     )
 
+    game.player_order = active_players
+    game.prompt_chain_ids = active_prompt_chains
+    game.departed_player_ids.clear()
     game.chain_ids = chain_ids
     game.initial_assignments = initial_assignments
     game.round_index = 0
@@ -181,8 +187,60 @@ def complete_round_transition(
         game.round_index += 1
         game.phase = GamePhase.COMPOSING
         game.round_started_at = datetime.now(timezone.utc)
-        game.round_deadline = game.round_started_at + timedelta(0, 60)
+        game.round_deadline = game.round_started_at + ROUND_DURATION
 
+    game.state_version += 1
+
+
+def end_game(
+    game: GameState,
+    requesting_player_id: str,
+    *,
+    abandon_reason: str | None = None,
+    system: bool = False,
+) -> None:
+    if not system and requesting_player_id != game.host_id:
+        raise PermissionError("Only the host can end the game")
+    if game.phase in (GamePhase.LOBBY, GamePhase.FINISHED):
+        raise ValueError("Game can only be ended while in progress")
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    existing = game.endgame if isinstance(game.endgame, dict) else {}
+    chain_order = list(existing.get("chain_order", []))
+    tracks = existing.get("tracks", {})
+
+    game.phase = GamePhase.FINISHED
+    game.round_started_at = None
+    game.round_deadline = None
+
+    results = existing.get("results")
+    if results is None:
+        if chain_order and tracks:
+            from .ending import calculate_results
+            game.endgame = {
+                **existing,
+                "schema_version": 1,
+                "chain_order": chain_order,
+                "chain_index": int(existing.get("chain_index", 0)),
+                "tracks": tracks,
+                "ai_evaluation": existing.get("ai_evaluation"),
+            }
+            results = calculate_results(game)
+        else:
+            results = {"best_tracks": [], "fan_favourites": [], "ai_evaluation": None}
+
+    game.endgame = {
+        **existing,
+        "schema_version": 1,
+        "chain_order": chain_order,
+        "chain_index": int(existing.get("chain_index", 0)),
+        "tracks": tracks,
+        "ai_evaluation": existing.get("ai_evaluation"),
+        "ended_early": True,
+        "abandon_reason": abandon_reason,
+        "completed_at": now_iso,
+        "results": results,
+    }
     game.state_version += 1
 
 
@@ -203,6 +261,7 @@ def reset_game_for_play_again(game: GameState, requesting_player_id: str) -> Non
     game.initial_assignments = {}
     game.prompt_chain_ids = {}
     game.submitted_player_ids.clear()
+    game.departed_player_ids.clear()
     game.round_started_at = None
     game.round_deadline = None
     game.endgame = {}

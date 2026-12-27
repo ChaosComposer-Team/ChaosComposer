@@ -52,14 +52,28 @@ def public_chain(game, chain_repo, cid, *, reveal=False, show_known_prompt=False
 
 def project_ending(room_doc, game, chain_repo, player_id):
     """Explicit allowlist: never serialize private room/endgame documents."""
+    ended_early = bool(game.endgame.get("ended_early"))
+    abandon_reason = game.endgame.get("abandon_reason")
     result = {"room": build_session_state(room_doc, game).model_dump(mode="json"),
-              "stage": game.phase.value, "chain_index": game.endgame["chain_index"],
-              "chain_count": len(game.endgame["chain_order"]),
+              "stage": game.phase.value, "chain_index": int(game.endgame.get("chain_index", 0)),
+              "chain_count": len(game.endgame.get("chain_order", [])),
               "match_id": match_id(game),
-              "ai_evaluation": None}
+              "ai_evaluation": None,
+              "ended_early": ended_early,
+              "abandon_reason": abandon_reason}
     if game.phase == GamePhase.FINISHED:
-        result["results"] = {**game.endgame["results"], "ai_evaluation": calculate_master_guesser(game)}
-        result["chains"] = [public_chain(game, chain_repo, cid, reveal=True) for cid in game.endgame["chain_order"]]
+        result["results"] = {
+            **game.endgame.get("results", {"best_tracks": [], "fan_favourites": []}),
+            "ai_evaluation": None if ended_early and not game.endgame.get("chain_order") else calculate_master_guesser(game),
+        }
+        chains = []
+        for cid in game.endgame.get("chain_order", []):
+            try:
+                chains.append(public_chain(game, chain_repo, cid, reveal=True))
+            except NotFoundError:
+                if not ended_early:
+                    raise
+        result["chains"] = chains
         return result
     cid = active_chain_id(game)
     track = game.endgame["tracks"][cid]
@@ -112,8 +126,10 @@ def execute_endgame(req, session_code, signalr_out, room_repo, chain_repo, actio
                 return auth
             player_id, _ = auth
             game = room_doc_to_game_state(room_doc)
-            if game.phase not in ENDGAME_PHASES | {GamePhase.FINISHED} or not game.endgame:
+            if game.phase not in ENDGAME_PHASES | {GamePhase.FINISHED} or (not game.endgame and game.phase != GamePhase.FINISHED):
                 return json_error("conflict", "The musical ending has not started.", 409)
+            if game.endgame.get("ended_early") and game.phase == GamePhase.FINISHED and action is not None:
+                return json_error("conflict", "The game has ended.", 409)
             if player_id not in game.player_order:
                 return json_error("forbidden", "Player is not in the frozen game roster.", 403)
             previous_version = game.state_version

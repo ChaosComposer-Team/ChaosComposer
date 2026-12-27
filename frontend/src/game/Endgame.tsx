@@ -9,6 +9,7 @@ import CompositionPlayer from './CompositionPlayer'
 import type { AudioPreferences } from './CompositionPlayer'
 import { PlaybackClock } from './playbackClock'
 import { ChainAIStatus, GuessAIScore, MasterGuesser } from './EndgameAI'
+import PlayerStatusSidebar from './PlayerStatusSidebar'
 import './endgame.css'
 import './prompt-card.css'
 
@@ -77,6 +78,7 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
       } catch (cause) {
         if (!controller.signal.aborted) {
           if (cause instanceof GameApiError && cause.status === 409) {
+            setError(cause.message || 'This game has ended.')
             onPlayAgain?.()
             return
           }
@@ -165,13 +167,24 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
 
   if (!state) return <main className="ending-shell">{hasRestarted
     ? <p role="status">Match restarted. Return to the room to play again.</p>
-    : <LoadingStatus>Setting the stage…</LoadingStatus>}
+    : error ? null : <LoadingStatus>Setting the stage…</LoadingStatus>}
     {hasRestarted && onExit && <button className="arcade-primary" onClick={onExit}>Back to rooms →</button>}
-    {error && <div role="alert">{error}<button className="arcade-secondary" onClick={() => refresh.current()}>Retry connection</button></div>}</main>
+    {error && <div className="ending-panel" role="alert">
+      <h2>Game ended</h2>
+      <p>{error}</p>
+      <div className="ending-actions">
+        <button className="arcade-secondary" onClick={() => refresh.current()}>Retry connection</button>
+        {onExit && <button className="arcade-primary" onClick={onExit}>Back to rooms →</button>}
+      </div>
+    </div>}</main>
 
   const stage = currentStage!
+  const endedEarly = Boolean(state.ended_early || state.room.ended_early)
+  const abandonReason = state.abandon_reason ?? state.room.abandon_reason
+  const isHost = Boolean(state.room.players.find(player => player.player_id === session.player_id)?.is_host)
   const visibleError = (actionError && actionError.stage === stage && actionError.index === state.chain_index ? actionError.message : '') || error
-  return <main className={`ending-shell ending-${stage}${guessingTransition ? ' is-transitioning-guessing' : ''}`}>
+  return <main className={`ending-shell ending-${stage} gameplay-with-sidebar${guessingTransition ? ' is-transitioning-guessing' : ''}`}>
+    <div className="gameplay-with-sidebar-main">
     {guessingTransition > 0 && <div className="ending-phase-curtain" key={`curtain-${guessingTransition}`} aria-hidden="true">
       <div className="ending-phase-curtain-card">
         <span className="ending-kicker">ROUND STAGE</span>
@@ -179,9 +192,9 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
       </div>
     </div>}
     <header className="ending-heading">
-      <div className="ending-eyebrow"><span>{stage === 'finished' ? 'EVERY NOTE LED HERE' : `TRACK ${String(state.chain_index + 1).padStart(2, '0')} / ${String(state.chain_count).padStart(2, '0')}`}</span>
+      <div className="ending-eyebrow"><span>{stage === 'finished' ? (endedEarly ? 'MATCH STOPPED' : 'EVERY NOTE LED HERE') : `TRACK ${String(state.chain_index + 1).padStart(2, '0')} / ${String(state.chain_count).padStart(2, '0')}`}</span>
         <span className="ending-sync" role="status">● {error ? 'Disconnected · retrying' : connected ? 'Connected' : connectionStatus} · Room {session.session_code}</span></div>
-      <h1 key={stage} className="ending-stage-title" tabIndex={-1}>{stageTitles[stage]}</h1>
+      <h1 key={stage} className="ending-stage-title" tabIndex={-1}>{endedEarly && stage === 'finished' ? (abandonReason === 'not_enough_players' ? 'Game Abandoned' : 'Game Ended Early') : stageTitles[stage]}</h1>
       {stage !== 'finished' && <ol className="ending-steps" aria-label="Track stages">
         {(['listening', 'guessing', 'guess_reveal', 'prompt_reveal', 'voting'] as const).map((stepStage, index) =>
           <li key={stepStage} aria-current={stage === stepStage ? 'step' : undefined}>
@@ -193,16 +206,38 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
     <PhaseNotice key={`${state.chain_index}:${stage}:${state.room.round_deadline}`} title={stageNotices[stage][0]}
       next={stageNotices[stage][1]} deadline={state.room.round_deadline} now={serverNow} warn={stage !== 'guess_reveal' && stage !== 'prompt_reveal'} />
     {stage === 'finished' ? (
-      <Awards
-        state={state} session={session} apiBaseUrl={apiBaseUrl}
-        isHost={Boolean(state.room.players.find(player => player.player_id === session.player_id)?.is_host)}
-        busy={busy}
-        onPlayAgain={() => void handlePlayAgain()}
-        onExit={onExit}
-      />
+      endedEarly ? (
+        <section className="ending-panel" role="status">
+          <span className="ending-kicker">{abandonReason === 'not_enough_players' ? 'NOT ENOUGH PLAYERS' : 'ENDED BY HOST'}</span>
+          <h2>{abandonReason === 'not_enough_players' ? 'This match was abandoned.' : 'The host ended this match early.'}</h2>
+          <p>{abandonReason === 'not_enough_players'
+            ? 'A match needs at least 3 players to continue. Return to the lobby to invite more players or go back to rooms.'
+            : 'All players have been moved out of the active round.'}</p>
+          <div className="ending-actions">
+            {isHost && <button className="arcade-primary" type="button" disabled={busy} onClick={() => void handlePlayAgain()}>Play again →</button>}
+            {onExit && <button className="arcade-secondary" type="button" onClick={onExit}>Back to rooms</button>}
+          </div>
+        </section>
+      ) : (
+        <Awards
+          state={state} session={session} apiBaseUrl={apiBaseUrl}
+          isHost={isHost}
+          busy={busy}
+          onPlayAgain={() => void handlePlayAgain()}
+          onExit={onExit}
+        />
+      )
     ) : state.chain &&
       <TrackCeremony key={`${state.match_id ?? session.session_code}:${state.chain.chain_id}`} state={state} session={session} apiBaseUrl={apiBaseUrl} busy={busy} submit={submit}
         serverNow={serverNow} audioPreferences={audioPreferences} onAudioPreferences={setAudioPreferences} />}
+    </div>
+    <PlayerStatusSidebar
+      session={session}
+      room={state.room}
+      apiBaseUrl={apiBaseUrl}
+      onState={() => refresh.current()}
+      onExit={onExit}
+    />
   </main>
 }
 

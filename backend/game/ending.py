@@ -9,9 +9,9 @@ ENDGAME_PHASES = {
     GamePhase.PROMPT_REVEAL, GamePhase.VOTING,
 }
 STAGE_SECONDS = {
-    GamePhase.LISTENING: 45, GamePhase.GUESSING: 90,
+    GamePhase.LISTENING: 45, GamePhase.GUESSING: 240,
     GamePhase.GUESS_REVEAL: 8, GamePhase.PROMPT_REVEAL: 20,
-    GamePhase.VOTING: 90,
+    GamePhase.VOTING: 240,
 }
 PLAYBACK_LEAD_SECONDS = 1
 
@@ -43,11 +43,16 @@ def active_chain_id(game: GameState) -> str:
     return game.endgame["chain_order"][game.endgame["chain_index"]]
 
 
+def active_player_ids(game: GameState) -> list[str]:
+    departed = getattr(game, "departed_player_ids", ())
+    return [pid for pid in game.player_order if pid not in departed]
+
+
 def guessers(game: GameState, chain_id: str) -> list[str]:
     # Owners know their prompt; round-one assignees were shown its text.
     known = {pid for pid, cid in game.prompt_chain_ids.items() if cid == chain_id}
     known.update(pid for pid, cid in game.initial_assignments.items() if cid == chain_id)
-    return [pid for pid in game.player_order if pid not in known]
+    return [pid for pid in active_player_ids(game) if pid not in known]
 
 
 def favourite_targets(game: GameState, chain_id: str, player_id: str) -> list[str]:
@@ -56,11 +61,36 @@ def favourite_targets(game: GameState, chain_id: str, player_id: str) -> list[st
 
 def voting_progress(game: GameState, chain_id: str) -> dict:
     track = game.endgame["tracks"][chain_id]
-    voters = [pid for pid in game.player_order if favourite_targets(game, chain_id, pid)]
+    active = active_player_ids(game)
+    active_set = set(active)
+    voters = [pid for pid in active if favourite_targets(game, chain_id, pid)]
+    voter_set = set(voters)
     return {
-        "favourites": {"submitted": len(track["favourites"]), "eligible": len(voters)},
-        "ratings": {"submitted": len(track["ratings"]), "eligible": len(game.player_order)},
+        "favourites": {"submitted": len(set(track["favourites"]) & voter_set), "eligible": len(voters)},
+        "ratings": {"submitted": len(set(track["ratings"]) & active_set), "eligible": len(active)},
     }
+
+
+def guessed_player_ids(game: GameState) -> list[str]:
+    if game.phase not in ENDGAME_PHASES or not game.endgame:
+        return []
+    cid = active_chain_id(game)
+    return sorted(game.endgame["tracks"][cid]["guesses"].keys())
+
+
+def voted_player_ids(game: GameState) -> list[str]:
+    if game.phase not in ENDGAME_PHASES or not game.endgame:
+        return []
+    cid = active_chain_id(game)
+    track = game.endgame["tracks"][cid]
+    done = []
+    for pid in active_player_ids(game):
+        if pid not in track["ratings"]:
+            continue
+        if favourite_targets(game, cid, pid) and pid not in track["favourites"]:
+            continue
+        done.append(pid)
+    return sorted(done)
 
 
 def calculate_results(game: GameState) -> dict:
@@ -74,10 +104,12 @@ def calculate_results(game: GameState) -> dict:
                        "average": sum(ratings) / len(ratings) if ratings else None, "rank": None})
         counts = dict.fromkeys(track["guesses"], 0)
         for target in track["favourites"].values():
+            totals.setdefault(target, 0)
             totals[target] += 1
+            counts.setdefault(target, 0)
             counts[target] += 1
         for pid, count in counts.items():
-            popular[pid].append({"chain_id": cid, "text": track["guesses"][pid], "votes": count})
+            popular.setdefault(pid, []).append({"chain_id": cid, "text": track["guesses"].get(pid, ""), "votes": count})
     # Exact rational comparisons give joint competition ranks without rounded ties.
     def score(row):
         return Fraction(row["rating_total"], row["rating_count"]) if row["rating_count"] else Fraction(-1)
@@ -112,15 +144,15 @@ def progress_ending(game: GameState, now: datetime, *, host_advance: bool = Fals
     next_phase = None
     if game.phase == GamePhase.LISTENING and (expired or host_advance):
         next_phase = GamePhase.GUESSING
-    elif game.phase == GamePhase.GUESSING and (expired or set(guessers(game, cid)) <= set(track["guesses"])):
+    elif game.phase == GamePhase.GUESSING and (expired or host_advance or set(guessers(game, cid)) <= set(track["guesses"])):
         next_phase = GamePhase.GUESS_REVEAL
-    elif game.phase == GamePhase.GUESS_REVEAL and expired:
+    elif game.phase == GamePhase.GUESS_REVEAL and (expired or host_advance):
         next_phase = GamePhase.PROMPT_REVEAL
-    elif game.phase == GamePhase.PROMPT_REVEAL and expired:
+    elif game.phase == GamePhase.PROMPT_REVEAL and (expired or host_advance):
         next_phase = GamePhase.VOTING
     elif game.phase == GamePhase.VOTING:
         progress = voting_progress(game, cid)
-        if expired or all(p["submitted"] == p["eligible"] for p in progress.values()):
+        if expired or host_advance or all(p["submitted"] == p["eligible"] for p in progress.values()):
             track["completed_at"] = now.isoformat()
             track["expired"] = expired
             if game.endgame["chain_index"] + 1 < len(game.endgame["chain_order"]):

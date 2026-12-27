@@ -322,11 +322,21 @@ def test_invalid_token_cannot_remove_player(room):
     assert len(repo.get_room("K7QX").state.players) == 1
 
 
-def test_cannot_leave_after_game_starts(room):
+def test_can_leave_during_active_game(room):
     repo = FakeRoomRepository(room)
     player = join_player(repo, "K7QX", "Ana")
 
     repo.room.state.status = GameStatus.composing
+
+    state = leave_player(repo, "K7QX", player.player_token)
+    assert all(p.player_id != player.player_id for p in state.players)
+
+
+def test_cannot_leave_after_game_finishes(room):
+    repo = FakeRoomRepository(room)
+    player = join_player(repo, "K7QX", "Ana")
+
+    repo.room.state.status = GameStatus.finished
 
     with pytest.raises(LobbyError) as exc:
         leave_player(repo, "K7QX", player.player_token)

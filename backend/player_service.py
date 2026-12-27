@@ -3,7 +3,7 @@ import secrets
 import uuid
 import hmac
 from typing import Protocol
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from models import PlayerInfo, PlayerCredentials
 from pydantic import ValidationError
 from models import GameStatus, JoinSessionRequest, SessionState
@@ -86,6 +86,7 @@ class StoredRoom:
     state: SessionState
     token_hashes: dict[str, str]
     etag: str
+    raw_doc: dict | None = field(default=None, repr=False, compare=False)
 
 
 class VersionConflict(Exception):
@@ -234,8 +235,8 @@ def leave_player(
 
         player = authenticate_player(stored, player_token)
 
-        if stored.state.status != GameStatus.lobby:
-            raise LobbyError(409, "Cannot leave after game starts")
+        if stored.state.status == GameStatus.finished:
+            raise LobbyError(409, "Cannot leave after game finishes")
 
         # removing only the authenticated player
         stored.state.players = [

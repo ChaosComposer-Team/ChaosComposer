@@ -32,6 +32,7 @@ class GameState:
     initial_assignments: dict[str, str] = field(default_factory=dict)
     prompt_chain_ids: dict[str, str] = field(default_factory=dict)
     submitted_player_ids: set[str] = field(default_factory=set)
+    departed_player_ids: set[str] = field(default_factory=set)
     state_version: int = 0
     round_started_at: datetime | None = None
     round_deadline: datetime | None = None

@@ -55,7 +55,9 @@ from gameplay_service import (
     get_room_repository as get_gameplay_room_repository,
     execute_start_game,
     execute_advance_round,
+    execute_end_game,
     execute_submit_prompt,
+    handle_player_left_gameplay,
     execute_suggest_prompts,
     reconcile_room,
 )
@@ -347,33 +349,53 @@ def set_ready(req: func.HttpRequest) -> func.HttpResponse:
 
 @app.route(route='sessions/{session_code}/players/me', methods=['DELETE'], auth_level=func.AuthLevel.ANONYMOUS)
 @openapi(
-    summary='Leave the lobby',
-    description='Remove the authenticated player only while in lobby. If the host leaves, transfer host to the earliest remaining joiner; return its empty lobby snapshot and delete an empty room. Active-game leaving is out of scope; roster remains frozen.',
+    summary='Leave the lobby or active game',
+    description='Remove the authenticated player while in lobby or an active game. If the host leaves, transfer host to the earliest remaining joiner. If fewer than 3 players remain during an active game, abandon the game.',
     route='/api/sessions/{session_code}/players/me', method='delete',
     parameters=PLAYER_TOKEN,
     responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 503)),
     tags=['players'],
 )
 def leave_session(req: func.HttpRequest) -> func.HttpResponse:
-    # Capture the player ID before the successful leave invalidates their token.
     leaving_player_id = None
-    if realtime_available():
+    code = normalize_room_code(req.route_params.get("session_code", ""))
+    if ROOM_CODE_PATTERN.fullmatch(code):
         try:
-            code = normalize_room_code(req.route_params["session_code"])
             stored = get_room_repository().get_room(code)
             if stored is not None:
                 leaving_player_id = authenticate_player(
                     stored, req.headers.get("X-Player-Token", "")
                 ).player_id
         except (LobbyError, CosmosStoreError):
-            pass  # The HTTP handler returns the authoritative error.
+            pass
 
     response = run_player_handler(req, handle_leave_http)
-    if response.status_code == 200 and realtime_available():
+    if response.status_code == 200:
         state = json.loads(response.get_body())
-        if leaving_player_id:
-            unsubscribe_player(state["session_code"], leaving_player_id)
-        notify_room_changed(state["session_code"], "player_left", state["state_version"])
+        events = []
+        if leaving_player_id and state.get("status") not in ("lobby", "finished"):
+            try:
+                updated_state, events = handle_player_left_gameplay(
+                    state["session_code"],
+                    leaving_player_id,
+                    get_gameplay_room_repository(),
+                    get_chain_repository(),
+                )
+                if updated_state is not None:
+                    response = func.HttpResponse(
+                        updated_state.model_dump_json(),
+                        status_code=200,
+                        mimetype="application/json",
+                    )
+                    state = json.loads(updated_state.model_dump_json())
+            except (CosmosStoreError, ConflictError, ValueError):
+                pass
+        if realtime_available():
+            if leaving_player_id:
+                unsubscribe_player(state["session_code"], leaving_player_id)
+            if events:
+                emit_signalr_messages(GameNotifications(), events)
+            notify_room_changed(state["session_code"], "player_left", state["state_version"])
     return response
 
 
@@ -591,6 +613,19 @@ def submit_pattern(req: func.HttpRequest) -> func.HttpResponse:
         signalr_out=GameNotifications(),
         room_repo=get_gameplay_room_repository(),
         chain_repo=get_chain_repository(),
+    )
+
+
+@app.route(route='sessions/{session_code}/end', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
+def end_session_game(req: func.HttpRequest) -> func.HttpResponse:
+    session_code = normalize_room_code(req.route_params.get("session_code", ""))
+    if not ROOM_CODE_PATTERN.fullmatch(session_code):
+        return json_error("not_found", "Room not found.", 404)
+    return execute_end_game(
+        req=req,
+        session_code=session_code,
+        signalr_out=GameNotifications(),
+        room_repo=get_gameplay_room_repository(),
     )
 
 

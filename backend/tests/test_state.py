@@ -120,13 +120,13 @@ def test_start_game_rejects_non_lobby_phase(phase):
 # --- start_composing ---
 
 @pytest.mark.parametrize("secret", [False, True])
-def test_first_composing_round_gets_two_minutes(secret):
+def test_first_composing_round_gets_four_minutes(secret):
     game = make_prompt_ready_game()
     if secret:
         start_ai_secret_composing(game, list(game.prompt_chain_ids.values()))
     else:
         start_composing(game)
-    assert game.round_deadline - game.round_started_at == timedelta(minutes=2)
+    assert game.round_deadline - game.round_started_at == timedelta(minutes=4)
 
 
 @pytest.mark.parametrize("player_count", [4, 5, 6])

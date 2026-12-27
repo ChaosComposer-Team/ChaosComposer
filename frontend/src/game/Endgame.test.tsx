@@ -209,8 +209,8 @@ describe('shared musical ceremony', () => {
     setStage('guessing'); await open()
     setStage('guess_reveal'); reveal(); await sync()
     expect(screen.getByText('“Aliens at a rave”')).toBeTruthy()
-    expect(screen.getByText('Paul')).toBeTruthy()
-    expect(screen.getByText('Adrian')).toBeTruthy()
+    expect(screen.getAllByText('Paul').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('Adrian').length).toBeGreaterThanOrEqual(1)
     expect(screen.queryByRole('region', { name: 'Original prompt' })).toBeNull()
     expect(screen.queryByText('AI guess evaluation')).toBeNull()
     expect(screen.queryByText('Coming soon')).toBeNull()
@@ -448,4 +448,26 @@ it('reduces polling while SignalR is healthy but reconciles missed events and fa
     await act(async()=>vi.advanceTimersByTimeAsync(2000))
     expect(fetchMock.mock.calls.length).toBeGreaterThan(healthy)
   } finally {monotonic.mockRestore()}
+})
+
+it('renders Game Ended Early screen instead of infinite loading', async () => {
+  setStage('finished')
+  state.ended_early = true
+  state.room.ended_early = true
+  await open()
+  expect(screen.getByRole('heading', { name: 'Game Ended Early' })).toBeTruthy()
+  expect(screen.getByText('The host ended this match early.')).toBeTruthy()
+  expect(screen.queryByText('Setting the stage…')).toBeNull()
+})
+
+it('renders Game Abandoned screen when fewer than 3 players remain', async () => {
+  setStage('finished')
+  state.ended_early = true
+  state.abandon_reason = 'not_enough_players'
+  state.room.ended_early = true
+  state.room.abandon_reason = 'not_enough_players'
+  await open()
+  expect(screen.getByRole('heading', { name: 'Game Abandoned' })).toBeTruthy()
+  expect(screen.getByText('This match was abandoned.')).toBeTruthy()
+  expect(screen.queryByText('Setting the stage…')).toBeNull()
 })
