@@ -237,7 +237,10 @@ function GuessForm({ state, busy, submit }: { state: EndgameState; busy: boolean
   const submitted = Boolean(state.my_guess) || accepted
   return <section className="ending-panel">
     <span className="ending-kicker">FOLLOW YOUR EARS</span><h2>Your secret theory</h2>
-    {!state.can_guess ? <p>You already knew this prompt. Sit back for the surprise, then join the voting.</p>
+    {!state.can_guess ? <div>
+      <p>You already knew this prompt. Join the voting when it opens.</p>
+      {state.chain?.known_prompt && <blockquote aria-label="The prompt you already knew">“{state.chain.known_prompt}”</blockquote>}
+    </div>
       : submitted ? <div role="status"><p className="ending-saved">✓ Guess saved</p><blockquote>“{state.my_guess ?? pendingText}”</blockquote><p>Waiting for the other guesses…</p></div>
         : <form onSubmit={event => {
           event.preventDefault()
