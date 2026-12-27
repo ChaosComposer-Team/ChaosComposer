@@ -5,6 +5,7 @@ import { createPattern, toggleStep } from './pattern'
 function audioParam() {
   return {
     value: 0,
+    cancelScheduledValues: vi.fn(),
     setValueAtTime: vi.fn(),
     linearRampToValueAtTime: vi.fn(),
     exponentialRampToValueAtTime: vi.fn(),
@@ -25,13 +26,15 @@ class FakeContext {
   destination = {}
   onstatechange: (() => void) | null = null
   sources: ReturnType<typeof sourceNode>[] = []
+  gains: { gain: ReturnType<typeof audioParam> }[] = []
+  decodeAudioData = vi.fn(async () => ({ duration: 2 }) as AudioBuffer)
   resume = vi.fn(async () => {})
   close = vi.fn(async () => {})
 
   constructor() { FakeContext.latest = this }
   get currentTime() { return Date.now() / 1000 }
   createBuffer() { return { getChannelData: () => new Float32Array(1000) } }
-  createGain() { return { connect: vi.fn(), disconnect: vi.fn(), gain: audioParam() } }
+  createGain() { const gain = { connect: vi.fn(), disconnect: vi.fn(), gain: audioParam() }; this.gains.push(gain); return gain }
   createBiquadFilter() { return { connect: vi.fn(), disconnect: vi.fn(), frequency: audioParam() } }
   createOscillator() {
     const source = sourceNode()
@@ -176,6 +179,58 @@ describe('audio scheduling and lifecycle', () => {
     expect(vi.getTimerCount()).toBe(0)
     player.dispose()
     expect(context.close).toHaveBeenCalledOnce()
+  })
+
+  it('schedules a future shared start and stops at the listening deadline', async () => {
+    const pattern = toggleStep(createPattern(), 'kick', 0)
+    await player.start(pattern, 0, undefined, {startAtMs:1000,endAtMs:3000,now:Date.now})
+    expect(FakeContext.latest.sources).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(950)
+    expect(FakeContext.latest.sources[0].start).toHaveBeenCalledWith(1)
+    expect(FakeContext.latest.gains[0].gain.setValueAtTime).toHaveBeenCalledWith(0, 3)
+    await vi.advanceTimersByTimeAsync(2050)
+    expect(vi.getTimerCount()).toBe(0)
+    expect(onStep).toHaveBeenLastCalledWith(null)
+  })
+
+  it('joins the correct step despite a large browser wall-clock difference', async () => {
+    vi.setSystemTime(100_000)
+    const pattern = createPattern(); pattern.tracks[0].steps.fill(true)
+    await player.start(pattern, 0, undefined, {startAtMs:0,endAtMs:5000,now:()=>1050})
+    const scheduled = FakeContext.latest.sources[0].start.mock.calls[0][0]
+    expect(scheduled).toBeCloseTo(100.075)
+    // The shared equivalent of the audio-clock deadline is the same 1125 ms
+    // boundary whether this device's wall clock is ahead or behind.
+    expect(1050 + (scheduled - 100) * 1000).toBeCloseTo(1125)
+  })
+
+  it('recomputes shared recording seek after slow fetch/decode and cancels stale loading', async () => {
+    const pattern = {...createPattern(),recordings:['recording-id']}
+    let resolve!: (blob: Blob) => void
+    const read = vi.fn(() => new Promise<Blob>(done => { resolve = done }))
+    const startup = player.start(pattern, 0, read, {startAtMs:0,endAtMs:5000,now:Date.now})
+    await Promise.resolve()
+    vi.setSystemTime(875)
+    resolve(new Blob(['user supplied recording']))
+    expect(await startup).toBe(true)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(FakeContext.latest.sources[0].start).toHaveBeenCalledWith(1, 1, 1)
+    const next = player.start(pattern, 0, read, {startAtMs:0,endAtMs:5000,now:Date.now})
+    await Promise.resolve()
+    player.stop()
+    resolve(new Blob(['outdated recording']))
+    expect(await next).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('does not autoplay an expired occurrence and keeps volume changes local', async () => {
+    expect(await player.start(createPattern(), 0, undefined, {startAtMs:0,endAtMs:1000,now:()=>1000})).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+    await player.start(createPattern())
+    player.setVolume(0.25)
+    expect(FakeContext.latest.gains[0].gain.value).toBeCloseTo(0.1125)
+    player.setVolume(0)
+    expect(FakeContext.latest.gains[0].gain.value).toBe(0)
   })
 })
 

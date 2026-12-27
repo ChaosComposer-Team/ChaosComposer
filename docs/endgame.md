@@ -1,5 +1,18 @@
 # Musical reveal and awards handover
 
+## Commit 4 reliability and playback addendum
+
+Shared listening now receives a durable start time one second after stage entry,
+inside the unchanged 45-second deadline. Authenticated endgame responses include
+the existing match identity and request/response server timestamps for clock
+estimation. The existing sequencer joins the current common grid after recording
+loads, stops at the listening deadline/stage exit, and keeps personal controls
+local. Healthy SignalR uses reduced safety polling with two-second fallback and
+deadline reconciliation. See [realtime playback](realtime-playback.md) for the
+audit, exact contracts, compatibility limits, tests and actual live evidence.
+Historical references below to optional host starts and browser-wall-clock-only
+synchronisation are superseded by this addendum. No Commit 4 deployment occurred.
+
 ## Commit 2 AI consumers — queue integration blocked
 
 The independent AI integration work now supplies an authoritative closed-chain

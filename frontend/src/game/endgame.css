@@ -125,6 +125,8 @@ button.ending-guess-card.is-selected:disabled { opacity: 1; }
 .ending-master li { display: flex; gap: 12px; padding: 16px 0; border-top: 1px solid var(--arcade-outline); }
 .ending-master li > div { min-width: 0; overflow-wrap: anywhere; }
 .ending-master li p, .ending-master li small { font-size: 13px; line-height: 1.6; }
+.ending-player-controls label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.ending-player-controls input[type=range] { accent-color: var(--arcade-lime); max-width: 140px; }
 .ending-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; border: 2px solid var(--arcade-coral); background: #3a2639; padding: 16px; margin-bottom: 24px; }
 .ending-announcement { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
 @keyframes ending-pop { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }

@@ -257,7 +257,11 @@ def test_deadlines_finish_all_missing_voters_without_ai_and_reveal_stays_locked(
     assert final['results']['ai_evaluation']['winner_ids'] == []
     assert all(row['average'] is None and row['rating_count'] == 0 and row['rank'] is None for row in final['results']['best_tracks'])
     assert execute_reveal(req, code, rooms, chains).status_code == 200
-    assert call(ending)[1] == final
+    repeated = call(ending)[1]
+    for field in ('server_received_at', 'server_time'):
+        assert datetime.fromisoformat(repeated[field]) >= datetime.fromisoformat(final[field])
+    assert {k: v for k, v in repeated.items() if k not in {'server_received_at', 'server_time'}} == {
+        k: v for k, v in final.items() if k not in {'server_received_at', 'server_time'}}
 
 
 def test_exact_unrounded_averages_joint_ranks_and_real_fan_totals(ending):

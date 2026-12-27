@@ -17,7 +17,7 @@ from gameplay_service import (
     build_session_state, room_doc_to_game_state,
 )
 from pattern_store import ConflictError, CosmosStoreError, NotFoundError, json_error
-from endgame_ai import calculate_master_guesser, project_chain_evaluation
+from endgame_ai import calculate_master_guesser, project_chain_evaluation, match_id
 
 
 class EndgameCommand(APIModel):
@@ -51,6 +51,7 @@ def project_ending(room_doc, game, chain_repo, player_id):
     result = {"room": build_session_state(room_doc, game).model_dump(mode="json"),
               "stage": game.phase.value, "chain_index": game.endgame["chain_index"],
               "chain_count": len(game.endgame["chain_order"]),
+              "match_id": match_id(game),
               "ai_evaluation": None}
     if game.phase == GamePhase.FINISHED:
         result["results"] = {**game.endgame["results"], "ai_evaluation": calculate_master_guesser(game)}
@@ -77,6 +78,7 @@ def project_ending(room_doc, game, chain_repo, player_id):
 
 
 def execute_endgame(req, session_code, signalr_out, room_repo, chain_repo, action=None, *, now=None):
+    received_at = datetime.now(timezone.utc)
     now = now or datetime.now(timezone.utc)
     command = None
     if action is not None:
@@ -148,7 +150,9 @@ def execute_endgame(req, session_code, signalr_out, room_repo, chain_repo, actio
                     continue
                 room_doc = updated
                 emit_signalr_messages(signalr_out, [build_state_changed_message(game, "ending_updated")])
-            return func.HttpResponse(json.dumps(project_ending(room_doc, game, chain_repo, player_id)), mimetype="application/json", headers={"Cache-Control": "no-store"})
+            payload = project_ending(room_doc, game, chain_repo, player_id)
+            payload.update(server_received_at=received_at.isoformat(), server_time=datetime.now(timezone.utc).isoformat())
+            return func.HttpResponse(json.dumps(payload), mimetype="application/json", headers={"Cache-Control": "no-store"})
     except NotFoundError as exc:
         return json_error("not_found", str(exc), 404)
     except ConflictError:

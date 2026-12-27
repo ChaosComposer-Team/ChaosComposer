@@ -18,6 +18,7 @@ vi.mock('../sequencer/audio', () => ({ SequencerPlayer: class {
   onStop: () => void
   constructor(onStep: (step: number | null) => void, onStop: () => void) { this.onStep = onStep; this.onStop = onStop }
   start = audio.start
+  setVolume = vi.fn()
   stop() { audio.stop(); this.onStep(null); this.onStop() }
   dispose() { audio.dispose() }
 } }))
@@ -205,7 +206,7 @@ describe('shared musical ceremony', () => {
     setStage('guess_reveal'); reveal()
     await act(async () => realtime.online(true))
     expect(screen.getByText('The room’s theories')).toBeTruthy()
-    expect(screen.getByText(/Live · Room/)).toBeTruthy()
+    expect(screen.getByText(/Connected · Room/)).toBeTruthy()
     state = { ...state, stage: 'guessing', room: { ...state.room, state_version: 0 } }
     await sync()
     expect(screen.getByText('The room’s theories')).toBeTruthy()
@@ -372,4 +373,22 @@ describe('AI results from the authoritative endgame response', () => {
     expect(screen.getByText(messages[status])).toBeTruthy()
     expect(screen.queryByText(/wins Master Guesser|share Master Guesser/)).toBeNull()
   })
+})
+
+it('reduces polling while SignalR is healthy but reconciles missed events and falls back on loss',async()=>{
+  vi.useFakeTimers()
+  const monotonic=vi.spyOn(performance,'now').mockImplementation(()=>Date.now())
+  try {
+    await open();await act(async()=>realtime.online(true))
+    const count=fetchMock.mock.calls.length
+    await act(async()=>vi.advanceTimersByTimeAsync(4000))
+    expect(fetchMock).toHaveBeenCalledTimes(count)
+    setStage('guessing') // No notification delivered.
+    await act(async()=>vi.advanceTimersByTimeAsync(2000))
+    expect(screen.getByRole('heading',{name:'What inspired this track?'})).toBeTruthy()
+    const healthy=fetchMock.mock.calls.length
+    await act(async()=>realtime.online(false))
+    await act(async()=>vi.advanceTimersByTimeAsync(2000))
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(healthy)
+  } finally {monotonic.mockRestore()}
 })

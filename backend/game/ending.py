@@ -13,12 +13,19 @@ STAGE_SECONDS = {
     GamePhase.GUESS_REVEAL: 8, GamePhase.PROMPT_REVEAL: 20,
     GamePhase.VOTING: 90,
 }
+PLAYBACK_LEAD_SECONDS = 1
 
 
 def enter_stage(game: GameState, phase: GamePhase, now: datetime) -> None:
     game.phase = phase
     game.round_started_at = now
     game.round_deadline = now + timedelta(seconds=STAGE_SECONDS[phase])
+    if phase == GamePhase.LISTENING:
+        # One durable occurrence per chain; the lead stays inside the unchanged
+        # listening deadline. Refresh/reconnect reads this same timeline.
+        game.endgame["tracks"][active_chain_id(game)].setdefault(
+            "playback_started_at", (now + timedelta(seconds=PLAYBACK_LEAD_SECONDS)).isoformat(),
+        )
     game.state_version += 1
 
 

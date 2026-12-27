@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { connectLobbyRealtime } from '../lobby/realtime'
 import { GameApi, GameApiError } from './api'
 import type { PlayerSession } from './api'
 import type { EndgameCommand, EndgameState, Progress, RevealedChain } from './endgameTypes'
 import CompositionPlayer from './CompositionPlayer'
+import type { AudioPreferences } from './CompositionPlayer'
+import { PlaybackClock } from './playbackClock'
 import { ChainAIStatus, GuessAIScore, MasterGuesser } from './EndgameAI'
 import './endgame.css'
 
@@ -21,20 +23,40 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain }: {
   const [actionError, setActionError] = useState<{ message: string; stage: string; index: number } | null>(null)
   const [busy, setBusy] = useState(false)
   const [connected, setConnected] = useState(false)
+  const [hasRestarted, setHasRestarted] = useState(false)
+  const [connectionStatus, setConnectionStatus] = useState('Polling fallback')
+  const [audioPreferences, setAudioPreferences] = useState<AudioPreferences>({ enabled: false, volume: 1, muted: false })
+  const clock = useRef(new PlaybackClock())
+  const serverNow = useCallback(() => clock.current.now(), [])
+  const revision = useRef(-1)
+  const restarted = useRef(false)
+  const deadline = useRef(Infinity)
+  const remember = useCallback((latest: EndgameState) => {
+    if (restarted.current || latest.room.session_code !== session.session_code || latest.room.state_version < revision.current) return false
+    revision.current = latest.room.state_version
+    const parsedDeadline = Date.parse(latest.room.round_deadline ?? '')
+    deadline.current = Number.isFinite(parsedDeadline) ? parsedDeadline : Infinity
+    return true
+  }, [session.session_code])
   const refresh = useRef<() => void>(() => {})
   const mutation = useRef<AbortController | null>(null)
 
   useEffect(() => {
+    if (hasRestarted) return
     const controller = new AbortController()
     const api = new GameApi(session, apiBaseUrl)
     let reading = false
     let queued = false
-    async function sync() {
-      if (reading) { queued = true; return }
+    let online = false
+    let lastStarted = -Infinity
+    async function sync(fromEvent = false) {
+      if (reading) { if (fromEvent) queued = true; return }
       reading = true
+      lastStarted = performance.now()
       try {
         const latest = await api.getEndgame(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && remember(latest)) {
+          clock.current.observe(latest.server_time, lastStarted, performance.now(), latest.server_received_at)
           setState(previous => previous && previous.room.state_version > latest.room.state_version ? previous : latest)
           setError('')
         }
@@ -53,10 +75,14 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain }: {
     }
     refresh.current = () => void sync()
     const stopRealtime = connectLobbyRealtime(session, {
-      onRoomChanged: () => void sync(),
-      onConnectedChange: online => { setConnected(online); if (online) void sync() },
-    })
-    const interval = window.setInterval(() => void sync(), 2000)
+      onRoomChanged: () => void sync(true),
+      onConnectedChange: value => { online = value; setConnected(value); void sync(true) },
+      onStatusChange: value => setConnectionStatus({ connecting: 'Connecting', connected: 'Connected', reconnecting: 'Reconnecting', polling: 'Polling fallback' }[value]),
+    }, apiBaseUrl)
+    // Keep deadline/missed-event reconciliation even with a healthy socket.
+    const interval = window.setInterval(() => {
+      if (!online || performance.now() - lastStarted >= 5000 || serverNow() >= deadline.current) void sync()
+    }, 2000)
     const resume = () => { if (!document.hidden) void sync() }
     document.addEventListener('visibilitychange', resume)
     window.addEventListener('online', resume)
@@ -65,7 +91,7 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain }: {
       controller.abort(); mutation.current?.abort(); stopRealtime(); window.clearInterval(interval)
       document.removeEventListener('visibilitychange', resume); window.removeEventListener('online', resume)
     }
-  }, [session, apiBaseUrl, onPlayAgain])
+  }, [session, apiBaseUrl, onPlayAgain, remember, serverNow, hasRestarted])
 
   async function submit(action: string, fields: Partial<EndgameCommand> = {}) {
     if (!state?.chain || mutation.current) return false
@@ -77,7 +103,7 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain }: {
         chain_id: state.chain.chain_id, expected_stage: state.stage, ...fields,
       }, AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
       if (controller.signal.aborted) return false
-      setState(previous => previous && previous.room.state_version > latest.room.state_version ? previous : latest)
+      if (remember(latest)) setState(previous => previous && previous.room.state_version > latest.room.state_version ? previous : latest)
       return true
     } catch (cause) {
       if (!controller.signal.aborted) {
@@ -98,7 +124,7 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain }: {
     setBusy(true); setError('')
     try {
       await new GameApi(session, apiBaseUrl).playAgain(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
-      if (!controller.signal.aborted) onPlayAgain?.()
+      if (!controller.signal.aborted) { restarted.current = true; setHasRestarted(true); setState(null); onPlayAgain?.() }
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not reset room.')
     } finally {
@@ -106,7 +132,8 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain }: {
     }
   }
 
-  if (!state) return <main className="ending-shell"><p role="status">Setting the stage…</p>
+  if (!state) return <main className="ending-shell"><p role="status">{hasRestarted ? 'Match restarted. Return to the room to play again.' : 'Setting the stage…'}</p>
+    {hasRestarted && onExit && <button className="arcade-primary" onClick={onExit}>Back to rooms →</button>}
     {error && <div role="alert">{error}<button className="arcade-secondary" onClick={() => refresh.current()}>Retry connection</button></div>}</main>
 
   const stage = state.stage ?? (state as unknown as { endgame?: { stage?: EndgameState['stage'] } }).endgame?.stage ?? state.room.status
@@ -114,7 +141,7 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain }: {
   return <main className={`ending-shell ending-${stage}`}>
     <header className="ending-heading">
       <div className="ending-eyebrow"><span>{stage === 'finished' ? 'EVERY NOTE LED HERE' : `TRACK ${String(state.chain_index + 1).padStart(2, '0')} / ${String(state.chain_count).padStart(2, '0')}`}</span>
-        <span className="ending-sync">● {connected ? 'Live' : 'Auto-sync'} · Room {session.session_code}</span></div>
+        <span className="ending-sync" role="status">● {error ? 'Disconnected · retrying' : connected ? 'Connected' : connectionStatus} · Room {session.session_code}</span></div>
       <h1 tabIndex={-1}>{stageTitles[stage]}</h1>
       {stage !== 'finished' && <ol className="ending-steps" aria-label="Track stages">
         {(['listening', 'guessing', 'guess_reveal', 'prompt_reveal', 'voting'] as const).map((stepStage, index) =>
@@ -134,14 +161,16 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain }: {
         onExit={onExit}
       />
     ) : state.chain &&
-      <TrackCeremony key={state.chain.chain_id} state={state} session={session} apiBaseUrl={apiBaseUrl} busy={busy} submit={submit} />}
+      <TrackCeremony key={`${state.match_id ?? session.session_code}:${state.chain.chain_id}`} state={state} session={session} apiBaseUrl={apiBaseUrl} busy={busy} submit={submit}
+        serverNow={serverNow} audioPreferences={audioPreferences} onAudioPreferences={setAudioPreferences} />}
   </main>
 }
 
 type Submit = (action: string, fields?: Partial<EndgameCommand>) => Promise<boolean>
 
-function TrackCeremony({ state, session, apiBaseUrl, busy, submit }: {
+function TrackCeremony({ state, session, apiBaseUrl, busy, submit, serverNow, audioPreferences, onAudioPreferences }: {
   state: EndgameState; session: PlayerSession; apiBaseUrl?: string; busy: boolean; submit: Submit
+  serverNow: () => number; audioPreferences: AudioPreferences; onAudioPreferences: (preferences: AudioPreferences) => void
 }) {
   const chain = state.chain!
   const [versionId, setVersionId] = useState<string | null>(null)
@@ -160,12 +189,13 @@ function TrackCeremony({ state, session, apiBaseUrl, busy, submit }: {
       <div>
         <CompositionPlayer pattern={selected?.pattern ?? chain.pattern} session={session} chainId={chain.chain_id} apiBaseUrl={apiBaseUrl}
           label={selected ? `Round ${selected.round} · ${selected.player_name}` : 'Final composition'}
-          sharedStart={state.stage === 'listening' ? state.playback_started_at : null} />
+          matchId={state.match_id} serverNow={serverNow} audioPreferences={audioPreferences} onAudioPreferences={onAudioPreferences}
+          sharedStart={state.stage === 'listening' ? state.playback_started_at : null}
+          sharedEnd={state.stage === 'listening' ? state.room.round_deadline : null} />
         {state.stage === 'listening' && <section className="ending-listening-note">
           <p>One idea. A room full of remixes. What do you hear?</p>
           {me?.is_host ? <div className="ending-actions">
-            <button className="arcade-secondary" disabled={busy || Boolean(state.playback_started_at)} onClick={() => void submit('play')}>
-              {state.playback_started_at ? 'Shared playback started' : '▶ Play together'}</button>
+            {!state.playback_started_at && <button className="arcade-secondary" disabled={busy} onClick={() => void submit('play')}>▶ Play together</button>}
             <button className="arcade-primary" disabled={busy} onClick={() => void submit('advance')}>Start guessing →</button>
           </div> : <p className="ending-muted">The host will start guessing, or the room will advance automatically.</p>}
           <p className="ending-muted">Enable audio above to join shared playback. Replay whenever you like.</p>

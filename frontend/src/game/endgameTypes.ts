@@ -49,6 +49,7 @@ export type MasterGuesserResult = {
 
 // Null is retained for pre-reveal privacy and compatibility with older servers.
 export type EndgameState = {
+  match_id?: string; server_time?: string; server_received_at?: string
   room: SessionState; stage: EndingStage; chain_index: number; chain_count: number
   chain?: RevealedChain; chains?: RevealedChain[]
   can_guess?: boolean; my_guess?: string | null; my_favourite?: string | null; my_rating?: number | null
