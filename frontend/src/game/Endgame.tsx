@@ -161,7 +161,7 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
 
   useEffect(() => {
     if (!guessingTransition) return
-    const timer = window.setTimeout(() => setGuessingTransition(0), 1100)
+    const timer = window.setTimeout(() => setGuessingTransition(0), 3100)
     return () => window.clearTimeout(timer)
   }, [guessingTransition])
 

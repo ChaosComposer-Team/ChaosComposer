@@ -102,6 +102,40 @@ describe('music editor API integration', () => {
     }
   })
 
+  it('shows the overall prompt theme for 3 seconds before the first prompt when a challenge theme is set', async () => {
+    vi.useFakeTimers()
+    room = { ...room, game_mode: 'ai_secret', challenge_theme: 'Space Opera' }
+    const animate = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate')
+    let finishDocking!: () => void
+    const dock = vi.fn(() => ({
+      finished: new Promise<void>(resolve => { finishDocking = resolve }),
+      cancel: vi.fn(),
+    }))
+    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: dock })
+    try {
+      render(<MusicEditor session={session} apiBaseUrl="https://game.example/api" />)
+      await act(async () => {})
+      expect(screen.getByRole('region', { name: 'Overall prompt theme' }).textContent).toContain('Space Opera')
+      expect(screen.queryByRole('region', { name: 'Your assignment' })).toBeNull()
+      await act(async () => { await vi.advanceTimersByTimeAsync(2999) })
+      expect(screen.getByRole('region', { name: 'Overall prompt theme' })).toBeTruthy()
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+      expect(screen.queryByRole('region', { name: 'Overall prompt theme' })).toBeNull()
+      const card = screen.getByRole('region', { name: 'Your assignment' })
+      vi.spyOn(card, 'getBoundingClientRect')
+        .mockReturnValueOnce(new DOMRect(30, 30, 900, 700))
+        .mockReturnValueOnce(new DOMRect(20, 80, 920, 110))
+      expect(card.classList.contains('is-expanded')).toBe(true)
+      await act(async () => { await vi.advanceTimersByTimeAsync(3500) })
+      expect(dock).toHaveBeenCalledOnce()
+      await act(async () => finishDocking())
+      expect(screen.getByRole('button', { name: 'Submit pattern' })).toBeTruthy()
+    } finally {
+      if (animate) Object.defineProperty(HTMLElement.prototype, 'animate', animate)
+      else Reflect.deleteProperty(HTMLElement.prototype, 'animate')
+    }
+  })
+
   it('adds and plays a starter beat without replacing edits or submitting it', async () => {
     await openEditor()
     expect(screen.getByText('Your turn · Round 1')).toBeTruthy()
