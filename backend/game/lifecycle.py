@@ -7,6 +7,7 @@ MIN_PLAYERS = 3
 MAX_PLAYERS = 6
 MAX_RELAY_CIRCLES = 3
 MAX_CONTRIBUTIONS_PER_CHAIN = 12
+FIRST_COMPOSING_ROUND_DURATION = timedelta(minutes=2)
 
 
 def allowed_relay_circles(player_count: int) -> list[int]:
@@ -64,7 +65,7 @@ def start_ai_secret_composing(game: GameState, chain_ids: list[str]) -> None:
     game.phase = GamePhase.COMPOSING
     game.state_version += 1
     game.round_started_at = datetime.now(timezone.utc)
-    game.round_deadline = game.round_started_at + timedelta(0, 60)
+    game.round_deadline = game.round_started_at + FIRST_COMPOSING_ROUND_DURATION
 
 
 def start_composing(game: GameState) -> None:
@@ -97,7 +98,7 @@ def start_composing(game: GameState) -> None:
     game.state_version += 1
 
     game.round_started_at = datetime.now(timezone.utc)
-    game.round_deadline = game.round_started_at + timedelta(0, 60)
+    game.round_deadline = game.round_started_at + FIRST_COMPOSING_ROUND_DURATION
 
 
 def get_player_assignment(game: GameState, player_id: str) -> str:
