@@ -22,6 +22,140 @@ TIMER_SECONDS = 240
 TIMER_TOLERANCE_SECONDS = 15
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _in_process_e2e_server():
+    if os.environ.get("BASE_URL"):
+        yield
+        return
+
+    import json
+    import re
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    import azure.functions as func
+    import function_app
+    from gameplay_service import InMemoryRoomRepository
+    from pattern_store import InMemoryChainRepository
+    from player_service import StoredRoom
+
+    room_repo = InMemoryRoomRepository()
+    chain_repo = InMemoryChainRepository()
+
+    class _PlayerRepoAdapter:
+        def create_if_absent(self, room: StoredRoom) -> None:
+            room_repo.create_if_absent(room)
+
+        def get_room(self, session_code: str) -> StoredRoom | None:
+            doc = room_repo.get_room(session_code)
+            if doc is None:
+                return None
+            return StoredRoom(
+                state=doc.state,
+                token_hashes=dict(doc.token_hashes),
+                etag=doc.etag,
+                raw_doc=dict(doc),
+            )
+
+        def save_if_unchanged(self, room: StoredRoom) -> None:
+            room_repo.replace_room(room)
+
+        def delete_if_unchanged(self, room: StoredRoom) -> None:
+            with room_repo._lock:
+                room_repo._store.pop(room.state.session_code, None)
+
+    player_repo = _PlayerRepoAdapter()
+    patcher = pytest.MonkeyPatch()
+    patcher.setattr(function_app, "get_room_repository", lambda: player_repo)
+    patcher.setattr(function_app, "get_gameplay_room_repository", lambda: room_repo)
+    patcher.setattr(function_app, "get_chain_repository", lambda: chain_repo)
+    patcher.setattr(function_app, "realtime_available", lambda: False)
+
+    routes = [
+        ("POST", re.compile(r"^/api/sessions$"), function_app.create_session),
+        ("POST", re.compile(r"^/api/sessions/(?P<session_code>[^/]+)/players$"), function_app.join_session),
+        ("GET", re.compile(r"^/api/sessions/(?P<session_code>[^/]+)$"), function_app.get_session),
+        ("PUT", re.compile(r"^/api/sessions/(?P<session_code>[^/]+)/players/me/ready$"), function_app.set_ready),
+        ("DELETE", re.compile(r"^/api/sessions/(?P<session_code>[^/]+)/players/me$"), function_app.leave_session),
+        ("POST", re.compile(r"^/api/sessions/(?P<session_code>[^/]+)/start$"), function_app.start_session),
+        ("POST", re.compile(r"^/api/sessions/(?P<session_code>[^/]+)/prompts$"), function_app.submit_prompt),
+        ("GET", re.compile(r"^/api/sessions/(?P<session_code>[^/]+)/assignment$"), function_app.get_assignment),
+        ("POST", re.compile(r"^/api/sessions/(?P<session_code>[^/]+)/submissions$"), function_app.submit_pattern),
+        ("POST", re.compile(r"^/api/sessions/(?P<session_code>[^/]+)/end$"), function_app.end_session_game),
+        ("POST", re.compile(r"^/api/sessions/(?P<session_code>[^/]+)/advance$"), function_app.advance_round),
+        ("GET", re.compile(r"^/api/sessions/(?P<session_code>[^/]+)/endgame$"), function_app.get_endgame),
+        ("POST", re.compile(r"^/api/sessions/(?P<session_code>[^/]+)/endgame/(?P<action>[^/]+)$"), function_app.submit_endgame),
+    ]
+
+    class _Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+        def _dispatch(self, method: str) -> None:
+            path = self.path.split("?", 1)[0]
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            body = self.rfile.read(length) if length else b""
+            headers = {k: v for k, v in self.headers.items()}
+            for route_method, pattern, handler in routes:
+                if route_method != method:
+                    continue
+                match = pattern.match(path)
+                if match:
+                    req = func.HttpRequest(
+                        method=method,
+                        url=f"http://localhost{self.path}",
+                        headers=headers,
+                        route_params=match.groupdict(),
+                        body=body,
+                    )
+                    try:
+                        resp = handler(req)
+                    except Exception as exc:
+                        payload = json.dumps({"code": "internal", "detail": str(exc)}).encode()
+                        self.send_response(500)
+                        self.send_header("Content-Type", "application/json")
+                        self.send_header("Content-Length", str(len(payload)))
+                        self.end_headers()
+                        self.wfile.write(payload)
+                        return
+                    payload = resp.get_body() or b""
+                    self.send_response(resp.status_code)
+                    self.send_header("Content-Type", resp.mimetype or "application/json")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                    return
+            self.send_response(404)
+            self.end_headers()
+
+        def do_GET(self) -> None:
+            self._dispatch("GET")
+
+        def do_POST(self) -> None:
+            self._dispatch("POST")
+
+        def do_PUT(self) -> None:
+            self._dispatch("PUT")
+
+        def do_DELETE(self) -> None:
+            self._dispatch("DELETE")
+
+    global BASE_URL
+    previous_url = BASE_URL
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    BASE_URL = f"http://127.0.0.1:{port}/api"
+    try:
+        yield
+    finally:
+        BASE_URL = previous_url
+        server.shutdown()
+        server.server_close()
+        patcher.undo()
+
+
 # ---------------------------------------------------------------------------
 # Helpers & Models
 # ---------------------------------------------------------------------------
