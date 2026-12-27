@@ -51,9 +51,15 @@ export default function PromptSubmission({ session, room, onState, onInvalidSess
     setError('')
     setPending(prompt)
     savePendingPrompt(session, prompt)
+    function publishState(latest: SessionState) {
+      const confirmed = latest.prompted_player_ids.includes(session.player_id)
+      if (confirmed) clearPendingPrompt(session)
+      onState(latest)
+      return confirmed
+    }
     try {
       const latest = await api.submitPrompt(prompt, AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]))
-      if (!controller.signal.aborted) onState(latest)
+      if (!controller.signal.aborted) publishState(latest)
     } catch (cause) {
       if (controller.signal.aborted) return
       const status = cause instanceof GameApiError ? cause.status : 0
@@ -62,8 +68,8 @@ export default function PromptSubmission({ session, room, onState, onInvalidSess
       try {
         const latest = await api.getSession(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
         if (controller.signal.aborted) return
-        onState(latest)
-        if (latest.status !== 'prompt_submission' || latest.prompted_player_ids.includes(session.player_id)) return
+        const confirmed = publishState(latest)
+        if (latest.status !== 'prompt_submission' || confirmed) return
       } catch (refreshError) {
         if (controller.signal.aborted) return
         if (refreshError instanceof GameApiError && [401, 404].includes(refreshError.status)) {
