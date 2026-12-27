@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SequencerPlayer } from './audio'
-import { createPattern, toggleStep } from './pattern'
+import { createPattern, setNotes, toggleStep } from './pattern'
 
 function audioParam() {
   return {
@@ -15,7 +15,7 @@ function audioParam() {
 function sourceNode() {
   return {
     connect: vi.fn(), disconnect: vi.fn(), start: vi.fn(), stop: vi.fn(),
-    frequency: audioParam(), onended: null,
+    frequency: audioParam(), playbackRate: audioParam(), buffer: null, onended: null,
   }
 }
 
@@ -53,6 +53,7 @@ describe('audio scheduling and lifecycle', () => {
     vi.useFakeTimers()
     vi.setSystemTime(0)
     vi.stubGlobal('AudioContext', FakeContext)
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false })))
     onStep = vi.fn<(step: number | null) => void>()
     onStop = vi.fn<() => void>()
     player = new SequencerPlayer(onStep, onStop)
@@ -98,6 +99,34 @@ describe('audio scheduling and lifecycle', () => {
 
     expect(context.sources).toHaveLength(1)
     expect(context.close).toHaveBeenCalledOnce()
+  })
+
+  it('plays bundled piano and drum buffers for previews and loop playback', async () => {
+    const decoded = { duration: 1 } as AudioBuffer
+    class SampleContext extends FakeContext {
+      decodeAudioData = vi.fn(async () => decoded)
+    }
+    vi.stubGlobal('AudioContext', SampleContext)
+    const fetchSample = vi.fn<(url: string) => Promise<Pick<Response, 'ok' | 'arrayBuffer'>>>(async () => ({
+      ok: true,
+      arrayBuffer: async () => new ArrayBuffer(1),
+    }))
+    vi.stubGlobal('fetch', fetchSample)
+
+    await player.preview('piano', 62)
+    const context = FakeContext.latest
+    expect(fetchSample.mock.calls[0][0]).toMatch(/samples\/piano\/C4\.mp3$/)
+    expect(context.sources[0].buffer).toBe(decoded)
+    expect(context.sources[0].playbackRate.value).toBeCloseTo(2 ** (2 / 12))
+
+    const pattern = setNotes(toggleStep(createPattern(), 'kick', 0), 'piano', [{ pitch: 62, start: 0, duration: 2 }])
+    await player.start(pattern)
+    expect(fetchSample.mock.calls.filter(([url]) => url.endsWith('/piano/C4.mp3'))).toHaveLength(1)
+    expect(fetchSample.mock.calls.some(([url]) => url.endsWith('/drums/kick.wav'))).toBe(true)
+    expect(context.sources.slice(1).map(source => source.buffer)).toEqual([decoded, decoded])
+    expect(context.sources[2].stop.mock.calls[0][0]).toBeCloseTo(0.03 + 0.25 + 0.18)
+    player.stop()
+    expect(context.sources[2].stop).toHaveBeenLastCalledWith()
   })
 
   it('schedules sixteenth notes against the audio clock and loops after 16 steps', async () => {

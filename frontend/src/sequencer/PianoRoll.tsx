@@ -1,11 +1,28 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import type { PointerEvent } from 'react'
 import { defaultPitch, INSTRUMENTS, isMelodic, setNotes, upgradePattern } from './pattern'
-import type { Instrument, MusicalPattern } from './pattern'
+import type { Instrument, MusicalNote, MusicalPattern } from './pattern'
+import './piano-roll.css'
 import { useGridStroke } from './useGridStroke'
 
 const noteNames = ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B']
 const name = (pitch: number) => noteNames[pitch % 12] + (Math.floor(pitch / 12) - 1)
 const steps = Array.from({length:16}, (_, i) => i)
+
+interface NoteDrag {
+  pointerId: number
+  instrument: Instrument
+  octave: number
+  note: MusicalNote
+  mode: 'move' | 'start' | 'end'
+  origin: HTMLButtonElement
+  x: number
+  y: number
+  startLeft: number
+  startTop: number
+  stepWidth: number
+  rowHeight: number
+}
 
 export default function PianoRoll({pattern, locked, activeStep, onChange, onPreview}: {
   pattern: MusicalPattern; locked: boolean; activeStep: number | null
@@ -18,6 +35,9 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
   const [root, setRoot] = useState(0)
   const [duration, setDuration] = useState(1)
   const [selected, selectNote] = useState<{pitch:number;start:number} | null>(null)
+  const drag = useRef<NoteDrag | null>(null)
+  const suppressClick = useRef(false)
+  const [dragTarget, setDragTarget] = useState<MusicalNote | null>(null)
   const tracks = upgradePattern(pattern).tracks.filter(track => isMelodic(track.instrument))
   const track = tracks.find(track => track.instrument === instrument) ?? tracks[0]
   const notes = track?.notes ?? []
@@ -56,6 +76,87 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
     if (!current || locked) return
     onChange(setNotes(pattern, track.instrument, notes.map(note => note === current ? {...note, duration:length} : note)))
   }
+
+  function startDrag(event: PointerEvent<HTMLButtonElement>, note: MusicalNote) {
+    if (locked || event.shiftKey || !event.isPrimary || event.button !== 0) return
+    const button = event.currentTarget
+    const cell = button.closest('td')!
+    const row = cell.parentElement!
+    const column = (cell as HTMLTableCellElement).cellIndex
+    const nextCell = cell.nextElementSibling ?? cell.previousElementSibling!
+    const nextRow = row.nextElementSibling ?? row.previousElementSibling
+    const bounds = cell.getBoundingClientRect()
+    const adjacentRowCell = nextRow?.children[column]
+    const mode = event.target instanceof Element && event.target.closest('.note-edge')
+    drag.current = {
+      pointerId: event.pointerId,
+      instrument: track.instrument,
+      octave,
+      note,
+      mode: mode ? (mode.classList.contains('note-edge-start') ? 'start' : 'end') : 'move',
+      origin: button,
+      x: event.clientX,
+      y: event.clientY,
+      startLeft: bounds.left,
+      startTop: bounds.top,
+      stepWidth: Math.abs(nextCell.getBoundingClientRect().left - bounds.left) || bounds.width || 1,
+      rowHeight: Math.abs((adjacentRowCell?.getBoundingClientRect().top ?? bounds.top) - bounds.top) || bounds.height || 1,
+    }
+    selectNote(note)
+    event.stopPropagation()
+    button.setPointerCapture?.(event.pointerId)
+  }
+
+  function dragDestination(event: PointerEvent<HTMLDivElement>, gesture: NoteDrag, note: MusicalNote) {
+    const bounds = gesture.origin.closest('td')!.getBoundingClientRect()
+    const dx = event.clientX - gesture.x + gesture.startLeft - bounds.left
+    const dy = event.clientY - gesture.y + gesture.startTop - bounds.top
+    if (Math.hypot(dx, dy) < 6) return null
+    suppressClick.current = true
+    const offset = Math.round(dx / gesture.stepWidth)
+    const limit = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
+    const next = { ...note }
+    if (gesture.mode === 'end') {
+      next.duration = limit(note.duration + offset, 1, steps.length - note.start)
+    } else if (gesture.mode === 'start') {
+      const end = note.start + note.duration
+      next.start = limit(note.start + offset, 0, end - 1)
+      next.duration = end - next.start
+    } else {
+      next.start = limit(note.start + offset, 0, steps.length - note.duration)
+      next.pitch = limit(note.pitch - Math.round(dy / gesture.rowHeight), pitches.at(-1)!, pitches[0])
+    }
+    if ((next.pitch !== note.pitch && !allowed(next.pitch)) ||
+        notes.some(other => other !== note && other.pitch === next.pitch && other.start === next.start) ||
+        (next.start === note.start && next.pitch === note.pitch && next.duration === note.duration)) return null
+    return next
+  }
+
+  function handleDrag(event: PointerEvent<HTMLDivElement>, commit: boolean) {
+    const gesture = drag.current
+    if (!gesture || gesture.pointerId !== event.pointerId) return
+    const original = notes.find(note => note.pitch === gesture.note.pitch && note.start === gesture.note.start &&
+      note.duration === gesture.note.duration)
+    const next = original && !locked && gesture.instrument === track.instrument && gesture.octave === octave
+      ? dragDestination(event, gesture, original) : null
+    if (!commit) {
+      setDragTarget(next)
+      return
+    }
+    drag.current = null
+    setDragTarget(null)
+    if (!next) return
+    selectNote(next)
+    onChange(setNotes(pattern, track.instrument, notes.map(note => note === original ? next : note)))
+    if (next.pitch !== gesture.note.pitch) onPreview(track.instrument, next.pitch)
+  }
+
+  function cancelDrag(event: PointerEvent<HTMLDivElement>) {
+    if (drag.current?.pointerId !== event.pointerId) return
+    drag.current = null
+    setDragTarget(null)
+  }
+
   return <section className="piano-roll" aria-label="Piano roll">
     <h2>Piano roll</h2>
     <div className="transport">
@@ -76,22 +177,50 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
         {[1,2,3,4,6,8,12,16].map(d => <option value={d} key={d}>{d} steps</option>)}
       </select></label>
     </div>
-    <div className="grid-scroll" tabIndex={0} role="region" aria-label="Pitched note grid" {...gridStroke}>
-      <table className="beat-grid"><caption>Drag from an empty cell to add notes, or from a note to erase. Select a note to change its length or remove it.</caption>
+    <div className="grid-scroll" tabIndex={0} role="region" aria-label="Pitched note grid"
+      onPointerDown={gridStroke.onPointerDown}
+      onPointerDownCapture={() => { suppressClick.current = false }}
+      onPointerMove={event => {
+        if (drag.current) handleDrag(event, false)
+        else gridStroke.onPointerMove(event)
+      }}
+      onPointerUp={event => {
+        if (drag.current) handleDrag(event, true)
+        else gridStroke.onPointerUp(event)
+      }}
+      onPointerCancel={event => { cancelDrag(event); gridStroke.onPointerCancel(event) }}
+      onLostPointerCapture={event => { cancelDrag(event); gridStroke.onLostPointerCapture(event) }}
+      onClickCapture={event => {
+        if (suppressClick.current && event.detail > 0) {
+          suppressClick.current = false
+          event.stopPropagation()
+        } else {
+          gridStroke.onClickCapture(event)
+        }
+      }}>
+      <table className="beat-grid"><caption>Drag notes to move them. Drag either edge to resize. Swipe empty cells to add notes, or Shift-drag from a note start to erase.</caption>
         <thead><tr><th scope="col">Pitch</th>{steps.map(step => <th scope="col" key={step} className={activeStep === step ? 'current-step' : ''}>{step+1}</th>)}</tr></thead>
         <tbody>{pitches.map(pitch => <tr key={pitch}><th scope="row" className={name(pitch).includes('♯') ? 'sharp-key' : undefined}>{name(pitch)}</th>{steps.map(start => {
           const note = notes.find(n => n.pitch === pitch && n.start === start)
-          const sustained = notes.some(n => n.pitch === pitch && n.start < start && n.start+n.duration > start)
-          return <td key={start} className={activeStep === start ? 'current-step' : undefined}><button type="button" className={`step ${note ? 'active' : sustained ? 'sustain' : ''} ${start % 4 === 0 ? 'beat-start' : ''}`}
-            aria-label={`${name(pitch)}, step ${start+1}`} aria-pressed={!!note} disabled={locked || (!note && !allowed(pitch))}
+          const sustained = notes.findLast(n => n.pitch === pitch && n.start < start && n.start+n.duration > start)
+          const segment = note ?? sustained
+          const target = dragTarget?.pitch === pitch && start >= dragTarget.start && start < dragTarget.start + dragTarget.duration
+          return <td key={start} className={activeStep === start ? 'current-step' : undefined}><button type="button" className={`step ${note ? 'active' : sustained ? 'sustain' : ''} ${start % 4 === 0 ? 'beat-start' : ''} ${target ? 'note-drag-target' : ''}`}
+            aria-label={`${name(pitch)}, step ${start+1}`} aria-pressed={!!note} disabled={locked || (!segment && !allowed(pitch))}
             data-grid-row={pitch} data-grid-step={start}
+            onPointerDown={segment ? event => startDrag(event, segment) : undefined}
             onClick={() => {
-              selectNote({pitch,start})
-              if (!note && notes.length < 128) {
+              selectNote(segment ?? {pitch,start})
+              if (!segment && notes.length < 128) {
                 onChange(setNotes(pattern, track.instrument, [...notes,{pitch,start,duration:Math.min(duration,16-start)}]))
                 onPreview(track.instrument,pitch)
               }
-            }}>{note ? note.duration : sustained ? '—' : ''}</button></td>
+            }}>
+              {note && <span aria-hidden="true" className="note-edge note-edge-start" />}
+              {note ? note.duration : sustained ? '—' : ''}
+              {segment && segment.start + segment.duration - 1 === start &&
+                <span aria-hidden="true" className="note-edge note-edge-end" />}
+            </button></td>
         })}</tr>)}</tbody>
       </table>
     </div>

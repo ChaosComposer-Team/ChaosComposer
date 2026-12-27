@@ -16,9 +16,12 @@ function response(state: SessionState) {
   return new Response(JSON.stringify(state), { status: 200 })
 }
 
-function Harness() {
+function Harness({ onState }: { onState?: (state: SessionState) => void }) {
   const [state, setState] = useState(room)
-  return <PromptSubmission room={state} session={session} onState={setState} onInvalidSession={invalid} />
+  return <PromptSubmission room={state} session={session} onState={latest => {
+    onState?.(latest)
+    setState(latest)
+  }} onInvalidSession={invalid} />
 }
 
 function change(value: string) {
@@ -100,11 +103,13 @@ describe('prompt submission', () => {
 
   it('checks room state after a lost response and confirms an accepted prompt', async () => {
     fetchMock.mockImplementationOnce(async () => { accept(); throw new TypeError('lost response') })
-    render(<Harness />)
+    const pendingOnConfirmation = vi.fn(() => readPendingPrompt(session))
+    render(<Harness onState={pendingOnConfirmation} />)
     change('Night sky')
     fireEvent.click(screen.getByRole('button', { name: 'Submit prompt' }))
     expect(await screen.findByText('Prompt submitted!')).toBeTruthy()
     expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(pendingOnConfirmation).toHaveReturnedWith('')
     expect(readPendingPrompt(session)).toBe('')
   })
 

@@ -395,10 +395,8 @@
   .arcade-entry-panel h2 { margin-bottom: 14px; }
   .arcade-tabs { margin-bottom: 17px; }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .arcade-console-light { animation: arcade-led 2.4s steps(2, end) infinite; }
-  @keyframes arcade-led { 50% { opacity: .4; } }
-}
+.arcade-console-light { animation: arcade-led 2.4s steps(2, end) infinite; }
+@keyframes arcade-led { 50% { opacity: .4; } }
 @media (max-width: 380px) {
   .arcade-brand { font-size: 8px; gap: 5px; }
   .arcade-brand-symbol { width: 24px; height: 24px; }
@@ -420,16 +418,14 @@
   .arcade-hero h1 { font-size: clamp(29px, 2.7vw, 38px); }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .arcade-eq i { transform-origin: center; animation: arcade-wave 1.6s steps(4, end) infinite; }
-  .arcade-eq i:nth-child(2n) { animation-delay: -.48s; }
-  .arcade-eq i:nth-child(3n) { animation-delay: -.85s; }
-  .arcade-note-one { animation: arcade-float-left 3.1s steps(8, end) infinite; }
-  .arcade-note-two { animation: arcade-float-right 3.6s steps(8, end) infinite; }
-  @keyframes arcade-wave { 0%,100% { transform: scaleY(.78); } 50% { transform: scaleY(1.18); } }
-  @keyframes arcade-float-left { 0%,100% { transform: rotate(-10deg) translateY(0); } 50% { transform: rotate(-10deg) translateY(-9px); } }
-  @keyframes arcade-float-right { 0%,100% { transform: rotate(8deg) translateY(0); } 50% { transform: rotate(8deg) translateY(-10px); } }
-}
+.arcade-eq i { transform-origin: center; animation: arcade-wave 1.6s steps(4, end) infinite; }
+.arcade-eq i:nth-child(2n) { animation-delay: -.48s; }
+.arcade-eq i:nth-child(3n) { animation-delay: -.85s; }
+.arcade-note-one { animation: arcade-float-left 3.1s steps(8, end) infinite; }
+.arcade-note-two { animation: arcade-float-right 3.6s steps(8, end) infinite; }
+@keyframes arcade-wave { 0%,100% { transform: scaleY(.78); } 50% { transform: scaleY(1.18); } }
+@keyframes arcade-float-left { 0%,100% { transform: rotate(-10deg) translateY(0); } 50% { transform: rotate(-10deg) translateY(-9px); } }
+@keyframes arcade-float-right { 0%,100% { transform: rotate(8deg) translateY(0); } 50% { transform: rotate(8deg) translateY(-10px); } }
 
 .arcade-app .arcade-legacy {
   width: min(100%, 1470px);
@@ -839,11 +835,6 @@
   .arcade-legacy .step { height: 38px; }
   .arcade-legacy .beat-grid { min-width: 820px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .arcade-legacy .step,
-  .arcade-legacy .sequencer button { transition: none; }
-}
-
 .arcade-legacy .piano-roll .transport {
   gap: 8px 16px;
   margin-block: 12px;
@@ -1069,10 +1060,6 @@
 @media (max-width: 380px) {
   .arcade-app .arcade-nav button { padding: 7px 6px; font-size: 10px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .arcade-app .arcade-nav button { transition: none; }
-}
-
 .arcade-lobby-stage {
   width: min(100%, 1440px);
   min-height: calc(100dvh - 106px);

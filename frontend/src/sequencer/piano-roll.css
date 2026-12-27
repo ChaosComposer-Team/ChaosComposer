@@ -1,0 +1,28 @@
+.piano-roll .grid-scroll .step:is(.active, .sustain):enabled {
+  position: relative;
+  cursor: grab;
+  touch-action: none;
+}
+
+.piano-roll .note-edge {
+  position: absolute;
+  inset-block: 2px;
+  width: 8px;
+  cursor: ew-resize;
+}
+
+.piano-roll .note-edge-start { left: 0; }
+.piano-roll .note-edge-end { right: 0; }
+
+.piano-roll .note-edge::after {
+  content: '';
+  position: absolute;
+  inset: 20% 3px;
+  border-left: 2px solid currentColor;
+  opacity: .45;
+}
+
+.piano-roll .grid-scroll .step.note-drag-target {
+  outline: 2px solid var(--track-accent, #7853b8);
+  outline-offset: 1px;
+}
