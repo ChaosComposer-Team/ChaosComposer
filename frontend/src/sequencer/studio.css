@@ -295,7 +295,3 @@
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .studio .studio-transport { background: var(--studio-raised); backdrop-filter: none; }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .studio-app :is(button, input, select) { transition: none; }
-}
