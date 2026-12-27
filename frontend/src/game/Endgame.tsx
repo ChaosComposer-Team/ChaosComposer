@@ -10,6 +10,7 @@ import type { AudioPreferences } from './CompositionPlayer'
 import { PlaybackClock } from './playbackClock'
 import { ChainAIStatus, GuessAIScore, MasterGuesser } from './EndgameAI'
 import './endgame.css'
+import './prompt-card.css'
 
 const stageTitles = {
   listening: 'Listen to the chaos.', guessing: 'What inspired this track?',
@@ -195,9 +196,9 @@ function TrackCeremony({ state, session, apiBaseUrl, busy, submit, serverNow, au
   const owner = state.room.players.find(player => player.player_id === chain.prompt_creator_id)
 
   return <>
-    {showPrompt && <section className="ending-prompt" key={chain.chain_id} aria-label="Original prompt">
-      <span className="ending-kicker">THE ORIGINAL PROMPT</span>
-      <h2>“{chain.original_prompt}”</h2>
+    {showPrompt && <section className="ending-prompt prompt-card" key={chain.chain_id} aria-label="Original prompt">
+      <span className="prompt-card-label">THE ORIGINAL PROMPT</span>
+      <h2 className="prompt-card-quote">“{chain.original_prompt}”</h2>
       <p>{chain.prompt_automatically_generated ? 'Automatic fallback prompt' : `Dreamed up by ${owner?.name ?? 'a room player'}`}</p>
     </section>}
     <div className={`ending-track-layout ${state.stage === 'listening' ? 'is-listening' : ''}`}>

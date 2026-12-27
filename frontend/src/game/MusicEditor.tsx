@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import BeatSequencer from '../sequencer/BeatSequencer'
 import { createPattern, parsePattern } from '../sequencer/pattern'
 import type { MusicalPattern } from '../sequencer/pattern'
@@ -7,6 +8,7 @@ import type { Assignment, PatternSubmission, PlayerSession, SessionState } from 
 import Endgame from './Endgame'
 import { Countdown, LoadingStatus } from './PhaseStatus'
 import { endingStages } from './endgameTypes'
+import './prompt-card.css'
 
 interface MusicEditorProps {
   session: PlayerSession
@@ -129,9 +131,47 @@ function RoundEditor({ session, apiBaseUrl, assignment, secondsLeft, timeUp, con
   const request = useRef<AbortController | null>(null)
   const [pattern, setPattern] = useState<MusicalPattern>(() => attempt?.pattern ??
     (assignment.kind === 'pattern' ? assignment.pattern : createPattern()))
-  const [showIntro] = useState(() => assignment.round === 1 && assignment.kind === 'prompt' && !timeUp && !attempt)
+  const [showIntro] = useState(() => assignment.round === 1 && assignment.kind === 'prompt' && !attempt &&
+    !timeUp && (secondsLeft === null || secondsLeft > 5) && typeof HTMLElement.prototype.animate === 'function')
+  const [intro, setIntro] = useState<'expanded' | 'docking' | 'ready'>(showIntro ? 'expanded' : 'ready')
+  const promptCard = useRef<HTMLElement>(null)
 
   useEffect(() => () => request.current?.abort(), [])
+
+  useEffect(() => {
+    if (!showIntro) return
+    let disposed = false
+    let animation: Animation | undefined
+    let transition: ViewTransition | undefined
+    const reveal = () => { if (!disposed) setIntro('ready') }
+    const timer = window.setTimeout(() => {
+      if (typeof document.startViewTransition === 'function') {
+        transition = document.startViewTransition(() => {
+          if (!disposed) flushSync(() => setIntro('docking'))
+        })
+        void transition.finished.then(reveal, reveal)
+        return
+      }
+
+      const card = promptCard.current
+      if (!card) { reveal(); return }
+      const expanded = card.getBoundingClientRect()
+      flushSync(() => setIntro('docking'))
+      const docked = card.getBoundingClientRect()
+      if (!docked.width || !docked.height) { reveal(); return }
+      animation = card.animate([
+        { transform: `translate(${expanded.left - docked.left}px, ${expanded.top - docked.top}px) scale(${expanded.width / docked.width}, ${expanded.height / docked.height})` },
+        { transform: 'none' },
+      ], { duration: 620, easing: 'cubic-bezier(.22, 1, .36, 1)' })
+      void animation.finished.then(reveal, reveal)
+    }, 3500)
+    return () => {
+      disposed = true
+      window.clearTimeout(timer)
+      transition?.skipTransition()
+      animation?.cancel()
+    }
+  }, [showIntro])
 
   async function submit() {
     if (request.current || accepted || timeUp) return
@@ -176,22 +216,26 @@ function RoundEditor({ session, apiBaseUrl, assignment, secondsLeft, timeUp, con
 
   return (
     <>
-      <section className={`assignment turn-assignment${showIntro ? ' first-round-prompt' : ''}`} aria-label="Your assignment">
+      {intro === 'expanded' && <div className="first-round-backdrop" aria-hidden="true" />}
+      <section ref={promptCard} className={`assignment turn-assignment${assignment.kind === 'prompt' ? ' prompt-card' : ''}${showIntro ? ' first-round-prompt' : ''}${intro === 'expanded' ? ' is-expanded' : ''}`}
+        aria-label="Your assignment">
         <div className="turn-heading">
           <p className="turn-label" role="status">{timeUp ? 'Turn ended' : accepted ? 'Submitted' : attempt ? 'Submission pending' : `Your turn · Round ${assignment.round}`}</p>
           {secondsLeft !== null && !accepted && <span>Time left <Countdown seconds={secondsLeft} label="Time left in this round" /></span>}
         </div>
-        <h1>{assignment.kind === 'prompt' ? 'Compose the prompt' : 'Remix the incoming beat'}</h1>
-        {assignment.kind === 'prompt' && <p className="assigned-prompt">{assignment.prompt}</p>}
+        {assignment.kind === 'prompt' ? <>
+          <h1 className="prompt-card-label">Compose the prompt</h1>
+          <p className="prompt-card-quote">{assignment.prompt}</p>
+        </> : <h1>Remix the incoming beat</h1>}
       </section>
-      {!timeUp && !attempt && !accepted && <div className={`turn-guide${showIntro ? ' first-round-guide' : ''}`}>
+      {!timeUp && !attempt && !accepted && <div hidden={intro !== 'ready'} className={`turn-guide${showIntro && intro === 'ready' ? ' first-round-guide' : ''}`}>
         <p>Everyone works on their own assignment at the same time. The round moves on when everyone submits or time runs out.</p>
         <p>{assignment.kind === 'prompt'
           ? 'Try the starter beat below, then click an empty square in the Kick row to add a drum hit.'
           : 'Press Play to hear the incoming beat. Then click a square in an instrument row to add or remove a sound.'}
           {' '}One small edit is enough. Choose <strong>Submit pattern</strong> when you’re ready.</p>
       </div>}
-      <div className={showIntro ? 'first-round-sequencer' : undefined}>
+      <div hidden={intro !== 'ready'} className={showIntro && intro === 'ready' ? 'first-round-sequencer' : undefined}>
         <BeatSequencer initialPattern={pattern}
           showStarterBeat={assignment.kind === 'prompt'}
           onUploadRecording={(blob,signal) => new GameApi(session,apiBaseUrl).uploadRecording(blob,signal)}

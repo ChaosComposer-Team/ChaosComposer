@@ -68,12 +68,11 @@ button.ending-guess-card.is-selected:disabled { opacity: 1; }
 .ending-ai > span { font-size: 28px; }
 .ending-ai strong { font-size: 14px; }
 .ending-ai p { font-size: 13px; margin: 3px 0 0; }
-.ending-prompt { text-align: center; padding: 24px 30px; margin-bottom: 24px; background: radial-gradient(ellipse at center, #57374c99, transparent 72%), #271f38; border: 2px solid var(--arcade-coral); box-shadow: 5px 5px 0 var(--arcade-shadow); animation: ending-prompt .5s ease-out; }
-.ending-prompt h2 { font: 400 clamp(23px, 3vw, 36px)/1.6 var(--pixel-font); color: var(--arcade-lime); margin: 12px 0; overflow-wrap: anywhere; }
+.ending-prompt { padding: 24px 30px; margin-bottom: 24px; animation: ending-prompt .5s ease-out; }
 .ending-prompt p { color: var(--arcade-muted); font-size: 14px; margin: 12px 0 0; }
 .ending-voting .ending-prompt { padding: 12px 20px; }
 .ending-voting .ending-prompt h2 { font-size: clamp(18px, 2vw, 23px); margin: 6px 0; }
-.ending-voting .ending-prompt .ending-kicker { margin-bottom: 4px; }
+.ending-voting .ending-prompt .prompt-card-label { margin-bottom: 4px; }
 .ending-voting .ending-prompt p { margin-top: 6px; }
 .ending-history { margin-top: 24px; }
 .ending-history h2 { font-size: 18px; }
