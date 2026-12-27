@@ -1,0 +1,11 @@
+traces
+| where message startswith "ai_request "
+| parse-kv message as (feature:string, operation:string, deployment:string, attempts:long, duration_ms:real, outcome:string, prompt_tokens:long, completion_tokens:long, total_tokens:long) with (pair_delimiter=' ', kv_delimiter='=')
+| extend Feature = iff(isempty(feature), "unspecified", feature)
+| summarize Requests = sum(itemCount), Failed = sumif(itemCount, outcome != "success"),
+    Retries = sum((attempts - 1) * itemCount), P50ms = round(percentile(duration_ms, 50), 0),
+    P95ms = round(percentile(duration_ms, 95), 0), PromptTokens = sum(prompt_tokens * itemCount),
+    CompletionTokens = sum(completion_tokens * itemCount), TotalTokens = sum(total_tokens * itemCount)
+    by Feature, Operation = operation, Deployment = deployment
+| extend SuccessPct = round(100.0 * (Requests - Failed) / Requests, 1)
+| order by Requests desc

@@ -24,7 +24,6 @@ from ai_service import (  # noqa: E402
 )
 from gameplay_service import (  # noqa: E402
     InMemoryRoomRepository,
-    generate_ai_secret_challenges,
 )
 from pattern_store import InMemoryChainRepository  # noqa: E402
 
@@ -52,7 +51,7 @@ class _SpyAIService:
         if self._error is not None:
             raise self._error
         assert issubclass(schema, BaseModel)
-        return schema(prompts=self._prompts if self._prompts is not None else [])
+        return schema(ideas=[{"text": text, "category": "creative"} for text in self._prompts or []])
 
 
 def _make_request(
@@ -147,82 +146,6 @@ def _setup_ready_three_player_lobby() -> tuple[str, list[dict[str, str]], int]:
 
 
 # ---------------------------------------------------------------------------
-# 1. Unit contract: gameplay_service.generate_ai_secret_challenges
-# ---------------------------------------------------------------------------
-
-
-def test_generate_ai_secret_challenges_with_theme_passes_theme_and_count_and_strips() -> None:
-    spy = _SpyAIService(
-        prompts=[
-            "  Neon sax solo in the rain  ",
-            "\tCybernetic upright bassline\n",
-            "   Hologram bebop breakbeat   ",
-        ]
-    )
-
-    result = generate_ai_secret_challenges(3, "Cyberpunk Jazz", spy)
-
-    assert len(spy.calls) == 1
-    call = spy.calls[0]
-    assert "Cyberpunk Jazz" in call["prompt"]
-    assert "3" in call["prompt"]
-    assert result == [
-        "Neon sax solo in the rain",
-        "Cybernetic upright bassline",
-        "Hologram bebop breakbeat",
-    ]
-    assert len(set(result)) == 3
-
-
-def test_generate_ai_secret_challenges_without_theme_works_for_random_generation() -> None:
-    spy = _SpyAIService(
-        prompts=[
-            "  Haunted carnival waltz  ",
-            "Underwater funk groove",
-            "8-bit desert caravan",
-        ]
-    )
-
-    result = generate_ai_secret_challenges(3, None, spy)
-
-    assert len(spy.calls) == 1
-    call = spy.calls[0]
-    assert isinstance(call["prompt"], str)
-    assert len(call["prompt"].strip()) > 0
-    assert "3" in call["prompt"]
-    assert result == [
-        "Haunted carnival waltz",
-        "Underwater funk groove",
-        "8-bit desert caravan",
-    ]
-
-
-@pytest.mark.parametrize(
-    "bad_prompts",
-    [
-        # Duplicate prompts (exact and after stripping)
-        ["Neon sax", "Neon sax", "Bassline"],
-        ["Neon sax", "  Neon sax  ", "Bassline"],
-        # Empty / whitespace-only prompts
-        ["Neon sax", "", "Bassline"],
-        ["Neon sax", "   \t\n ", "Bassline"],
-        # Wrong count (fewer and more than count=3)
-        ["Neon sax", "Bassline"],
-        ["Neon sax", "Bassline", "Bebop", "Synthwave"],
-        # Prompt exceeding 500 characters
-        ["Neon sax", "x" * 501, "Bassline"],
-    ],
-)
-def test_generate_ai_secret_challenges_rejects_invalid_ai_prompts(
-    bad_prompts: list[str],
-) -> None:
-    spy = _SpyAIService(prompts=bad_prompts)
-
-    with pytest.raises(ValueError):
-        generate_ai_secret_challenges(3, "Cyberpunk Jazz", spy)
-
-
-# ---------------------------------------------------------------------------
 # 2. End-to-end start_session with AI secret challenges
 # ---------------------------------------------------------------------------
 
@@ -265,7 +188,6 @@ def test_start_session_ai_secret_generates_and_delivers_private_prompts(
 
     assert len(spy.calls) == 1
     assert "Cyberpunk Jazz" in spy.calls[0]["prompt"]
-    assert "3" in spy.calls[0]["prompt"]
 
     # SessionState must never leak any generated prompt
     serialized_start_state = json.dumps(start_state)
@@ -319,7 +241,7 @@ def test_start_session_ai_secret_generates_and_delivers_private_prompts(
         {"prompts": ["Duplicate", "Duplicate", "Unique"]},
     ],
 )
-def test_start_session_returns_503_and_keeps_lobby_on_ai_failure(
+def test_start_session_uses_ready_made_prompts_on_ai_failure(
     monkeypatch: pytest.MonkeyPatch,
     spy_kwargs: dict[str, Any],
 ) -> None:
@@ -343,7 +265,7 @@ def test_start_session_returns_503_and_keeps_lobby_on_ai_failure(
         )
     )
 
-    assert start_resp.status_code == 503
+    assert start_resp.status_code == 200
 
     get_state_resp = function_app.get_session(
         _make_request(
@@ -355,16 +277,16 @@ def test_start_session_returns_503_and_keeps_lobby_on_ai_failure(
     )
     assert get_state_resp.status_code == 200
     state = _parse_body(get_state_resp)
-    assert state["status"] == "lobby"
-    assert state["current_round"] == 0
+    assert state["status"] == "composing"
+    assert state["current_round"] == 1
 
 
 # ---------------------------------------------------------------------------
-# 4. Fallback when AI service is unconfigured
+# 4. AI service is unconfigured
 # ---------------------------------------------------------------------------
 
 
-def test_start_session_falls_back_to_default_generator_when_unconfigured(
+def test_start_session_uses_ready_made_prompts_when_unconfigured(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def _raise_unconfigured() -> Any:

@@ -70,6 +70,12 @@ objects to additional properties. Use Pydantic validators for domain
 constraints that Azure's schema subset cannot express. See the
 [structured output schema rules](https://learn.microsoft.com/en-us/azure/ai-services/openai/how-to/structured-outputs#supported-schemas-and-limitations).
 
+## Prompt ideas and secret challenges
+
+Prompt suggestions and AI-hosted secret challenges are implemented in
+`backend/ai_prompts.py`. See [ai-prompts.md](ai-prompts.md) for the interface,
+fallback, privacy rules and moderation boundary.
+
 ## Azure OpenAI setup
 
 The service uses Azure OpenAI v1 Chat Completions and Embeddings. The project
@@ -159,6 +165,13 @@ the rate-limit hint. Include the service's request attempts when setting the
 queue retry budget. Handle filtered, invalid and configuration failures as
 terminal job outcomes. Job storage and poison-message handling belong to the
 queue implementation.
+
+## Usage telemetry
+
+Pass a constant `feature="..."` label to any service method to split usage by
+feature, and call `record_ai_fallback(feature, error, correlation_id)` when a
+feature serves non-AI content. See [Monitoring and diagnostics](monitoring.md)
+for the contract, dashboard and queries.
 
 ## Verification
 

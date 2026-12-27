@@ -1,0 +1,8 @@
+// Awaiting Earl's queue-triggered evaluation. Contract: docs/monitoring.md, "Queue jobs".
+traces
+| where message startswith "queue_job "
+| parse-kv message as (job_type:string, outcome:string, attempt:long, queue_ms:real, duration_ms:real) with (pair_delimiter=' ', kv_delimiter='=')
+| summarize Jobs = sum(itemCount), Retries = sumif(itemCount, attempt > 1), Poisoned = sumif(itemCount, outcome == "poison"),
+    P95WaitMs = round(percentile(queue_ms, 95), 0), P95ProcessingMs = round(percentile(duration_ms, 95), 0)
+    by JobType = job_type, Outcome = outcome
+| order by Jobs desc

@@ -1,0 +1,7 @@
+let grain = 5m;
+traces
+| where message startswith "ai_request "
+| parse-kv message as (feature:string, total_tokens:long) with (pair_delimiter=' ', kv_delimiter='=')
+| extend feature = iff(isempty(feature), "unspecified", feature)
+| summarize Tokens = sum(total_tokens * itemCount) by bin(timestamp, grain), feature
+| order by timestamp asc

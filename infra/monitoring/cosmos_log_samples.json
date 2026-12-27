@@ -1,0 +1,5 @@
+[
+  "Request URL: 'https://example.documents.azure.com:443/dbs/chaoscomposer/colls/gameState/docs/room/'\nRequest method: 'GET'\nRequest headers:\n    'x-ms-activity-id': '11111111-1111-1111-1111-111111111111'\n    'x-ms-documentdb-partitionkey': 'REDACTED'\n    'x-ms-thinclient-proxy-operation-type': 'Read'\n    'authorization': 'REDACTED'\nNo body was attached to the request",
+  "Response status: 200\nResponse headers:\n    'x-ms-activity-id': '11111111-1111-1111-1111-111111111111'\n    'x-ms-request-charge': '1.05'\n    'x-ms-request-duration-ms': '21.3'",
+  "Response status: 429\nResponse headers:\n    'x-ms-activity-id': '11111111-1111-1111-1111-111111111111'\n    'x-ms-request-charge': '0.38'\n    'x-ms-request-duration-ms': '21.3'"
+]

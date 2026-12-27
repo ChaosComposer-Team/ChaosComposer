@@ -177,11 +177,10 @@ on the existing timer/room-read infrastructure being operational.
 
 ## Team boundaries and generated prompts
 
-Tharun's generator and `ai_service.py` are unchanged. AI-secret mode still uses
-`generate_ai_secret_challenges`, a separate system instruction treating the
-user theme as inspiration, structured batch validation, and shared provider
-guardrails. It validates count, nonempty/maximum-length prompts and uniqueness.
-The deterministic fallback path remains predefined server text.
+AI-secret mode uses `ai_prompts.generate_secret_challenges`, a separate system
+instruction treating the user theme as inspiration, structured batch validation,
+and shared provider guardrails. It validates count, nonempty/maximum-length
+prompts and uniqueness, and uses predefined server text if AI fails.
 
 Neither trusted generated path calls the new moderator, avoiding redundant
 inference and preserving outage recovery. This is a documented limitation:

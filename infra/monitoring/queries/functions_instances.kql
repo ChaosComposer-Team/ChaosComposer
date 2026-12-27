@@ -1,0 +1,6 @@
+// Instances that served at least one invocation in each interval. Compare with the
+// platform InstanceCount metric, which also counts idle instances.
+let grain = 5m;
+requests
+| summarize ActiveInstances = dcount(cloud_RoleInstance) by bin(timestamp, grain)
+| order by timestamp asc

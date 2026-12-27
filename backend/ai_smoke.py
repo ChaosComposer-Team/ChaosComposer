@@ -15,21 +15,23 @@ class SmokeResult(BaseModel):
 def check_chat_text(service: AIService, correlation_id: str | UUID) -> None:
     service.generate_text(
         "Reply with OK.", system="Keep the reply short.",
-        max_output_tokens=32, correlation_id=correlation_id,
+        max_output_tokens=32, correlation_id=correlation_id, feature="smoke_check",
     )
 
 
 def check_chat_structure(service: AIService, correlation_id: str | UUID) -> None:
     result = service.generate_structured(
         'Set the status field to "ok".', SmokeResult,
-        max_output_tokens=64, correlation_id=correlation_id,
+        max_output_tokens=64, correlation_id=correlation_id, feature="smoke_check",
     )
     if result.status != "ok":
         raise AIResponseError("The structured smoke response did not match the expected value.")
 
 
 def check_embedding_deployment(service: AIService, correlation_id: str | UUID) -> int:
-    vector = service.embed_text("ChaosComposer connectivity check.", correlation_id=correlation_id)
+    vector = service.embed_text(
+        "ChaosComposer connectivity check.", correlation_id=correlation_id, feature="smoke_check",
+    )
     return len(vector)
 
 

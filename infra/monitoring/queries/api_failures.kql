@@ -1,0 +1,10 @@
+// Copy OperationId into the workbook's Operation ID box to see the full trace.
+requests
+| extend status = toint(resultCode)
+| where status >= 500 or success == false
+| join kind=leftouter (
+    exceptions | summarize Exception = take_any(type) by operation_Id
+) on operation_Id
+| project timestamp, Function = name, Status = resultCode, DurationMs = round(duration, 0), Exception,
+    Instance = cloud_RoleInstance, OperationId = operation_Id
+| top 50 by timestamp desc

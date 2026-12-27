@@ -98,7 +98,7 @@ def moderate_prompt(prompt: str, ai_service: ModerationAI | None = None, *, corr
         ai = get_ai_service() if ai_service is None else ai_service
         result = ai.generate_structured(
             json.dumps({"untrusted_prompt": text}, ensure_ascii=True), ModerationClassification,
-            system=_SYSTEM, temperature=0, max_output_tokens=96, correlation_id=cid,
+            system=_SYSTEM, temperature=0, max_output_tokens=96, correlation_id=cid, feature="prompt_moderation",
         )
         # Revalidate even injected services/model_construct results; never trust a
         # truthy string, inconsistent flag/category, unknown field or raw dict.

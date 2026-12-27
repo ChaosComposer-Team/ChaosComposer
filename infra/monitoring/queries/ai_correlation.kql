@@ -1,0 +1,13 @@
+// Joins each AI call to the request that made it and shows how much of the response time AI used.
+traces
+| where message startswith "ai_request "
+| parse-kv message as (feature:string, operation:string, correlation_id:string, attempts:long, duration_ms:real, outcome:string, total_tokens:long) with (pair_delimiter=' ', kv_delimiter='=')
+| project operation_Id, Feature = iff(isempty(feature), "unspecified", feature), AIOperation = operation,
+    Outcome = outcome, Attempts = attempts, AIms = duration_ms, Tokens = total_tokens, CorrelationId = correlation_id
+| join kind=inner (
+    requests | project operation_Id, timestamp, Function = name, Status = resultCode, RequestMs = round(duration, 0)
+) on operation_Id
+| extend AISharePct = round(100.0 * AIms / RequestMs, 0)
+| project timestamp, Function, Status, RequestMs, Feature, AIOperation, Outcome, Attempts, AIms, AISharePct, Tokens,
+    CorrelationId, OperationId = operation_Id
+| top 50 by timestamp desc

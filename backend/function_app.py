@@ -4,6 +4,7 @@ import os
 import secrets
 from copy import deepcopy
 from datetime import datetime, timezone
+from uuid import UUID, uuid4
 import azure.functions as func
 from chat_http import handle_chat_http
 from azure_functions_openapi.decorator import openapi
@@ -14,12 +15,13 @@ from models import (
     PlayerCredentials, SessionState, ReadyRequest, StartGameRequest,
     SubmitPromptRequest, AssignmentResponse, SubmitPatternRequest,
     AdvanceRoundRequest, RevealResponse, PlayAgainRequest,
-    SessionStatus,
+    SessionStatus, PromptSuggestionsRequest, PromptSuggestionsResponse,
 )
 from typing import Any, Literal
 from pydantic import BaseModel
 from pattern_store import ConflictError, CosmosStoreError, NotFoundError, get_chain_repository, json_error
 
+from ai_prompts import generate_secret_challenges
 from cosmos_room_repository import get_room_repository
 from room_cleanup import CleanupLimits, cleanup_enabled, cleanup_once
 from room_cleanup_repository import get_room_cleanup_repository
@@ -46,16 +48,15 @@ from lobby_realtime import (
 )
 from player_service import authenticate_player, LobbyError
 from gameplay_service import (
-    default_secret_challenge_generator,
     execute_get_assignment,
     execute_play_again,
     execute_reveal,
     execute_submit_pattern,
-    generate_ai_secret_challenges,
     get_room_repository as get_gameplay_room_repository,
     execute_start_game,
     execute_advance_round,
     execute_submit_prompt,
+    execute_suggest_prompts,
     reconcile_room,
 )
 from endgame_service import EndgameCommand, execute_endgame
@@ -375,40 +376,58 @@ def kick_session_player(req: func.HttpRequest) -> func.HttpResponse:
     return response
 
 
+def _correlation_id(context: func.Context | None) -> str:
+    """Use the invocation ID to group AI logs, or a new UUID if there is no usable one."""
+    try:
+        return str(UUID(context.invocation_id))
+    except (AttributeError, TypeError, ValueError):
+        return str(uuid4())
+
+
 def get_secret_challenge_generator():
-    def _generate(count: int, theme: str | None) -> list[str]:
-        from ai_service import AIConfigurationError, get_ai_service
+    """Return the P2 hook: a callable (count, theme) -> list of distinct prompts."""
+    return generate_secret_challenges
 
-        try:
-            ai = get_ai_service()
-        except AIConfigurationError:
-            return default_secret_challenge_generator(count, theme)
-        return generate_ai_secret_challenges(count, theme, ai)
 
-    return _generate
+def _previous_generated_prompts(session_code: str) -> list[str]:
+    """Best-effort list of prompts already generated in this room, so a new game avoids them."""
+    try:
+        chains = get_chain_repository().list_chains_for_session(session_code)
+    except CosmosStoreError:
+        return []
+    prompts = [chain["original_prompt"] for chain in chains if chain.get("prompt_automatically_generated")]
+    return prompts[-30:]
 
 
 @app.route(route='sessions/{session_code}/start', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
 @openapi(
-    summary='Start prompt submission (host only)',
-    description='Require lobby, 3-6 players, all ready, valid relay_circles, and matching expected_state_version. Freeze player order and total_rounds=relay_circles * N; enter prompt_submission with current_round=0. Conditional persistence must reject concurrent or stale starts.',
+    summary='Start the game (host only)',
+    description='Require lobby, 3-6 players, all ready, valid relay_circles, and matching expected_state_version. Freeze player order and total_rounds=relay_circles * N; enter prompt_submission with current_round=0. With game_mode=ai_secret, generate one private prompt per chain (AI, or ready-made prompts if AI is unavailable) and enter composing round 1 directly; the response never contains them. Conditional persistence must reject concurrent or stale starts.',
     route='/api/sessions/{session_code}/start', method='post',
     parameters=PLAYER_TOKEN,
     requests=StartGameRequest,
     responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422, 503)),
     tags=['game'],
 )
-def start_session(req: func.HttpRequest) -> func.HttpResponse:
+def start_session(req: func.HttpRequest, context: func.Context = None) -> func.HttpResponse:
     session_code = normalize_room_code(req.route_params.get("session_code", ""))
     if not ROOM_CODE_PATTERN.fullmatch(session_code):
         return json_error("not_found", "Room not found.", 404)
+    generator = get_secret_challenge_generator()
+    if generator is generate_secret_challenges:
+        # The hook only passes (count, theme), so bind the request details here.
+        def generator(count, theme):
+            return generate_secret_challenges(
+                count, theme, avoid=_previous_generated_prompts(session_code),
+                correlation_id=_correlation_id(context),
+            )
     return execute_start_game(
         req=req,
         session_code=session_code,
         signalr_out=GameNotifications(),
         room_repo=get_gameplay_room_repository(),
         chain_repo=get_chain_repository(),
-        secret_challenge_generator=get_secret_challenge_generator(),
+        secret_challenge_generator=generator,
     )
 
 
@@ -454,6 +473,28 @@ def submit_prompt(req: func.HttpRequest) -> func.HttpResponse:
         signalr_out=GameNotifications(),
         room_repo=get_gameplay_room_repository(),
         chain_repo=get_chain_repository(),
+    )
+
+
+@app.route(route='sessions/{session_code}/prompt-suggestions', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
+@openapi(
+    summary='Suggest starting prompts',
+    description='Return three prompt ideas to a player who still owes a prompt in prompt_submission. Nothing is saved or submitted: the player edits an idea and sends it to /prompts. source=ai for live AI ideas; source=fallback for ready-made ideas when AI is unavailable. Send the ideas just shown in exclude to avoid repeats.',
+    route='/api/sessions/{session_code}/prompt-suggestions', method='post',
+    parameters=PLAYER_TOKEN,
+    requests=PromptSuggestionsRequest,
+    responses=documented_responses(PromptSuggestionsResponse, success=200, errors=(401, 403, 404, 409, 422, 503)),
+    tags=['prompts'],
+)
+def suggest_prompts(req: func.HttpRequest, context: func.Context = None) -> func.HttpResponse:
+    session_code = normalize_room_code(req.route_params.get("session_code", ""))
+    if not ROOM_CODE_PATTERN.fullmatch(session_code):
+        return json_error("not_found", "Room not found.", 404)
+    return execute_suggest_prompts(
+        req=req,
+        session_code=session_code,
+        room_repo=get_gameplay_room_repository(),
+        correlation_id=_correlation_id(context),
     )
 
 

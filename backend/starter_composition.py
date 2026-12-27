@@ -32,6 +32,7 @@ def generate_starter(prompt: str, ai) -> MusicalPatternV2:
             "Use no more than 3 simple tracks and leave room for player edits."
         ),
         max_output_tokens=2048,
+        feature="starter_composition",
     )
     tracks = []
     for track in result.tracks:
