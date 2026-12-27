@@ -38,6 +38,8 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
   const [hasRestarted, setHasRestarted] = useState(false)
   const [connectionStatus, setConnectionStatus] = useState('Polling fallback')
   const [audioPreferences, setAudioPreferences] = useState<AudioPreferences>({ enabled: false, volume: 1, muted: false })
+  const [guessingTransition, setGuessingTransition] = useState(0)
+  const previousStage = useRef<string | null>(null)
   const clock = useRef(new PlaybackClock())
   const serverNow = useCallback(() => clock.current.now(), [])
   const revision = useRef(-1)
@@ -145,19 +147,41 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
     }
   }
 
+  const currentStage = state ? (state.stage ?? (state as unknown as { endgame?: { stage?: EndgameState['stage'] } }).endgame?.stage ?? state.room.status) : null
+
+  useEffect(() => {
+    const prev = previousStage.current
+    previousStage.current = currentStage
+    if (prev === 'listening' && currentStage === 'guessing') {
+      setGuessingTransition(value => value + 1)
+    }
+  }, [currentStage])
+
+  useEffect(() => {
+    if (!guessingTransition) return
+    const timer = window.setTimeout(() => setGuessingTransition(0), 1100)
+    return () => window.clearTimeout(timer)
+  }, [guessingTransition])
+
   if (!state) return <main className="ending-shell">{hasRestarted
     ? <p role="status">Match restarted. Return to the room to play again.</p>
     : <LoadingStatus>Setting the stage…</LoadingStatus>}
     {hasRestarted && onExit && <button className="arcade-primary" onClick={onExit}>Back to rooms →</button>}
     {error && <div role="alert">{error}<button className="arcade-secondary" onClick={() => refresh.current()}>Retry connection</button></div>}</main>
 
-  const stage = state.stage ?? (state as unknown as { endgame?: { stage?: EndgameState['stage'] } }).endgame?.stage ?? state.room.status
+  const stage = currentStage!
   const visibleError = (actionError && actionError.stage === stage && actionError.index === state.chain_index ? actionError.message : '') || error
-  return <main className={`ending-shell ending-${stage}`}>
+  return <main className={`ending-shell ending-${stage}${guessingTransition ? ' is-transitioning-guessing' : ''}`}>
+    {guessingTransition > 0 && <div className="ending-phase-curtain" key={`curtain-${guessingTransition}`} aria-hidden="true">
+      <div className="ending-phase-curtain-card">
+        <span className="ending-kicker">ROUND STAGE</span>
+        <strong>Guessing begins</strong>
+      </div>
+    </div>}
     <header className="ending-heading">
       <div className="ending-eyebrow"><span>{stage === 'finished' ? 'EVERY NOTE LED HERE' : `TRACK ${String(state.chain_index + 1).padStart(2, '0')} / ${String(state.chain_count).padStart(2, '0')}`}</span>
         <span className="ending-sync" role="status">● {error ? 'Disconnected · retrying' : connected ? 'Connected' : connectionStatus} · Room {session.session_code}</span></div>
-      <h1 tabIndex={-1}>{stageTitles[stage]}</h1>
+      <h1 key={stage} className="ending-stage-title" tabIndex={-1}>{stageTitles[stage]}</h1>
       {stage !== 'finished' && <ol className="ending-steps" aria-label="Track stages">
         {(['listening', 'guessing', 'guess_reveal', 'prompt_reveal', 'voting'] as const).map((stepStage, index) =>
           <li key={stepStage} aria-current={stage === stepStage ? 'step' : undefined}>
@@ -167,7 +191,7 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
     {visibleError && <div className="ending-error" role="alert">{visibleError}
       <button className="arcade-secondary" onClick={() => refresh.current()}>Retry connection</button></div>}
     <PhaseNotice key={`${state.chain_index}:${stage}:${state.room.round_deadline}`} title={stageNotices[stage][0]}
-      next={stageNotices[stage][1]} deadline={state.room.round_deadline} now={serverNow} warn={stage !== 'guess_reveal'} />
+      next={stageNotices[stage][1]} deadline={state.room.round_deadline} now={serverNow} warn={stage !== 'guess_reveal' && stage !== 'prompt_reveal'} />
     {stage === 'finished' ? (
       <Awards
         state={state} session={session} apiBaseUrl={apiBaseUrl}
