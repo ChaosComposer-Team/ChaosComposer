@@ -6,12 +6,14 @@ import { createPattern } from '../sequencer/pattern'
 import type { Assignment, PatternSubmission, SessionState } from './api'
 
 const previewInstrument = vi.fn(async () => {})
+const startPlayback = vi.fn<(pattern: ReturnType<typeof createPattern>) => Promise<boolean>>(async () => true)
 vi.mock('./Endgame', () => ({ default: () => <h1>Shared musical ending</h1> }))
 
 vi.mock('../sequencer/audio', () => ({
   SequencerPlayer: class {
     updatePattern() {}
     preview = previewInstrument
+    start = startPlayback
     stop() {}
     dispose() {}
   },
@@ -27,6 +29,7 @@ let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>
 
 beforeEach(() => {
   previewInstrument.mockClear()
+  startPlayback.mockClear()
   localStorage.clear()
   sessionStorage.clear()
   room = {
@@ -71,6 +74,20 @@ async function nextPoll() {
 }
 
 describe('music editor API integration', () => {
+  it('adds and plays a starter beat without replacing edits or submitting it', async () => {
+    await openEditor()
+    expect(screen.getByText('Your turn · Round 1')).toBeTruthy()
+    fireEvent.click(screen.getByLabelText('Kick, step 2'))
+    fireEvent.click(screen.getByRole('button', { name: 'Add and play starter beat' }))
+    await screen.findByText('Playing')
+    expect(startPlayback).toHaveBeenCalledOnce()
+    const [played] = startPlayback.mock.calls[0]
+    expect(played.tracks.find(track => track.instrument === 'kick')?.steps.slice(0, 5))
+      .toEqual([true, true, false, false, true])
+    expect(screen.getByLabelText('Kick, step 1').getAttribute('aria-pressed')).toBe('true')
+    expect(posts).toHaveLength(0)
+  })
+
   it('previews the instrument only when a grid step is switched on', async () => {
     await openEditor()
     const step = screen.getByLabelText('Snare, step 3')
@@ -87,8 +104,14 @@ describe('music editor API integration', () => {
   it('counts down to the server deadline and waits without submitting or advancing', async () => {
     vi.useFakeTimers()
     room.round_deadline = new Date(Date.now() + 2000).toISOString()
+    let resolveAssignment!: (response: Response) => void
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(room)))
+    fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveAssignment = resolve }))
     render(<MusicEditor session={session} apiBaseUrl="https://game.example/api" />)
     await act(async () => {})
+    expect(screen.getByText('Loading your turn…')).toBeTruthy()
+    expect(screen.queryByRole('timer')).toBeNull()
+    await act(async () => resolveAssignment(new Response(JSON.stringify({ assignment }))))
 
     expect(screen.getByRole('timer').textContent).toBe('0:02')
     await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
