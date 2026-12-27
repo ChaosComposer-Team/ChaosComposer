@@ -7,6 +7,7 @@ type Handlers = {
   onRoomChanged: () => void
   onConnectedChange: (connected: boolean) => void
   onStatusChange?: (status: 'connecting' | 'connected' | 'reconnecting' | 'polling') => void
+  onChatMessage?: (message: unknown) => void
 }
 
 const RETRY_INTERVAL_MS = 15_000
@@ -95,6 +96,9 @@ export function connectLobbyRealtime(session: PlayerSession, handlers: Handlers,
       conn.on('roomChanged', notify)
       // Person 4 already sends this event for game progression.
       conn.on('stateChanged', notify)
+      conn.on('chatMessage', (payload: unknown) => {
+        if (connection === conn && !stopped) handlers.onChatMessage?.(payload)
+      })
       conn.onreconnecting(() => { if (connection === conn) { setConnected(false); status('reconnecting') } })
       conn.onreconnected(() => {
         void (async () => {

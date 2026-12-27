@@ -3,6 +3,7 @@ import type { PlayerSession } from '../game/api'
 import { LobbyApi, LobbyApiError } from './api'
 import type { LobbyState } from './api'
 import { connectLobbyRealtime } from './realtime'
+import type { ChatBridge } from './chat'
 import PromptSubmission from '../game/PromptSubmission'
 import { clearPendingPrompt } from './session'
 import Endgame from '../game/Endgame'
@@ -17,6 +18,7 @@ type LobbyRoomProps = {
   onExit: () => void
   onOpenEditor: () => void
   autoOpenEditor?: boolean
+  chatBridge?: ChatBridge
 }
 
 type Action = 'refresh' | 'ready' | 'leave' | 'start' | null
@@ -30,7 +32,7 @@ function isInvalidSession(error: unknown): boolean {
   return error instanceof LobbyApiError && (error.status === 401 || error.status === 404)
 }
 
-export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true }: LobbyRoomProps) {
+export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true, chatBridge }: LobbyRoomProps) {
   const [room, setRoom] = useState<LobbyState | null>(null)
   const [loading, setLoading] = useState(true)
   const [action, setAction] = useState<Action>(null)
@@ -106,10 +108,12 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
     refreshFromEventRef.current = () => void fetchRoom(true)
     const stopRealtime = connectLobbyRealtime(session, {
       onRoomChanged: () => void fetchRoom(true),
+      onChatMessage: message => chatBridge?.onMessage(message),
       onConnectedChange: online => {
         if (disposed) return
         liveUpdatesRef.current = online
         setLiveUpdates(online)
+        chatBridge?.onLive(online)
         if (!online) void fetchRoom(true)
       },
     })
@@ -127,6 +131,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
     return () => {
       disposed = true
       stopRealtime()
+      chatBridge?.onLive(false)
       liveUpdatesRef.current = false
       refreshFromEventRef.current = null
       pendingRefresh.current = false
@@ -134,7 +139,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
       window.clearInterval(interval)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [session, endingActive])
+  }, [session, endingActive, chatBridge])
 
   function updateRoom(latest: LobbyState) {
     setRoom(previous => previous && previous.state_version > latest.state_version ? previous : latest)
@@ -245,7 +250,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
     }
   }
 
-  if (room && !invalidSession && endingStages.includes(room.status)) return <Endgame session={session} onExit={onExit} onPlayAgain={() => void refresh()} />
+  if (room && !invalidSession && endingStages.includes(room.status)) return <Endgame session={session} onExit={onExit} onPlayAgain={() => void refresh()} chatBridge={chatBridge} />
 
   return (
     <main className="arcade-lobby-stage" aria-labelledby="arcade-lobby-heading">

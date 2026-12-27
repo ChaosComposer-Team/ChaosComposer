@@ -5,6 +5,7 @@ import secrets
 from copy import deepcopy
 from datetime import datetime, timezone
 import azure.functions as func
+from chat_http import handle_chat_http
 from azure_functions_openapi.decorator import openapi
 from azure_functions_openapi.spec import get_openapi_json
 from azure_functions_openapi.swagger_ui import render_swagger_ui
@@ -635,6 +636,20 @@ def lobby_negotiate(req: func.HttpRequest, connectionInfo) -> func.HttpResponse:
     )
 
 
+@app.route(route="sessions/{session_code}/chat", methods=["POST"], auth_level=func.AuthLevel.ANONYMOUS)
+@openapi(
+    summary="Send a room chat message",
+    description="Members only. The text is length-limited, rate-limited and moderated, then delivered live to this room only. Messages are not stored.",
+    route="/api/sessions/{session_code}/chat", method="post",
+    parameters=PLAYER_TOKEN,
+    responses={201: {"description": "Message delivered"}, 401: {"description": "Invalid player token"},
+               404: {"description": "Room not found"}, 422: {"description": "Empty, too long or blocked message"},
+               429: {"description": "Sending too quickly"}, 503: {"description": "Moderation or storage unavailable"}},
+    tags=["chat"],
+)
+def send_chat_message_route(req: func.HttpRequest) -> func.HttpResponse:
+    return handle_chat_http(req, get_room_repository(), req.route_params.get("session_code", ""),
+                            GameNotifications().set)
 @app.route(
     route='sessions/{session_code}/realtime/subscribe',
     methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS,
