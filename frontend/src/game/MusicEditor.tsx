@@ -25,6 +25,7 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [now, setNow] = useState(Date.now)
+  const loadedAssignment = useRef<{ session: PlayerSession; apiBaseUrl?: string; round: number } | null>(null)
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(Date.now()), 1000)
@@ -35,6 +36,8 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
     const controller = new AbortController()
     const api = new GameApi(session, apiBaseUrl)
     let timer: ReturnType<typeof setTimeout>
+    const cached = loadedAssignment.current
+    let loadedRound = cached?.session === session && cached.apiBaseUrl === apiBaseUrl ? cached.round : undefined
     async function sync() {
       try {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])
@@ -42,10 +45,14 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
         if (controller.signal.aborted) return
         setRoom((previous) => !previous || state.state_version >= previous.state_version ? state : previous)
         if (endingStages.includes(state.status)) { onEnding?.(); return }
-        if (state.status === 'composing' && !state.submitted_player_ids.includes(session.player_id)) {
+        // The assignment is fixed for this player within a round.
+        if (state.status === 'composing' && state.current_round !== loadedRound &&
+            !state.submitted_player_ids.includes(session.player_id)) {
           const incoming = await api.getAssignment(signal)
           if (controller.signal.aborted) return
           if (incoming.round === state.current_round) {
+            loadedRound = incoming.round
+            loadedAssignment.current = { session, apiBaseUrl, round: incoming.round }
             setAssignment((previous) => previous?.round === incoming.round && previous.chain_id === incoming.chain_id
               ? previous : incoming)
           }
