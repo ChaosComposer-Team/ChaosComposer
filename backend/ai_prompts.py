@@ -17,6 +17,9 @@ from models import (
     PromptSuggestionsRequest, PromptSuggestionsResponse,
 )
 
+# "Title by Artist", but not the words of the template itself.
+_SONG = re.compile(r"(?!(?:song )?title by ).+ by (?!artist$).+", re.IGNORECASE)
+
 # Ask for spare ideas so one unusable idea does not discard the whole response.
 _SPARE_IDEAS = 2
 
@@ -31,7 +34,8 @@ Rules for every idea:
 - Clearly different from the other ideas and from everything in "avoid".
 
 Categories:
-- song: a real, widely known song, written only as "Title by Artist". Never write lyrics or notes.
+- song: a real, widely known song, written as its actual title, then "by", then its artist, for
+  example "Dancing Queen by ABBA". Never write lyrics or notes.
 - creative: an imaginative theme or image.
 - genre: a musical style with a playful twist.
 - emotion: a feeling in a specific moment.
@@ -193,7 +197,7 @@ def _request_ideas(count, category, guidance, avoid, feature, correlation_id) ->
         if (
             text is None or _key(text) in seen
             or category not in ("any", idea.category)
-            or idea.category == "song" and not re.fullmatch(r".+ by .+", text, re.IGNORECASE)
+            or idea.category == "song" and not _SONG.fullmatch(text)
         ):
             continue
         seen.add(_key(text))

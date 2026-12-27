@@ -138,6 +138,7 @@ def test_unusable_ideas_are_skipped_when_enough_remain(ai):
     [("Same idea", "creative")] * 5,
     [("  ", "creative"), ("?!", "creative"), ("x" * (MAX_IDEA_LENGTH + 1), "creative"), ("Fine", "creative")],
     [("A song without an artist", "song"), ("La la la", "song"), ("Good idea", "creative")],
+    [("Title by The Beatles", "song"), ("Hello by Artist", "song"), ("Good idea", "creative")],
     [("Bad\x00control", "creative"), ("One", "creative"), ("Two", "creative")],
 ])
 def test_invalid_output_uses_a_labelled_fallback(ai, caplog, ideas):
