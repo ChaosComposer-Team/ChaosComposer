@@ -269,6 +269,7 @@ export default function BeatSequencer({
         <p className="shortcut-hint">
           <span><kbd>Space</kbd> Play or stop</span>
           <span><kbd>Shift</kbd> + <kbd>Space</kbd> From a grid cell</span>
+          <a href={`${import.meta.env.BASE_URL}samples/ATTRIBUTION.md`}>Sample credits</a>
         </p>
       </div>
       <div className="grid-scroll" tabIndex={0} role="region" aria-label="Beat grid, scroll horizontally on small screens" {...gridStroke}>

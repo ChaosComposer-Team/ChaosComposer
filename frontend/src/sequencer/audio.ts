@@ -1,5 +1,6 @@
 import type { Instrument, MusicalPattern } from './pattern'
 import { STEP_COUNT } from './pattern'
+import { SampleBank } from './samples'
 
 const MAX_HIT_DURATION = 0.65
 
@@ -79,6 +80,7 @@ export function scheduleInstrument(
 }
 
 export class SequencerPlayer {
+  private samples = new SampleBank()
   private context: AudioContext | null = null
   private noise: AudioBuffer | null = null
   private output: GainNode | null = null
@@ -135,15 +137,45 @@ export class SequencerPlayer {
     const generation = this.generation
     const context = this.getAudioContext()
     if (context.state !== 'running') await context.resume()
+    await this.samples.prepare(context, instrument, pitch)
     if (generation !== this.generation || !this.output || !this.noise) return
     if (context.state !== 'running') throw new Error('The browser could not start audio.')
 
     const time = context.currentTime
     this.hits = this.hits.filter((hit) => hit.endTime > time)
-    this.hits.push({
-      endTime: time + MAX_HIT_DURATION,
-      cancel: scheduleInstrument(context, this.output, this.noise, instrument, time, pitch),
-    })
+    this.playHit(context, this.output, this.noise, instrument, time, pitch)
+  }
+
+  private playHit(context: AudioContext, output: GainNode, noise: AudioBuffer, instrument: Instrument,
+    time: number, pitch?: number, length?: number) {
+    const sample = this.samples.get(instrument, pitch)
+    if (!sample) {
+      this.hits.push({
+        endTime: time + (length ?? MAX_HIT_DURATION),
+        cancel: scheduleInstrument(context, output, noise, instrument, time, pitch, length),
+      })
+      return
+    }
+
+    const source = context.createBufferSource()
+    source.buffer = sample.buffer
+    source.playbackRate.value = sample.rate
+    const gain = context.createGain()
+    const available = sample.buffer.duration / sample.rate
+    const hold = instrument === 'piano' ? Math.min(length ?? 0.5, available) : available
+    const endTime = time + Math.min(hold + 0.18, available)
+    gain.gain.setValueAtTime(sample.level, time)
+    if (endTime > time + hold) {
+      gain.gain.setValueAtTime(sample.level, time + hold)
+      gain.gain.linearRampToValueAtTime(0, endTime)
+    }
+    source.connect(gain)
+    gain.connect(output)
+    const disconnect = () => { source.disconnect(); gain.disconnect() }
+    source.onended = disconnect
+    source.start(time)
+    source.stop(endTime)
+    this.hits.push({ endTime, cancel: () => { source.stop(); disconnect() } })
   }
 
   async start(pattern: MusicalPattern, startStep = 0, readRecording?: (id: string, signal: AbortSignal) => Promise<Blob>, timeline?: PlaybackTimeline): Promise<boolean> {
@@ -159,6 +191,7 @@ export class SequencerPlayer {
       await context.resume()
       if (generation !== this.generation) return false
       if (context.state !== 'running') throw new Error('The browser could not start audio. Try Play again.')
+      const samples = this.samples.preload(context)
       if (pattern.recordings?.length && readRecording) {
         const request = new AbortController()
         this.recordingRequest = request
@@ -169,6 +202,8 @@ export class SequencerPlayer {
         if (generation !== this.generation) return false
         this.recordingBuffers = buffers
       }
+      await samples
+      if (generation !== this.generation) return false
       this.initialRecordingStep = true
       if (this.timeline) {
         if (this.timeline.now() >= this.timeline.endAtMs) { this.stop(); return false }
@@ -229,16 +264,10 @@ export class SequencerPlayer {
         if (track.notes?.length) {
           for (const note of track.notes.filter(note => note.start === this.nextStep)) {
             const length = note.duration * 60 / this.pattern.tempo / 4
-            this.hits.push({
-              endTime: this.nextTime + length,
-              cancel: scheduleInstrument(this.context, this.output, this.noise, track.instrument, this.nextTime, note.pitch, length),
-            })
+            this.playHit(this.context, this.output, this.noise, track.instrument, this.nextTime, note.pitch, length)
           }
         } else if (track.steps[this.nextStep]) {
-          this.hits.push({
-            endTime: this.nextTime + MAX_HIT_DURATION,
-            cancel: scheduleInstrument(this.context, this.output, this.noise, track.instrument, this.nextTime),
-          })
+          this.playHit(this.context, this.output, this.noise, track.instrument, this.nextTime)
         }
       }
       this.queuedSteps.push({ step: this.nextStep, time: this.nextTime })
