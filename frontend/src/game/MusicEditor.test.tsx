@@ -74,6 +74,38 @@ async function nextPoll() {
 }
 
 describe('music editor API integration', () => {
+  it('holds the first prompt open for 3.5 seconds and reveals controls after docking', async () => {
+    vi.useFakeTimers()
+    const animate = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate')
+    let finishDocking!: () => void
+    const dock = vi.fn(() => ({
+      finished: new Promise<void>(resolve => { finishDocking = resolve }),
+      cancel: vi.fn(),
+    }))
+    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: dock })
+    try {
+      render(<MusicEditor session={session} apiBaseUrl="https://game.example/api" />)
+      await act(async () => {})
+      const card = screen.getByRole('region', { name: 'Your assignment' })
+      vi.spyOn(card, 'getBoundingClientRect')
+        .mockReturnValueOnce(new DOMRect(30, 30, 900, 700))
+        .mockReturnValueOnce(new DOMRect(20, 80, 920, 110))
+      expect(card.classList.contains('is-expanded')).toBe(true)
+      expect(screen.queryByRole('button', { name: 'Submit pattern' })).toBeNull()
+      await act(async () => { await vi.advanceTimersByTimeAsync(3499) })
+      expect(dock).not.toHaveBeenCalled()
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+      expect(card.classList.contains('is-expanded')).toBe(false)
+      expect(dock).toHaveBeenCalledOnce()
+      expect(screen.queryByRole('button', { name: 'Submit pattern' })).toBeNull()
+      await act(async () => finishDocking())
+      expect(screen.getByRole('button', { name: 'Submit pattern' })).toBeTruthy()
+    } finally {
+      if (animate) Object.defineProperty(HTMLElement.prototype, 'animate', animate)
+      else Reflect.deleteProperty(HTMLElement.prototype, 'animate')
+    }
+  })
+
   it('adds and plays a starter beat without replacing edits or submitting it', async () => {
     await openEditor()
     expect(screen.getByText('Your turn · Round 1')).toBeTruthy()

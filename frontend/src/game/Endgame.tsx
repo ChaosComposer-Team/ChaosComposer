@@ -10,6 +10,7 @@ import type { AudioPreferences } from './CompositionPlayer'
 import { PlaybackClock } from './playbackClock'
 import { ChainAIStatus, GuessAIScore, MasterGuesser } from './EndgameAI'
 import './endgame.css'
+import './prompt-card.css'
 
 const stageTitles = {
   listening: 'Listen to the chaos.', guessing: 'What inspired this track?',
@@ -166,7 +167,7 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
     {visibleError && <div className="ending-error" role="alert">{visibleError}
       <button className="arcade-secondary" onClick={() => refresh.current()}>Retry connection</button></div>}
     <PhaseNotice key={`${state.chain_index}:${stage}:${state.room.round_deadline}`} title={stageNotices[stage][0]}
-      next={stageNotices[stage][1]} deadline={state.room.round_deadline} now={serverNow} />
+      next={stageNotices[stage][1]} deadline={state.room.round_deadline} now={serverNow} warn={stage !== 'guess_reveal'} />
     {stage === 'finished' ? (
       <Awards
         state={state} session={session} apiBaseUrl={apiBaseUrl}
@@ -195,9 +196,9 @@ function TrackCeremony({ state, session, apiBaseUrl, busy, submit, serverNow, au
   const owner = state.room.players.find(player => player.player_id === chain.prompt_creator_id)
 
   return <>
-    {showPrompt && <section className="ending-prompt" key={chain.chain_id} aria-label="Original prompt">
-      <span className="ending-kicker">THE ORIGINAL PROMPT</span>
-      <h2>“{chain.original_prompt}”</h2>
+    {showPrompt && <section className="ending-prompt prompt-card" key={chain.chain_id} aria-label="Original prompt">
+      <span className="prompt-card-label">THE ORIGINAL PROMPT</span>
+      <h2 className="prompt-card-quote">“{chain.original_prompt}”</h2>
       <p>{chain.prompt_automatically_generated ? 'Automatic fallback prompt' : `Dreamed up by ${owner?.name ?? 'a room player'}`}</p>
     </section>}
     <div className={`ending-track-layout ${state.stage === 'listening' ? 'is-listening' : ''}`}>

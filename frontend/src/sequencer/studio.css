@@ -116,35 +116,70 @@
   font-weight: 700;
 }
 
-.studio .turn-assignment .assigned-prompt {
+.studio .turn-assignment .prompt-card-quote {
   max-height: 24vh;
   overflow: auto;
-  overflow-wrap: anywhere;
-  margin: 8px 0 0;
-  color: var(--studio-ink);
-  font-size: clamp(1.1rem, 2.5vw, 1.5rem);
-  font-weight: 700;
 }
+
+.studio .prompt-card-quote::before { content: '“'; }
+.studio .prompt-card-quote::after { content: '”'; }
 
 .studio .turn-guide { margin: 0 0 16px; }
 .studio .turn-guide p { margin: 0 0 6px; }
 
+.studio:has(.first-round-prompt) { animation: none; }
+
 .studio .first-round-prompt {
-  transform-origin: center top;
-  animation: first-round-prompt 440ms cubic-bezier(.2, .8, .2, 1) backwards;
+  transform-origin: top left;
+  view-transition-name: first-round-prompt;
+}
+
+.studio .first-round-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  background: rgb(6 12 25 / .72);
+}
+
+.studio .first-round-prompt.is-expanded {
+  position: fixed;
+  inset: 5dvh 5vw;
+  z-index: 11;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(8px, 3dvh, 24px);
+  margin: 0;
+  padding: clamp(20px, 5vw, 80px);
+  overflow: auto;
+  text-align: center;
+  transform-origin: center;
+  box-shadow: 5px 5px 0 var(--arcade-shadow), 0 24px 80px rgb(0 0 0 / .45);
+  animation: first-round-pop 420ms cubic-bezier(.2, .8, .2, 1) backwards;
+}
+
+.studio .first-round-prompt.is-expanded .turn-heading { justify-content: center; }
+.studio .first-round-prompt.is-expanded .prompt-card-quote {
+  max-height: 42dvh;
+  font-size: clamp(23px, 4vw, 48px);
+}
+
+::view-transition-group(first-round-prompt) {
+  animation-duration: 620ms;
+  animation-timing-function: cubic-bezier(.22, 1, .36, 1);
 }
 
 .studio .first-round-guide {
-  animation: first-round-reveal 380ms ease-out 330ms backwards;
+  animation: first-round-reveal 340ms ease-out backwards;
 }
 
 .studio .first-round-sequencer {
-  animation: first-round-reveal 720ms cubic-bezier(.16, 1, .3, 1) 520ms backwards;
+  animation: first-round-reveal 620ms cubic-bezier(.16, 1, .3, 1) 120ms backwards;
 }
 
-@keyframes first-round-prompt {
-  0% { opacity: 0; transform: translateY(14px) scale(.97); }
-  70% { opacity: 1; transform: translateY(-2px) scale(1.004); }
+@keyframes first-round-pop {
+  0% { opacity: 0; transform: translateY(18px) scale(.96); }
+  70% { opacity: 1; transform: translateY(-2px) scale(1.008); }
   100% { opacity: 1; transform: none; }
 }
 
