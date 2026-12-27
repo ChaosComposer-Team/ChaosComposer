@@ -57,5 +57,7 @@ export type EndgameState = {
   guesses?: { player_id: string; text: string }[]; favourite_targets?: string[]
   playback_started_at?: string | null
   ai_evaluation: ChainAIEvaluation | null
+  ended_early?: boolean
+  abandon_reason?: string | null
   results?: { best_tracks: TrackRanking[]; fan_favourites: FanRanking[]; ai_evaluation: MasterGuesserResult | null }
 }

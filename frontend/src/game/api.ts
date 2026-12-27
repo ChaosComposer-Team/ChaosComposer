@@ -24,6 +24,8 @@ export interface SessionState {
   submitted_player_ids: string[]
   guessed_player_ids?: string[]
   voted_player_ids?: string[]
+  ended_early?: boolean
+  abandon_reason?: string | null
 }
 
 export type Assignment = {

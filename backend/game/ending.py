@@ -43,11 +43,16 @@ def active_chain_id(game: GameState) -> str:
     return game.endgame["chain_order"][game.endgame["chain_index"]]
 
 
+def active_player_ids(game: GameState) -> list[str]:
+    departed = getattr(game, "departed_player_ids", ())
+    return [pid for pid in game.player_order if pid not in departed]
+
+
 def guessers(game: GameState, chain_id: str) -> list[str]:
     # Owners know their prompt; round-one assignees were shown its text.
     known = {pid for pid, cid in game.prompt_chain_ids.items() if cid == chain_id}
     known.update(pid for pid, cid in game.initial_assignments.items() if cid == chain_id)
-    return [pid for pid in game.player_order if pid not in known]
+    return [pid for pid in active_player_ids(game) if pid not in known]
 
 
 def favourite_targets(game: GameState, chain_id: str, player_id: str) -> list[str]:
@@ -56,10 +61,13 @@ def favourite_targets(game: GameState, chain_id: str, player_id: str) -> list[st
 
 def voting_progress(game: GameState, chain_id: str) -> dict:
     track = game.endgame["tracks"][chain_id]
-    voters = [pid for pid in game.player_order if favourite_targets(game, chain_id, pid)]
+    active = active_player_ids(game)
+    active_set = set(active)
+    voters = [pid for pid in active if favourite_targets(game, chain_id, pid)]
+    voter_set = set(voters)
     return {
-        "favourites": {"submitted": len(track["favourites"]), "eligible": len(voters)},
-        "ratings": {"submitted": len(track["ratings"]), "eligible": len(game.player_order)},
+        "favourites": {"submitted": len(set(track["favourites"]) & voter_set), "eligible": len(voters)},
+        "ratings": {"submitted": len(set(track["ratings"]) & active_set), "eligible": len(active)},
     }
 
 
@@ -76,7 +84,7 @@ def voted_player_ids(game: GameState) -> list[str]:
     cid = active_chain_id(game)
     track = game.endgame["tracks"][cid]
     done = []
-    for pid in game.player_order:
+    for pid in active_player_ids(game):
         if pid not in track["ratings"]:
             continue
         if favourite_targets(game, cid, pid) and pid not in track["favourites"]:
@@ -96,10 +104,12 @@ def calculate_results(game: GameState) -> dict:
                        "average": sum(ratings) / len(ratings) if ratings else None, "rank": None})
         counts = dict.fromkeys(track["guesses"], 0)
         for target in track["favourites"].values():
+            totals.setdefault(target, 0)
             totals[target] += 1
+            counts.setdefault(target, 0)
             counts[target] += 1
         for pid, count in counts.items():
-            popular[pid].append({"chain_id": cid, "text": track["guesses"][pid], "votes": count})
+            popular.setdefault(pid, []).append({"chain_id": cid, "text": track["guesses"].get(pid, ""), "votes": count})
     # Exact rational comparisons give joint competition ranks without rounded ties.
     def score(row):
         return Fraction(row["rating_total"], row["rating_count"]) if row["rating_count"] else Fraction(-1)

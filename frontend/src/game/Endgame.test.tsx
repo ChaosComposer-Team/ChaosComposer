@@ -449,3 +449,25 @@ it('reduces polling while SignalR is healthy but reconciles missed events and fa
     expect(fetchMock.mock.calls.length).toBeGreaterThan(healthy)
   } finally {monotonic.mockRestore()}
 })
+
+it('renders Game Ended Early screen instead of infinite loading', async () => {
+  setStage('finished')
+  state.ended_early = true
+  state.room.ended_early = true
+  await open()
+  expect(screen.getByRole('heading', { name: 'Game Ended Early' })).toBeTruthy()
+  expect(screen.getByText('The host ended this match early.')).toBeTruthy()
+  expect(screen.queryByText('Setting the stage…')).toBeNull()
+})
+
+it('renders Game Abandoned screen when fewer than 3 players remain', async () => {
+  setStage('finished')
+  state.ended_early = true
+  state.abandon_reason = 'not_enough_players'
+  state.room.ended_early = true
+  state.room.abandon_reason = 'not_enough_players'
+  await open()
+  expect(screen.getByRole('heading', { name: 'Game Abandoned' })).toBeTruthy()
+  expect(screen.getByText('This match was abandoned.')).toBeTruthy()
+  expect(screen.queryByText('Setting the stage…')).toBeNull()
+})

@@ -84,6 +84,8 @@ class SessionState(APIModel):
     guessed_player_ids: list[str] = Field(default_factory=list)
     voted_player_ids: list[str] = Field(default_factory=list)
     round_deadline: datetime | None = None
+    ended_early: bool = False
+    abandon_reason: str | None = None
 
 class SessionStatus(APIModel):
     session_code: str

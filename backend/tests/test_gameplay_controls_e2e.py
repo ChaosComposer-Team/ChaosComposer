@@ -614,12 +614,13 @@ class TestLeaveGame:
         assert revoked.status_code in (401, 404)
 
     def test_leave_game_transfers_host_in_active_game_and_new_host_can_end(self) -> None:
-        room, _ = setup_room_in_phase("prompt_submission", num_players=3)
+        room, _ = setup_room_in_phase("prompt_submission", num_players=4)
         old_host = room.host
 
         resp = leave_game(room, old_host)
         assert resp.status_code == 200, resp.text
         updated = resp.json()
+        assert updated["status"] == "prompt_submission"
 
         hosts = [p for p in updated["players"] if p["is_host"]]
         assert len(hosts) == 1
@@ -633,6 +634,111 @@ class TestLeaveGame:
         )
         assert end_resp.status_code == 200, end_resp.text
         assert end_resp.json()["status"] == "finished"
+
+    def test_leave_below_three_players_abandons_active_game(self) -> None:
+        room, _ = setup_room_in_phase("composing", num_players=3)
+        leaver = room.players[1]
+        remaining = room.players[0]
+
+        resp = leave_game(room, leaver)
+        assert resp.status_code == 200, resp.text
+        updated = resp.json()
+        assert updated["status"] == "finished"
+        assert updated["ended_early"] is True
+        assert updated["abandon_reason"] == "not_enough_players"
+
+        endgame = get_endgame(room, remaining)
+        assert endgame["stage"] == "finished"
+        assert endgame["ended_early"] is True
+        assert endgame["abandon_reason"] == "not_enough_players"
+
+    def test_host_end_game_early_serves_endgame_snapshot(self) -> None:
+        room, state = setup_room_in_phase("prompt_submission", num_players=3)
+        resp = host_end(room, body={"expected_state_version": state["state_version"]})
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["ended_early"] is True
+
+        endgame = get_endgame(room, room.host)
+        assert endgame["stage"] == "finished"
+        assert endgame["ended_early"] is True
+        assert endgame["chains"] == []
+
+    def test_four_player_leaver_in_prompt_submission_compacts_without_collision(self) -> None:
+        room, _ = setup_room_in_phase("prompt_submission", num_players=4)
+        submit_prompt(room, room.players[0], "First prompt")
+        submit_prompt(room, room.players[1], "Second prompt")
+
+        leave_resp = leave_game(room, room.players[0])
+        assert leave_resp.status_code == 200, leave_resp.text
+        assert leave_resp.json()["status"] == "prompt_submission"
+
+        submit_prompt(room, room.players[2], "Third prompt")
+        state = submit_prompt(room, room.players[3], "Fourth prompt")
+        assert state["status"] == "composing"
+        assert state["current_round"] == 1
+        assert state["total_rounds"] == 3
+
+        remaining = room.players[1:]
+        prompts = [get_assignment(room, p)["prompt"] for p in remaining]
+        assert len(set(prompts)) == 3
+
+    def test_four_player_leaver_in_composing_auto_fills_and_advances(self) -> None:
+        room, _ = setup_room_in_phase("composing", num_players=4)
+        leaver = room.players[1]
+        remaining = [p for p in room.players if p.player_id != leaver.player_id]
+
+        assert leave_game(room, leaver).status_code == 200
+        for p in remaining:
+            assignment = get_assignment(room, p)
+            submit_pattern(room, p, assignment["chain_id"], 1)
+
+        state = get_state(room, remaining[0])
+        assert state["status"] == "composing"
+        assert state["current_round"] == 2
+        assert state["total_rounds"] == 4
+        for p in remaining:
+            next_assignment = get_assignment(room, p)
+            assert next_assignment["round"] == 2
+            assert "pattern" in next_assignment
+
+    def test_four_player_leaver_in_endgame_voting_finishes_cleanly(self) -> None:
+        room, _ = setup_room_in_phase("guessing", num_players=4)
+        endgame = get_endgame(room)
+        chain_id = endgame["chain"]["chain_id"]
+        guess_players = [p for p in room.players if get_endgame(room, p).get("can_guess")]
+        assert len(guess_players) >= 2
+        leaver = guess_players[0]
+        remaining = [p for p in room.players if p.player_id != leaver.player_id]
+
+        for p in guess_players:
+            r = endgame_action(room, p, "guess", {"chain_id": chain_id, "expected_stage": "guessing", "text": f"guess-{p.name}"})
+            assert r.status_code == 200, r.text
+
+        state = advance_until(room, "voting")
+        assert state["status"] == "voting"
+
+        for p in remaining:
+            favs = get_endgame(room, p).get("favourite_targets") or []
+            if leaver.player_id in favs:
+                r = endgame_action(room, p, "favourite", {"chain_id": chain_id, "expected_stage": "voting", "target_player_id": leaver.player_id})
+                assert r.status_code == 200, r.text
+            elif favs:
+                r = endgame_action(room, p, "favourite", {"chain_id": chain_id, "expected_stage": "voting", "target_player_id": favs[0]})
+                assert r.status_code == 200, r.text
+
+        assert leave_game(room, leaver).status_code == 200
+        for p in remaining:
+            r = endgame_action(room, p, "rating", {"chain_id": chain_id, "expected_stage": "voting", "rating": 4})
+            assert r.status_code == 200, r.text
+
+        after = get_state(room, remaining[0])
+        assert after["status"] == "listening"
+        new_host = next(p for p in remaining if any(pl["is_host"] and pl["player_id"] == p.player_id for pl in after["players"]))
+        end_resp = host_end(room, body={"expected_state_version": after["state_version"]}, actor=new_host)
+        assert end_resp.status_code == 200, end_resp.text
+        final_endgame = get_endgame(room, remaining[0])
+        assert final_endgame["stage"] == "finished"
+        assert "results" in final_endgame
 
     def test_leave_game_last_player_leaves(self) -> None:
         room = create_ready_room(num_players=3)
