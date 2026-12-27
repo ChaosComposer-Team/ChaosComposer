@@ -14,6 +14,7 @@ interface NoteDrag {
   instrument: Instrument
   octave: number
   note: MusicalNote
+  previewPitch: number
   mode: 'move' | 'start' | 'end'
   origin: HTMLButtonElement
   x: number
@@ -56,6 +57,7 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
       return
     }
     const next = [...notes]
+    const previewPitches = new Set<number>()
     let lastNote: typeof selected = null
     for (const { row, step: start } of cells) {
       const pitch = Number(row)
@@ -63,10 +65,12 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
           next.some(note => note.pitch === pitch && note.start === start)) continue
       lastNote = { pitch, start }
       next.push({ ...lastNote, duration: Math.min(duration, 16 - start) })
+      previewPitches.add(pitch)
     }
     if (lastNote) {
       selectNote(lastNote)
       onChange(setNotes(pattern, track.instrument, next))
+      for (const pitch of previewPitches) onPreview(track.instrument, pitch)
     }
   })
   if (!track) return null
@@ -93,6 +97,7 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
       instrument: track.instrument,
       octave,
       note,
+      previewPitch: note.pitch,
       mode: mode ? (mode.classList.contains('note-edge-start') ? 'start' : 'end') : 'move',
       origin: button,
       x: event.clientX,
@@ -102,6 +107,7 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
       stepWidth: Math.abs(nextCell.getBoundingClientRect().left - bounds.left) || bounds.width || 1,
       rowHeight: Math.abs((adjacentRowCell?.getBoundingClientRect().top ?? bounds.top) - bounds.top) || bounds.height || 1,
     }
+    if (drag.current.mode === 'move') onPreview(track.instrument, note.pitch)
     selectNote(note)
     event.stopPropagation()
     button.setPointerCapture?.(event.pointerId)
@@ -111,7 +117,7 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
     const bounds = gesture.origin.closest('td')!.getBoundingClientRect()
     const dx = event.clientX - gesture.x + gesture.startLeft - bounds.left
     const dy = event.clientY - gesture.y + gesture.startTop - bounds.top
-    if (Math.hypot(dx, dy) < 6) return null
+    if (Math.hypot(dx, dy) < 6) return note
     suppressClick.current = true
     const offset = Math.round(dx / gesture.stepWidth)
     const limit = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
@@ -127,8 +133,8 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
       next.pitch = limit(note.pitch - Math.round(dy / gesture.rowHeight), pitches.at(-1)!, pitches[0])
     }
     if ((next.pitch !== note.pitch && !allowed(next.pitch)) ||
-        notes.some(other => other !== note && other.pitch === next.pitch && other.start === next.start) ||
-        (next.start === note.start && next.pitch === note.pitch && next.duration === note.duration)) return null
+        notes.some(other => other !== note && other.pitch === next.pitch && other.start === next.start)) return null
+    if (next.start === note.start && next.pitch === note.pitch && next.duration === note.duration) return note
     return next
   }
 
@@ -139,16 +145,19 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
       note.duration === gesture.note.duration)
     const next = original && !locked && gesture.instrument === track.instrument && gesture.octave === octave
       ? dragDestination(event, gesture, original) : null
+    if (next && gesture.mode === 'move' && next.pitch !== gesture.previewPitch) {
+      gesture.previewPitch = next.pitch
+      onPreview(track.instrument, next.pitch)
+    }
     if (!commit) {
-      setDragTarget(next)
+      setDragTarget(next === original ? null : next)
       return
     }
     drag.current = null
     setDragTarget(null)
-    if (!next) return
+    if (!next || next === original) return
     selectNote(next)
     onChange(setNotes(pattern, track.instrument, notes.map(note => note === original ? next : note)))
-    if (next.pitch !== gesture.note.pitch) onPreview(track.instrument, next.pitch)
   }
 
   function cancelDrag(event: PointerEvent<HTMLDivElement>) {

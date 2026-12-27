@@ -94,12 +94,49 @@
 
 .studio .sequencer { background: var(--arcade-sequencer-surface); }
 
+.studio .turn-assignment {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  margin-bottom: 12px;
+  padding-block: 12px;
+}
+
+.studio .turn-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio .turn-label {
+  margin: 0 0 4px;
+  color: var(--arcade-lilac);
+  font-weight: 700;
+}
+
+.studio .turn-assignment .assigned-prompt {
+  max-height: 24vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  margin: 8px 0 0;
+  color: var(--studio-ink);
+  font-size: clamp(1.1rem, 2.5vw, 1.5rem);
+  font-weight: 700;
+}
+
+.studio .turn-guide { margin: 0 0 16px; }
+.studio .turn-guide p { margin: 0 0 6px; }
+
 .studio .sequencer-heading {
   flex-direction: row;
   align-items: baseline;
   flex-wrap: wrap;
   gap: 8px 16px;
 }
+
+.studio .sequencer-heading .submit-pattern { margin: 0 0 0 auto; }
 
 .studio h1 {
   margin: 0;
