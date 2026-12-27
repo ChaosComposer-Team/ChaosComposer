@@ -120,14 +120,16 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
       {currentAssignment && !submitted && <RoundEditor
         key={`${session.session_code}:${session.player_id}:${currentAssignment.round}:${currentAssignment.chain_id}`}
         session={session} apiBaseUrl={apiBaseUrl} assignment={currentAssignment}
+        challengeTheme={room?.challenge_theme?.trim() || null}
         secondsLeft={secondsLeft} timeUp={timeUp} connectionError={Boolean(error)} onSubmitted={() => setRefresh((value) => value + 1)}
       />}
     </div>
   )
 }
 
-function RoundEditor({ session, apiBaseUrl, assignment, secondsLeft, timeUp, connectionError, onSubmitted }: MusicEditorProps & {
+function RoundEditor({ session, apiBaseUrl, assignment, challengeTheme, secondsLeft, timeUp, connectionError, onSubmitted }: MusicEditorProps & {
   assignment: Assignment
+  challengeTheme: string | null
   secondsLeft: number | null
   timeUp: boolean
   connectionError: boolean
@@ -152,17 +154,35 @@ function RoundEditor({ session, apiBaseUrl, assignment, secondsLeft, timeUp, con
     (assignment.kind === 'pattern' ? assignment.pattern : createPattern()))
   const [showIntro] = useState(() => assignment.round === 1 && assignment.kind === 'prompt' && !attempt &&
     !timeUp && (secondsLeft === null || secondsLeft > 5) && typeof HTMLElement.prototype.animate === 'function')
-  const [intro, setIntro] = useState<'expanded' | 'docking' | 'ready'>(showIntro ? 'expanded' : 'ready')
+  const [showTheme] = useState(() => showIntro && Boolean(challengeTheme) && (secondsLeft === null || secondsLeft > 8))
+  const [intro, setIntro] = useState<'theme' | 'expanded' | 'docking' | 'ready'>(
+    showIntro ? (showTheme ? 'theme' : 'expanded') : 'ready',
+  )
   const promptCard = useRef<HTMLElement>(null)
+  const dockCleanup = useRef<(() => void) | null>(null)
 
-  useEffect(() => () => request.current?.abort(), [])
+  useEffect(() => () => {
+    request.current?.abort()
+    dockCleanup.current?.()
+  }, [])
 
   useEffect(() => {
-    if (!showIntro) return
+    if (intro !== 'theme') return
+    const timer = window.setTimeout(() => setIntro('expanded'), 3000)
+    return () => window.clearTimeout(timer)
+  }, [intro])
+
+  useEffect(() => {
+    if (!showIntro || intro !== 'expanded') return
     let disposed = false
     let animation: Animation | undefined
     let transition: ViewTransition | undefined
     const reveal = () => { if (!disposed) setIntro('ready') }
+    dockCleanup.current = () => {
+      disposed = true
+      transition?.skipTransition()
+      animation?.cancel()
+    }
     const timer = window.setTimeout(() => {
       if (typeof document.startViewTransition === 'function') {
         transition = document.startViewTransition(() => {
@@ -184,13 +204,8 @@ function RoundEditor({ session, apiBaseUrl, assignment, secondsLeft, timeUp, con
       ], { duration: 620, easing: 'cubic-bezier(.22, 1, .36, 1)' })
       void animation.finished.then(reveal, reveal)
     }, 3500)
-    return () => {
-      disposed = true
-      window.clearTimeout(timer)
-      transition?.skipTransition()
-      animation?.cancel()
-    }
-  }, [showIntro])
+    return () => window.clearTimeout(timer)
+  }, [showIntro, intro])
 
   async function submit() {
     if (request.current || accepted || timeUp) return
@@ -235,8 +250,18 @@ function RoundEditor({ session, apiBaseUrl, assignment, secondsLeft, timeUp, con
 
   return (
     <>
-      {intro === 'expanded' && <div className="first-round-backdrop" aria-hidden="true" />}
-      <section ref={promptCard} className={`assignment turn-assignment${assignment.kind === 'prompt' ? ' prompt-card' : ''}${showIntro ? ' first-round-prompt' : ''}${intro === 'expanded' ? ' is-expanded' : ''}`}
+      {(intro === 'theme' || intro === 'expanded') && <div className="first-round-backdrop" aria-hidden="true" />}
+      {intro === 'theme' && challengeTheme && <section className="assignment turn-assignment prompt-card first-round-prompt first-round-theme is-expanded"
+        aria-label="Overall prompt theme">
+        <div className="turn-heading">
+          <p className="turn-label" role="status">{`Round ${assignment.round} theme`}</p>
+          {secondsLeft !== null && !accepted && <span>Time left <Countdown seconds={secondsLeft} label="Time left in this round" /></span>}
+        </div>
+        <h1 className="prompt-card-label first-round-theme-kicker">The overall prompt theme</h1>
+        <p className="prompt-card-quote first-round-theme-quote">{challengeTheme}</p>
+        <p className="first-round-theme-next">Your prompt is coming up next…</p>
+      </section>}
+      <section ref={promptCard} hidden={intro === 'theme'} className={`assignment turn-assignment${assignment.kind === 'prompt' ? ' prompt-card' : ''}${showIntro ? ' first-round-prompt' : ''}${intro === 'expanded' ? ' is-expanded' : ''}`}
         aria-label="Your assignment">
         <div className="turn-heading">
           <p className="turn-label" role="status">{timeUp ? 'Turn ended' : accepted ? 'Submitted' : attempt ? 'Submission pending' : `Your turn · Round ${assignment.round}`}</p>
