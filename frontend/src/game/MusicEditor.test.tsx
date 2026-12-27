@@ -69,10 +69,6 @@ async function openEditor() {
   return view
 }
 
-async function nextPoll() {
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 2100)) })
-}
-
 describe('music editor API integration', () => {
   it('holds the first prompt open for 3.5 seconds and reveals controls after docking', async () => {
     vi.useFakeTimers()
@@ -291,10 +287,12 @@ describe('music editor API integration', () => {
   })
 
   it('shows the backend 501 blocker and retries only when requested', async () => {
+    vi.useFakeTimers()
     fetchMock.mockImplementation(async () => new Response('{}', { status: 501 }))
     render(<MusicEditor session={session} apiBaseUrl="https://game.example/api" />)
-    await screen.findByText(/The game API is not implemented yet/)
-    await nextPoll()
+    await act(async () => {})
+    expect(screen.getByText(/The game API is not implemented yet/)).toBeTruthy()
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
     expect(fetchMock).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: 'Retry connection' }))
     await act(async () => {})
@@ -302,12 +300,13 @@ describe('music editor API integration', () => {
   })
 
   it('shows waiting, enters the shared ending and never offers an early client-side advance', async () => {
+    vi.useFakeTimers()
     room.submitted_player_ids = ['sam']
     render(<MusicEditor session={session} apiBaseUrl="https://game.example/api" />)
     await act(async () => {})
-    await screen.findByText('Pattern submitted. Waiting for the other players.')
+    expect(screen.getByText('Pattern submitted. Waiting for the other players.')).toBeTruthy()
     room = { ...room, status: 'listening', state_version: 6 }
-    await nextPoll()
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
     expect(screen.getByText('Shared musical ending')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Submit pattern' })).toBeNull()
     expect(fetchMock.mock.calls.every(([url]) => !String(url).endsWith('/advance'))).toBe(true)
