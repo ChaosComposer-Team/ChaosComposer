@@ -425,7 +425,7 @@ def play_again(req: func.HttpRequest) -> func.HttpResponse:
 @app.route(route='sessions/{session_code}/prompts', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
 @openapi(
     summary='Submit my starting prompt',
-    description='Accept one prompt per frozen player during prompt_submission. Exact retries return current state; changed duplicate prompts conflict. Create one chain per player, then conditionally enter composing round 1 after every chain persists. Assign another player’s prompt. If the deadline expires, persist labelled fallback prompts. Later rotations visit every chain once per player. Never expose other original prompts in room state.',
+    description='Authenticate and validate one prompt per frozen player, then check new user text through shared Azure AI moderation before storage. Policy/provider-filter rejection returns 422; unavailable checking returns 503 without acceptance. Revalidate match and deadline after checking. Exact accepted retries avoid inference; changed duplicate prompts conflict. Create immutable chains and conditionally enter composing round 1 after every chain persists. Deadline recovery retains labelled fallback prompts. Never expose other original prompts in room state.',
     route='/api/sessions/{session_code}/prompts', method='post',
     parameters=PLAYER_TOKEN,
     requests=SubmitPromptRequest,

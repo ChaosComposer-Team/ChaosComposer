@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>ChaosComposer live reliability probe</title>
+<style>body{background:#172139;color:#eee;font:16px system-ui;max-width:1000px;margin:30px auto}button,input{font:inherit;padding:10px;margin:5px}pre{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block}</style>
+<h1>Live reliability probe</h1><p>Creates disposable game players on the configured backend. Credentials stay in this tab's memory. Up to 90 reads per client; no cloud settings are changed. Playback uses the existing saved percussion preset at local volume zero.</p>
+<label>Player name <input id="name" value="Probe 1"></label><label>Room code <input id="room" maxlength="4"></label>
+<button id="create">Create probe room</button><button id="join">Join probe room</button>
+<button id="ready">Toggle ready</button><button id="poll">Use polling only</button><button id="reconnect">Reconnect SignalR</button>
+<button id="game">Run bounded game client</button><button id="stop">Stop probe</button>
+<p id="status" role="status">Not connected</p><pre id="report"></pre>
+<script type="module" src="/tools/realtime-probe.ts"></script></html>

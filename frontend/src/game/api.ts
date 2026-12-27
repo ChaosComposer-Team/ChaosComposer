@@ -40,10 +40,12 @@ export interface PatternSubmission {
 
 export class GameApiError extends Error {
   readonly status: number
+  readonly code?: string
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code?: string) {
     super(message)
     this.status = status
+    this.code = code
   }
 }
 
@@ -73,11 +75,13 @@ export class GameApi {
         throw new GameApiError('The game API is not implemented yet. The backend team must enable this endpoint.', 501)
       }
       let detail = `Game request failed (${response.status}).`
+      let code: string | undefined
       try {
         const error = await response.json()
         if (typeof error.detail === 'string') detail = error.detail
+        if (typeof error.code === 'string') code = error.code
       } catch { /* An upstream service may return an HTML error page. */ }
-      throw new GameApiError(detail, response.status)
+      throw new GameApiError(detail, response.status, code)
     }
     return response.json()
   }

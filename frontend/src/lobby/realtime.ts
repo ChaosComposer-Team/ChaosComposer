@@ -6,21 +6,29 @@ type RoomEvent = { session_code?: string; state_version?: number; reason?: strin
 type Handlers = {
   onRoomChanged: () => void
   onConnectedChange: (connected: boolean) => void
+  onStatusChange?: (status: 'connecting' | 'connected' | 'reconnecting' | 'polling') => void
 }
 
 const RETRY_INTERVAL_MS = 15_000
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '')
 
-export function connectLobbyRealtime(session: PlayerSession, handlers: Handlers): () => void {
+export function connectLobbyRealtime(session: PlayerSession, handlers: Handlers, apiBaseUrl = API_BASE): () => void {
   const roomCode = encodeURIComponent(session.session_code)
-  const base = `${API_BASE}/sessions/${roomCode}/realtime`
+  const apiBase = apiBaseUrl.replace(/\/+$/, '')
+  const base = `${apiBase}/sessions/${roomCode}/realtime`
   const abort = new AbortController()
   let stopped = false
   let connection: HubConnection | null = null
   let retryTimer: number | undefined
+  let connecting = false
+  let lastNotifiedRevision = -1
 
   function setConnected(online: boolean) {
     if (!stopped) handlers.onConnectedChange(online)
+  }
+
+  function status(value: 'connecting' | 'connected' | 'reconnecting' | 'polling') {
+    if (!stopped) handlers.onStatusChange?.(value)
   }
 
   function scheduleRetry() {
@@ -35,7 +43,7 @@ export function connectLobbyRealtime(session: PlayerSession, handlers: Handlers)
     const response = await fetch(`${base}/subscribe`, {
       method: 'POST',
       headers: { 'X-Player-Token': session.player_token },
-      signal: abort.signal,
+      signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10000)]),
       redirect: 'error',
     })
     if (!response.ok) throw new Error(`SignalR room subscription failed (${response.status})`)
@@ -43,23 +51,31 @@ export function connectLobbyRealtime(session: PlayerSession, handlers: Handlers)
 
   function handleEvent(payload: RoomEvent | null | undefined) {
     if (!stopped && payload?.session_code === session.session_code) {
+      if (Number.isInteger(payload.state_version)) {
+        if (payload.state_version! <= lastNotifiedRevision) return
+        lastNotifiedRevision = payload.state_version!
+      }
       handlers.onRoomChanged()
     }
   }
 
   async function connect() {
-    if (stopped) return
+    if (stopped || connecting) return
+    connecting = true
+    status('connecting')
     try {
       // When local SignalR isn't configured, don't generate repeated 500/502
       // negotiate errors. The existing 5-second lobby polling simply continues.
-      const response = await fetch(`${API_BASE}/realtime/status`, {
-        signal: abort.signal,
+      const response = await fetch(`${apiBase}/realtime/status`, {
+        signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10000)]),
         cache: 'no-store',
       })
       if (!response.ok) throw new Error('Real-time status unavailable')
       const config = (await response.json()) as { enabled?: boolean }
       if (stopped) return
       if (!config.enabled) {
+        setConnected(false)
+        status('polling')
         scheduleRetry()
         return
       }
@@ -75,48 +91,62 @@ export function connectLobbyRealtime(session: PlayerSession, handlers: Handlers)
         .configureLogging(LogLevel.Error)
         .build()
       connection = conn
-      conn.on('roomChanged', handleEvent)
+      const notify = (payload: RoomEvent | null | undefined) => { if (connection === conn) handleEvent(payload) }
+      conn.on('roomChanged', notify)
       // Person 4 already sends this event for game progression.
-      conn.on('stateChanged', handleEvent)
-      conn.onreconnecting(() => setConnected(false))
+      conn.on('stateChanged', notify)
+      conn.onreconnecting(() => { if (connection === conn) { setConnected(false); status('reconnecting') } })
       conn.onreconnected(() => {
         void (async () => {
           try {
+            if (stopped || connection !== conn) return
             await subscribe()
-            if (stopped) return
+            if (stopped || connection !== conn) return
             setConnected(true)
+            status('connected')
             handlers.onRoomChanged()
           } catch {
+            if (stopped || connection !== conn) return
             setConnected(false)
-            await conn.stop()
+            status('polling')
+            connection = null
+            try { await conn.stop() } catch { /* Polling stays available. */ }
+            scheduleRetry()
           }
         })()
       })
       conn.onclose(() => {
+        if (stopped || connection !== conn) return
+        connection = null
         setConnected(false)
+        status('polling')
         if (!stopped) scheduleRetry()
       })
 
       await conn.start()
-      if (stopped) {
+      if (stopped || connection !== conn) {
         await conn.stop()
         return
       }
       await subscribe()
-      if (stopped) {
+      if (stopped || connection !== conn) {
         await conn.stop()
         return
       }
       setConnected(true)
+      status('connected')
       handlers.onRoomChanged() // Close join/subscribe race with a fresh GET.
     } catch {
       setConnected(false)
+      status('polling')
       if (connection) {
         const previous = connection
         connection = null
         try { await previous.stop() } catch { /* Already disconnected. */ }
       }
       scheduleRetry()
+    } finally {
+      connecting = false
     }
   }
 
@@ -125,6 +155,6 @@ export function connectLobbyRealtime(session: PlayerSession, handlers: Handlers)
     stopped = true
     abort.abort()
     if (retryTimer !== undefined) window.clearTimeout(retryTimer)
-    if (connection) void connection.stop()
+    if (connection) void connection.stop().catch(() => {})
   }
 }

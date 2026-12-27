@@ -18,6 +18,7 @@ vi.mock('../sequencer/audio', () => ({ SequencerPlayer: class {
   onStop: () => void
   constructor(onStep: (step: number | null) => void, onStop: () => void) { this.onStep = onStep; this.onStop = onStop }
   start = audio.start
+  setVolume = vi.fn()
   stop() { audio.stop(); this.onStep(null); this.onStop() }
   dispose() { audio.dispose() }
 } }))
@@ -92,7 +93,7 @@ describe('shared musical ceremony', () => {
     await act(async () => {})
     fireEvent.click(screen.getByRole('button', { name: /Back to rooms/ }))
     expect(exit).toHaveBeenCalledOnce()
-    expect(screen.getByText('AI results not available yet')).toBeTruthy()
+    expect(screen.getByText('AI evaluation not requested.')).toBeTruthy()
   })
 
   it('plays actual saved data, pauses, replays and disposes on leaving', async () => {
@@ -154,8 +155,8 @@ describe('shared musical ceremony', () => {
     expect(screen.getByText('Paul')).toBeTruthy()
     expect(screen.getByText('Adrian')).toBeTruthy()
     expect(screen.queryByRole('region', { name: 'Original prompt' })).toBeNull()
-    expect(screen.getByText('AI guess evaluation')).toBeTruthy()
-    expect(screen.getByText('Coming soon')).toBeTruthy()
+    expect(screen.queryByText('AI guess evaluation')).toBeNull()
+    expect(screen.queryByText('Coming soon')).toBeNull()
     expect(screen.queryByText(/\d+%/)).toBeNull()
     setStage('prompt_reveal'); revealPrompt(); await sync()
     expect(screen.getByRole('region', { name: 'Original prompt' }).textContent).toContain('An alien at a disco')
@@ -205,7 +206,7 @@ describe('shared musical ceremony', () => {
     setStage('guess_reveal'); reveal()
     await act(async () => realtime.online(true))
     expect(screen.getByText('The room’s theories')).toBeTruthy()
-    expect(screen.getByText(/Live · Room/)).toBeTruthy()
+    expect(screen.getByText(/Connected · Room/)).toBeTruthy()
     state = { ...state, stage: 'guessing', room: { ...state.room, state_version: 0 } }
     await sync()
     expect(screen.getByText('The room’s theories')).toBeTruthy()
@@ -220,7 +221,7 @@ describe('shared musical ceremony', () => {
     expect(screen.queryByText(/An alien at a disco/)).toBeNull()
   })
 
-  it('renders actual rankings, joint places, unrated tracks and the AI award placeholder', async () => {
+  it('renders human awards independently when AI has not been requested', async () => {
     revealPrompt(); const chain = state.chain!
     setStage('finished')
     state.chains = [chain, { ...chain, chain_id: 'chain_2', original_prompt: 'Ghost disco' }, { ...chain, chain_id: 'chain_3', original_prompt: 'Silent stars' }]
@@ -236,7 +237,7 @@ describe('shared musical ceremony', () => {
     expect(screen.getByText('Unrated')).toBeTruthy()
     expect(screen.getByText('5 favourite-guess votes')).toBeTruthy()
     expect(screen.getByText('Master Guesser')).toBeTruthy()
-    expect(screen.getByText('AI results not available yet')).toBeTruthy()
+    expect(screen.getByText('AI evaluation not requested.')).toBeTruthy()
     expect(screen.getAllByText('#1').length).toBeGreaterThan(2)
     expect(screen.queryByText(/\d+%/)).toBeNull()
   })
@@ -267,4 +268,127 @@ describe('browser audio restrictions and shared starts', () => {
     await act(async () => {})
     expect(screen.getByRole('button', { name: /Pause/ })).toBeTruthy()
   })
+})
+
+describe('AI results from the authoritative endgame response', () => {
+  function completedScores() {
+    state.ai_evaluation = {
+      status: 'completed', scoring_version: 'guess-v2', results: [
+        { player_id: 'p2', guess: 'Aliens at a rave', score: 84.134, classification: 'very_close',
+          evaluation_method: 'embedding_cosine', raw_similarity: 0.84134, rank: 1, explanation: 'Measured text cosine 0.84134.' },
+        { player_id: 'p3', guess: 'Ghosts on roller skates', score: 21.06, classification: 'unrelated',
+          evaluation_method: 'embedding_cosine', raw_similarity: 0.2106, rank: 2, explanation: 'Measured text cosine 0.2106.' },
+      ],
+    }
+  }
+
+  it('hides AI scores and the secret prompt during guess reveal, even if a premature score payload arrives', async () => {
+    reveal(); completedScores(); setStage('guess_reveal')
+    await open()
+    expect(screen.getByText('“Aliens at a rave”')).toBeTruthy()
+    expect(screen.queryByText(/AI similarity score:/)).toBeNull()
+    expect(screen.queryByText(/Measured text cosine/)).toBeNull()
+    expect(screen.queryByText('An alien at a disco')).toBeNull()
+    expect(screen.queryByLabelText('AI guess evaluation')).toBeNull()
+  })
+
+  it('displays stored scores, classifications and explanations after prompt reveal and restores them on refresh', async () => {
+    reveal(); revealPrompt(); completedScores(); setStage('prompt_reveal')
+    const view = await open()
+    expect(screen.getByText('AI similarity score: 84.1%')).toBeTruthy()
+    expect(screen.getByText('very close')).toBeTruthy()
+    expect(screen.getByText('Measured text cosine 0.84134.')).toBeTruthy()
+    expect(screen.getByText('Paul')).toBeTruthy()
+    view.unmount()
+    await open()
+    expect(screen.getByText('AI similarity score: 84.1%')).toBeTruthy()
+  })
+
+  it('receives asynchronous AI completion through the existing real-time refresh', async () => {
+    reveal(); revealPrompt(); setStage('prompt_reveal')
+    state.ai_evaluation = { status: 'processing', scoring_version: null, results: [] }
+    await open()
+    expect(screen.getByText('AI similarity scores are processing…')).toBeTruthy()
+    expect(screen.getByLabelText('AI guess evaluation').getAttribute('aria-busy')).toBe('true')
+    completedScores(); state.room.state_version++
+    await sync()
+    expect(screen.getByText('AI similarity score: 84.1%')).toBeTruthy()
+    expect(screen.queryByText('AI similarity scores are processing…')).toBeNull()
+  })
+
+  it('recovers completed results through polling when SignalR is unavailable', async () => {
+    vi.useFakeTimers(); reveal(); revealPrompt(); setStage('prompt_reveal')
+    state.ai_evaluation = { status: 'pending', scoring_version: null, results: [] }
+    await open()
+    completedScores(); state.room.state_version++
+    await act(async () => vi.advanceTimersByTimeAsync(2000))
+    expect(screen.getByText('AI similarity score: 84.1%')).toBeTruthy()
+  })
+
+  it('keeps voting usable during unavailable AI without displaying zero scores', async () => {
+    reveal(); revealPrompt(); setStage('voting')
+    state.ai_evaluation = { status: 'failed', scoring_version: null, results: [] }
+    state.favourite_targets = ['p3']
+    await open()
+    expect(screen.getByText('AI evaluation unavailable. Voting stays open.')).toBeTruthy()
+    expect(screen.queryByText(/0\.0%/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /5 stars/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Submit music rating' }))
+    await act(async () => {})
+    expect(commands.at(-1)?.action).toBe('rating')
+  })
+
+  function awards(status: 'completed' | 'partial' | 'pending' | 'unavailable' = 'completed') {
+    setStage('finished')
+    state.results = {
+      best_tracks: [], fan_favourites: [{ player_id: 'p3', votes: 2, rank: 1, most_popular_guess: null }],
+      ai_evaluation: { status, winner_ids: status === 'completed' ? ['p2', 'p3'] : [], rankings: [
+        { player_id: 'p2', average_similarity: 81.23456, evaluated_guesses: 2, submitted_guesses: 2, eligible_chains: 2, award_eligible: true, rank: 1 },
+        { player_id: 'p3', average_similarity: 81.23456, evaluated_guesses: 2, submitted_guesses: 2, eligible_chains: 2, award_eligible: true, rank: 1 },
+        { player_id: 'p1', average_similarity: 100, evaluated_guesses: 1, submitted_guesses: 1, eligible_chains: 2, award_eligible: false, rank: null },
+        { player_id: 'p4', average_similarity: null, evaluated_guesses: 0, submitted_guesses: 2, eligible_chains: 2, award_eligible: true, rank: null },
+      ] },
+    }
+  }
+
+  it('displays backend Master Guesser ties, coverage and incomplete participation separately from human awards', async () => {
+    awards()
+    await open()
+    expect(screen.getByText('Paul & Adrian share Master Guesser!')).toBeTruthy()
+    expect(screen.getAllByText('AI similarity score: 81.23%')).toHaveLength(2)
+    expect(screen.getAllByText('2 evaluated · 2 eligible chains')).toHaveLength(2)
+    expect(screen.getByText('Incomplete participation')).toBeTruthy()
+    expect(screen.getByText('Not evaluated')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Fan Favourite' })).toBeTruthy()
+    expect(screen.getByText('2 favourite-guess votes')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Best Track' })).toBeTruthy()
+  })
+
+  it.each(['partial', 'pending', 'unavailable'] as const)('does not announce a definitive winner for %s results', async status => {
+    awards(status)
+    await open()
+    const messages = {
+      partial: 'Partial results — no winner declared.', pending: 'AI rankings are processing…', unavailable: 'AI results unavailable.',
+    }
+    expect(screen.getByText(messages[status])).toBeTruthy()
+    expect(screen.queryByText(/wins Master Guesser|share Master Guesser/)).toBeNull()
+  })
+})
+
+it('reduces polling while SignalR is healthy but reconciles missed events and falls back on loss',async()=>{
+  vi.useFakeTimers()
+  const monotonic=vi.spyOn(performance,'now').mockImplementation(()=>Date.now())
+  try {
+    await open();await act(async()=>realtime.online(true))
+    const count=fetchMock.mock.calls.length
+    await act(async()=>vi.advanceTimersByTimeAsync(4000))
+    expect(fetchMock).toHaveBeenCalledTimes(count)
+    setStage('guessing') // No notification delivered.
+    await act(async()=>vi.advanceTimersByTimeAsync(2000))
+    expect(screen.getByRole('heading',{name:'What inspired this track?'})).toBeTruthy()
+    const healthy=fetchMock.mock.calls.length
+    await act(async()=>realtime.online(false))
+    await act(async()=>vi.advanceTimersByTimeAsync(2000))
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(healthy)
+  } finally {monotonic.mockRestore()}
 })

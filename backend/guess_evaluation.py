@@ -1,0 +1,303 @@
+import logging
+import math
+import re
+import unicodedata
+from collections.abc import Mapping, Sequence
+from numbers import Real
+from time import monotonic
+from typing import Literal, Protocol
+from uuid import UUID, uuid4
+
+from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, model_validator
+
+from ai_service import AIError, AIResponseError, get_ai_service
+from models import APIModel, Identifier, PromptText
+
+SCORING_VERSION = "guess-v2"
+logger = logging.getLogger(__name__)
+_text_adapter = TypeAdapter(PromptText)
+Classification = Literal["exact_match", "very_close", "related", "weakly_related", "unrelated"]
+
+
+class GuessEvaluationInputError(ValueError):
+    """Invalid caller data; never converted to a game score."""
+
+
+class EmbeddingService(Protocol):
+    def embed_text(self, text: str, *, correlation_id: str | UUID | None = None) -> list[float]: ...
+
+
+class EvaluationModel(APIModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False, frozen=True)
+
+
+class ScoringThresholds(EvaluationModel):
+    """Provisional cosine boundaries, recorded with each evaluation."""
+
+    very_close: float = 0.70
+    related: float = 0.45
+    weakly_related: float = 0.30
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if not 0 < self.weakly_related < self.related < self.very_close <= 1:
+            raise ValueError("Thresholds must satisfy 0 < weakly_related < related < very_close <= 1.")
+        return self
+
+    def classify(self, similarity: float) -> Classification:
+        if similarity >= self.very_close:
+            return "very_close"
+        if similarity >= self.related:
+            return "related"
+        if similarity >= self.weakly_related:
+            return "weakly_related"
+        return "unrelated"
+
+
+class GuessEvaluationResult(EvaluationModel):
+    player_id: Identifier
+    guess: PromptText
+    score: float = Field(ge=0, le=100)
+    classification: Classification
+    evaluation_method: Literal["exact_match", "song_match", "embedding_cosine"]
+    raw_similarity: float | None = Field(default=None, ge=-1, le=1)
+    rank: int = Field(default=1, ge=1)
+    explanation: str
+
+
+class EvaluationDiagnostics(EvaluationModel):
+    embedding_requests: int = Field(default=0, ge=0)
+    duration_ms: float = Field(default=0.0, ge=0)
+
+
+class ChainEvaluation(EvaluationModel):
+    scoring_version: Literal["guess-v1", "guess-v2"] = SCORING_VERSION
+    prompt_type: Literal["semantic", "song"]
+    thresholds: ScoringThresholds
+    correlation_id: str
+    room_id: Identifier | None = None
+    match_id: Identifier | None = None
+    chain_id: Identifier | None = None
+    evaluation_job_id: Identifier | None = None
+    results: list[GuessEvaluationResult] = Field(default_factory=list)
+    diagnostics: EvaluationDiagnostics = Field(default_factory=EvaluationDiagnostics)
+
+
+def _validate_text(value: str) -> str:
+    try:
+        text = _text_adapter.validate_python(value, strict=True)
+        text.encode("utf-8")
+    except (ValidationError, UnicodeEncodeError):
+        raise GuessEvaluationInputError("Text must contain 1–500 valid Unicode characters after trimming.") from None
+    if any(unicodedata.category(char) == "Cc" and not char.isspace() for char in text):
+        raise GuessEvaluationInputError("Text must not contain control characters.")
+    return text
+
+
+def normalize_text(value: str) -> str:
+    """NFKC, casefold, apostrophe removal, punctuation spacing, whitespace collapse.
+
+    No words are removed; in particular no/not/without remain meaningful tokens.
+    """
+    text = unicodedata.normalize("NFKC", _validate_text(value)).casefold()
+    text = "".join(
+        "" if char in "'’‘ʼ＇" else " " if unicodedata.category(char).startswith("P") else char
+        for char in text
+    )
+    text = " ".join(text.split())
+    if not text:
+        raise GuessEvaluationInputError("Text must contain meaningful characters after normalisation.")
+    return text
+
+
+def _unit_vector(vector: Sequence[float]) -> list[float]:
+    if not isinstance(vector, Sequence) or isinstance(vector, (str, bytes)) or not vector:
+        raise ValueError("An embedding must be a nonempty numeric sequence.")
+    try:
+        if any(isinstance(value, bool) or not isinstance(value, Real) for value in vector):
+            raise ValueError("Embedding components must be finite real numbers.")
+        values = [float(value) for value in vector]
+    except (OverflowError, TypeError):
+        raise ValueError("Embedding components must be finite real numbers.") from None
+    if not all(math.isfinite(value) for value in values):
+        raise ValueError("Embedding components must be finite real numbers.")
+    scale = max(abs(value) for value in values)
+    if scale == 0:
+        raise ValueError("An embedding must have nonzero magnitude.")
+    # Scaling first avoids overflow/underflow for valid extreme finite components.
+    scaled = [value / scale for value in values]
+    norm = math.hypot(*scaled)
+    return [value / norm for value in scaled]
+
+
+def cosine_similarity(a: Sequence[float], b: Sequence[float]) -> float:
+    left, right = _unit_vector(a), _unit_vector(b)
+    if len(left) != len(right):
+        raise ValueError("Embedding dimensions must match.")
+    return max(-1.0, min(1.0, math.fsum(x * y for x, y in zip(left, right))))
+
+
+def _one_typo(a: str, b: str) -> bool:
+    """One insertion, deletion, or adjacent transposition; no substitutions."""
+    if a == b:
+        return True
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        changed = [i for i, (x, y) in enumerate(zip(a, b)) if x != y]
+        return (
+            len(changed) == 2 and changed[1] == changed[0] + 1
+            and a[changed[0]] == b[changed[1]] and a[changed[1]] == b[changed[0]]
+        )
+    short, long = (a, b) if len(a) < len(b) else (b, a)
+    i = next((i for i in range(len(short)) if short[i] != long[i]), len(short))
+    return short[i:] == long[i + 1:]
+
+
+def _limited_spelling(a: str, b: str) -> bool:
+    # Deliberately no fuzzy matching of single-word or short titles/artists.
+    left, right = a.split(), b.split()
+    if len(left) < 2 or len(left) != len(right) or min(len(a), len(b)) < 8:
+        return False
+    changed = [(x, y) for x, y in zip(left, right) if x != y]
+    return len(changed) == 1 and min(map(len, changed[0])) >= 5 and _one_typo(*changed[0])
+
+
+def _song_parts(text: str, *, required: bool = False) -> tuple[str, str | None]:
+    # Explicit song mode only; the rightmost standalone "by" separates the artist.
+    parts = re.split(r"\s+by\s+", unicodedata.normalize("NFKC", text), flags=re.IGNORECASE)
+    if len(parts) < 2:
+        if required:
+            raise GuessEvaluationInputError("Song mode requires 'Title by Artist'.")
+        return normalize_text(text), None
+    return normalize_text(" by ".join(parts[:-1])), normalize_text(parts[-1])
+
+
+def _song_score(title: str, artist: str, guess: str) -> tuple[float, Classification, str]:
+    guessed_title, guessed_artist = _song_parts(guess)
+    title_exact = guessed_title == title
+    title_close = title_exact or _limited_spelling(title, guessed_title)
+    if title_close:
+        if guessed_artist is None:
+            return (95.0 if title_exact else 85.0), "very_close", "Song title matched; artist omitted."
+        if guessed_artist == artist or _limited_spelling(artist, guessed_artist):
+            if title_exact and guessed_artist == artist:
+                return 100.0, "exact_match", "Song title and artist matched."
+            return 90.0, "very_close", "Song title and artist matched with conservative spelling corrections."
+        return (65.0 if title_exact else 60.0), "related", "Song title matched but the explicitly stated artist differed."
+    if guessed_artist == artist or (guessed_artist is None and guessed_title == artist):
+        return 25.0, "weakly_related", "Only the artist matched; the song title was missing or different."
+    return 0.0, "unrelated", "Neither the song title nor artist matched under the textual rules."
+
+
+def rank_guesses(results: Sequence[GuessEvaluationResult]) -> list[GuessEvaluationResult]:
+    """Stable descending order and joint competition ranks (1, 1, 3)."""
+    ranked = []
+    previous = None
+    rank = 1
+    for index, result in enumerate(sorted(results, key=lambda result: result.score, reverse=True), 1):
+        if result.score != previous:
+            rank = index
+        ranked.append(result.model_copy(update={"rank": rank}))
+        previous = result.score
+    return ranked
+
+
+def evaluate_chain_guesses(
+    original_prompt: str,
+    guesses: Mapping[str, str],
+    ai_service: EmbeddingService | None = None,
+    *,
+    prompt_type: Literal["semantic", "song"] | None = None,
+    correlation_id: str | UUID | None = None,
+    thresholds: ScoringThresholds | None = None,
+    room_id: str | None = None,
+    match_id: str | None = None,
+    chain_id: str | None = None,
+    evaluation_job_id: str | None = None,
+) -> ChainEvaluation:
+    """Score one chain atomically; failures propagate without partial/fabricated scores.
+
+    `guesses` is the persisted {player_id: text} mapping filtered by the trusted
+    caller using game.ending.guessers. No eligibility decisions are made here.
+    AI service creation is lazy, so deterministic/empty evaluations need no Azure.
+    """
+    started = monotonic()
+    original_prompt = _validate_text(original_prompt)
+    normal_prompt = normalize_text(original_prompt)
+    if not isinstance(guesses, Mapping):
+        raise GuessEvaluationInputError("Guesses must be a player-ID to text mapping.")
+    validated = []
+    for player_id, guess in guesses.items():
+        if not isinstance(player_id, str) or not player_id.strip():
+            raise GuessEvaluationInputError("Each guess must have a nonempty player ID.")
+        text = _validate_text(guess)
+        validated.append((player_id, text, normalize_text(text)))
+    try:
+        cid = str(UUID(str(correlation_id))) if correlation_id is not None else str(uuid4())
+        report = ChainEvaluation(
+            prompt_type="semantic" if prompt_type is None else prompt_type,
+            thresholds=ScoringThresholds() if thresholds is None else thresholds,
+            correlation_id=cid, room_id=room_id, match_id=match_id, chain_id=chain_id,
+            evaluation_job_id=evaluation_job_id,
+        )
+    except (ValueError, TypeError):
+        raise GuessEvaluationInputError("Invalid evaluation mode, thresholds, identifiers or correlation UUID.") from None
+    song = _song_parts(original_prompt, required=True) if report.prompt_type == "song" else None
+    cache: dict[str, list[float]] = {}
+    requests = 0
+    outcome = "success"
+
+    def embed(text: str) -> list[float]:
+        nonlocal ai_service, requests
+        if text not in cache:
+            if ai_service is None:
+                ai_service = get_ai_service()
+            requests += 1
+            vector = ai_service.embed_text(text, correlation_id=cid)
+            try:
+                _unit_vector(vector)
+            except ValueError:
+                raise AIResponseError("The embedding must contain finite values and have nonzero magnitude.") from None
+            cache[text] = vector
+        return cache[text]
+
+    results = []
+    try:
+        for player_id, guess, normal_guess in validated:
+            raw = None
+            if normal_guess == normal_prompt:
+                score, category, method = 100.0, "exact_match", "exact_match"
+                explanation = "The guess matches the normalised prompt exactly."
+            elif song is not None:
+                score, category, explanation = _song_score(*song, guess)
+                method = "song_match"
+            else:
+                try:
+                    raw = cosine_similarity(embed(original_prompt), embed(guess))
+                except ValueError:
+                    raise AIResponseError("The prompt and guess embedding dimensions must match.") from None
+                score = max(0.0, raw) * 100.0
+                category, method = report.thresholds.classify(raw), "embedding_cosine"
+                explanation = (
+                    f"Text embedding cosine similarity {raw:.6f}; category {category} "
+                    "under the recorded provisional thresholds. Score = 100 × max(0, cosine)."
+                )
+            results.append(GuessEvaluationResult(
+                player_id=player_id, guess=guess, score=score, classification=category,
+                evaluation_method=method, raw_similarity=raw, explanation=explanation,
+            ))
+        return report.model_copy(update={
+            "results": rank_guesses(results),
+            "diagnostics": EvaluationDiagnostics(
+                embedding_requests=requests, duration_ms=(monotonic() - started) * 1000,
+            ),
+        })
+    except AIError as error:
+        outcome = error.code
+        raise
+    finally:
+        logger.info(
+            "guess_evaluation correlation_id=%s version=%s guesses=%d embedding_requests=%d duration_ms=%.2f outcome=%s",
+            cid, SCORING_VERSION, len(validated), requests, (monotonic() - started) * 1000, outcome,
+        )

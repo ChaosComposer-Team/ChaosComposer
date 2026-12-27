@@ -1,5 +1,41 @@
 # Musical reveal and awards handover
 
+## Commit 4 reliability and playback addendum
+
+Shared listening now receives a durable start time one second after stage entry,
+inside the unchanged 45-second deadline. Authenticated endgame responses include
+the existing match identity and request/response server timestamps for clock
+estimation. The existing sequencer joins the current common grid after recording
+loads, stops at the listening deadline/stage exit, and keeps personal controls
+local. Healthy SignalR uses reduced safety polling with two-second fallback and
+deadline reconciliation. See [realtime playback](realtime-playback.md) for the
+audit, exact contracts, compatibility limits, tests and actual live evidence.
+Historical references below to optional host starts and browser-wall-clock-only
+synchronisation are superseded by this addendum. No Commit 4 deployment occurred.
+
+## Commit 2 AI consumers — queue integration blocked
+
+The independent AI integration work now supplies an authoritative closed-chain
+scoring adapter, reveal-gated result projection, Master Guesser averages/ranks
+and frontend result/status cards. **Earl's queue producer, worker and canonical
+job persistence are not available on accessible team branches**, so no production
+AI jobs are submitted or completed. Gameplay continues with `not_requested`
+after reveal; do not interpret this as a live asynchronous integration.
+
+See [AI endgame integration and dependency handover](ai-endgame-integration.md)
+for exact feature contracts, Master Guesser eligibility/ties, privacy rules,
+queue dependencies, test evidence and manual verification steps. The remaining
+sections describe the original human endgame implementation; references below
+to AI placeholders/null slots are historical and superseded by this addendum.
+
+`ai_evaluation` stays null before prompt reveal. After reveal it exposes the
+current chain's safe status/results view. At `finished`,
+`results.ai_evaluation` contains the backend Master Guesser summary, overlaid from
+current validated records without changing persisted Best Track/Fan Favourite
+awards. Pending, failed and missing evaluations never become zero scores. The
+existing authenticated reads, SignalR refresh and polling remain the sole client
+synchronisation path; worker completion notification is still a missing hook.
+
 ## Implemented flow
 
 The last composing round now enters the existing lifecycle's `listening` phase.

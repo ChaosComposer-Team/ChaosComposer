@@ -3,6 +3,12 @@ import { STEP_COUNT } from './pattern'
 
 const MAX_HIT_DURATION = 0.65
 
+export interface PlaybackTimeline {
+  startAtMs: number
+  endAtMs: number
+  now: () => number
+}
+
 // Each hit owns its nodes so Stop also cancels sounds already scheduled ahead.
 export function scheduleInstrument(
   context: BaseAudioContext,
@@ -88,6 +94,9 @@ export class SequencerPlayer {
   private hits: { endTime: number; cancel: () => void }[] = []
   private onStep: (step: number | null) => void
   private onStop: () => void
+  private timeline: PlaybackTimeline | null = null
+  private endTime = Infinity
+  private volume = 1
 
   constructor(onStep: (step: number | null) => void, onStop: () => void) {
     this.onStep = onStep
@@ -98,6 +107,11 @@ export class SequencerPlayer {
     this.pattern = pattern
   }
 
+  setVolume(volume: number) {
+    this.volume = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0))
+    if (this.output) this.output.gain.value = this.context && this.context.currentTime >= this.endTime ? 0 : 0.45 * this.volume
+  }
+
   private getAudioContext(): AudioContext {
     if (!this.context) {
       const context = new AudioContext()
@@ -105,7 +119,7 @@ export class SequencerPlayer {
       const samples = noise.getChannelData(0)
       for (let index = 0; index < samples.length; index++) samples[index] = Math.random() * 2 - 1
       const output = context.createGain()
-      output.gain.value = 0.45
+      output.gain.value = 0.45 * this.volume
       output.connect(context.destination)
       context.onstatechange = () => {
         if (context.state !== 'running') this.stop()
@@ -132,9 +146,12 @@ export class SequencerPlayer {
     })
   }
 
-  async start(pattern: MusicalPattern, startStep = 0, readRecording?: (id: string, signal: AbortSignal) => Promise<Blob>): Promise<boolean> {
+  async start(pattern: MusicalPattern, startStep = 0, readRecording?: (id: string, signal: AbortSignal) => Promise<Blob>, timeline?: PlaybackTimeline): Promise<boolean> {
     this.stop()
     const generation = this.generation
+    if (timeline && (!Number.isFinite(timeline.startAtMs) || !Number.isFinite(timeline.endAtMs)
+      || timeline.endAtMs <= timeline.startAtMs || timeline.now() >= timeline.endAtMs)) return false
+    this.timeline = timeline ?? null
     this.pattern = pattern
     this.nextStep = ((Math.floor(startStep) % STEP_COUNT) + STEP_COUNT) % STEP_COUNT
     try {
@@ -153,7 +170,10 @@ export class SequencerPlayer {
         this.recordingBuffers = buffers
       }
       this.initialRecordingStep = true
-      this.nextTime = context.currentTime + 0.03
+      if (this.timeline) {
+        if (this.timeline.now() >= this.timeline.endAtMs) { this.stop(); return false }
+        this.alignTimeline()
+      } else this.nextTime = context.currentTime + 0.03
       this.tick()
       this.timer = setInterval(() => this.tick(), 25)
       return true
@@ -164,12 +184,32 @@ export class SequencerPlayer {
     }
   }
 
+  private alignTimeline() {
+    if (!this.context || !this.pattern || !this.timeline) return
+    const serverNow = this.timeline.now()
+    const stepMs = 60_000 / this.pattern.tempo / 4
+    // Join the next common step boundary after resume/decode, not the position
+    // measured before slow recording loads. Do not burst through missed beats.
+    const absoluteStep = Math.max(0, Math.ceil((serverNow + 30 - this.timeline.startAtMs) / stepMs))
+    this.nextStep = absoluteStep % STEP_COUNT
+    this.nextTime = this.context.currentTime + (this.timeline.startAtMs + absoluteStep * stepMs - serverNow) / 1000
+    this.endTime = this.context.currentTime + (this.timeline.endAtMs - serverNow) / 1000
+    this.output?.gain.cancelScheduledValues(this.context.currentTime)
+    this.setVolume(this.volume)
+    this.output?.gain.setValueAtTime(0, this.endTime)
+    this.initialRecordingStep = true
+  }
+
   private tick() {
     if (!this.context || !this.output || !this.noise || !this.pattern) return
     const now = this.context.currentTime
+    if (this.timeline && this.timeline.now() >= this.timeline.endAtMs) { this.stop(); return }
     // Avoid a burst of old beats after a delayed timer or a sleeping device.
-    if (this.nextTime < now) this.nextTime = now + 0.03
-    while (this.nextTime < now + 0.1) {
+    if (this.nextTime < now) {
+      if (this.timeline) this.alignTimeline()
+      else this.nextTime = now + 0.03
+    }
+    while (this.nextTime < Math.min(now + 0.1, this.endTime)) {
       if (this.nextStep === 0 || this.initialRecordingStep) {
         const secondsPerStep = 60 / this.pattern.tempo / 4
         const offset = this.nextStep * secondsPerStep
@@ -213,9 +253,15 @@ export class SequencerPlayer {
 
   stop() {
     this.generation++
+    if (this.context && this.output) {
+      this.output.gain.cancelScheduledValues(this.context.currentTime)
+      this.output.gain.value = 0.45 * this.volume
+    }
     this.recordingRequest?.abort()
     this.recordingRequest = null
     this.recordingBuffers = []
+    this.timeline = null
+    this.endTime = Infinity
     if (this.timer !== null) clearInterval(this.timer)
     this.timer = null
     this.hits.forEach((hit) => hit.cancel())

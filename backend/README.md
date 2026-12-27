@@ -4,6 +4,12 @@ Python 3.14 Azure Functions API for the ChaosComposer multiplayer music game.
 
 See the [shared AI service guide](../docs/ai-infrastructure.md) for the Python contract and Azure OpenAI setup.
 
+New user-submitted prompts require the existing Azure AI chat configuration for
+server-side moderation before acceptance. Checking failures do not admit user
+text; existing deadline fallback prompts still allow recovery. See the
+[prompt moderation guide](../docs/ai-prompt-moderation.md) for policy, error codes,
+tests and the explicitly enabled live smoke/benchmark commands.
+
 ## Run locally on Windows
 
 Install CPython 3.14, Azure Functions Core Tools v4 with Python 3.14 support,

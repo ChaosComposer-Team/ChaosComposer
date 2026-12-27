@@ -252,10 +252,16 @@ def test_deadlines_finish_all_missing_voters_without_ai_and_reveal_stays_locked(
     assert len(visited) == 20
     _, final, _ = call(ending)
     assert final['stage'] == 'finished'
-    assert final['ai_evaluation'] is None and final['results']['ai_evaluation'] is None
+    assert final['ai_evaluation'] is None
+    assert final['results']['ai_evaluation']['status'] == 'not_requested'
+    assert final['results']['ai_evaluation']['winner_ids'] == []
     assert all(row['average'] is None and row['rating_count'] == 0 and row['rank'] is None for row in final['results']['best_tracks'])
     assert execute_reveal(req, code, rooms, chains).status_code == 200
-    assert call(ending)[1] == final
+    repeated = call(ending)[1]
+    for field in ('server_received_at', 'server_time'):
+        assert datetime.fromisoformat(repeated[field]) >= datetime.fromisoformat(final[field])
+    assert {k: v for k, v in repeated.items() if k not in {'server_received_at', 'server_time'}} == {
+        k: v for k, v in final.items() if k not in {'server_received_at', 'server_time'}}
 
 
 def test_exact_unrounded_averages_joint_ranks_and_real_fan_totals(ending):
@@ -301,4 +307,10 @@ def test_complete_authenticated_four_player_ending_with_real_submissions(ending)
     assert final['stage'] == 'finished' and len(final['chains']) == 4
     assert [row['average'] for row in final['results']['best_tracks']] == [5, 4, 3, 2]
     assert sum(row['votes'] for row in final['results']['fan_favourites']) == 16
-    assert ending[3].get_room(ending[0])['endgame']['results'] == final['results']
+    stored = ending[3].get_room(ending[0])['endgame']['results']
+    assert stored['best_tracks'] == final['results']['best_tracks']
+    assert stored['fan_favourites'] == final['results']['fan_favourites']
+    # Human awards are persisted at completion; AI is projected from current
+    # validated records so later results do not require recalculating votes.
+    assert stored['ai_evaluation'] is None
+    assert final['results']['ai_evaluation']['status'] == 'not_requested'
