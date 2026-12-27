@@ -91,6 +91,12 @@ describe('shared musical ceremony', () => {
     expect(screen.getByRole('timer', { name: 'Theories reveal automatically' })).toBeTruthy()
     expect(screen.getByText('Time running out')).toBeTruthy()
     expect(screen.getByLabelText('The prompt you already knew').textContent).toContain('An alien at a disco')
+    setStage('guess_reveal')
+    state.room.round_deadline = new Date(Date.now() + 3_000).toISOString()
+    await sync()
+    expect(screen.getByText('The room’s theories are revealed')).toBeTruthy()
+    expect(screen.getByRole('timer', { name: 'Original prompt reveal' })).toBeTruthy()
+    expect(screen.queryByText('Time running out')).toBeNull()
   })
 
   it('restores the ending through the lobby and releases its old real-time subscription', async () => {

@@ -167,7 +167,7 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
     {visibleError && <div className="ending-error" role="alert">{visibleError}
       <button className="arcade-secondary" onClick={() => refresh.current()}>Retry connection</button></div>}
     <PhaseNotice key={`${state.chain_index}:${stage}:${state.room.round_deadline}`} title={stageNotices[stage][0]}
-      next={stageNotices[stage][1]} deadline={state.room.round_deadline} now={serverNow} />
+      next={stageNotices[stage][1]} deadline={state.room.round_deadline} now={serverNow} warn={stage !== 'guess_reveal'} />
     {stage === 'finished' ? (
       <Awards
         state={state} session={session} apiBaseUrl={apiBaseUrl}
