@@ -90,11 +90,23 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
       {room?.status === 'prompt_submission' && <p role="status">Waiting for all players to submit their starting prompts.</p>}
       {room?.status === 'transitioning' && <LoadingStatus>Preparing the next round…</LoadingStatus>}
       {room?.status === 'composing' && submitted && <section className="assignment round-waiting" aria-labelledby="round-waiting-title">
-        <h1 id="round-waiting-title">Your pattern is in</h1>
-        <LoadingStatus>Pattern submitted. Waiting for the other players.</LoadingStatus>
-        <p>Round {room.current_round} of {room.total_rounds} · {room.submitted_player_ids.length} of {room.players.length} submitted</p>
-        <progress aria-label="Patterns submitted" value={room.submitted_player_ids.length} max={room.players.length} />
-        {secondsLeft !== null && <p>Round time left <Countdown seconds={secondsLeft} label="Time left in this round" /></p>}
+        <div className="round-waiting-header">
+          <div className="round-waiting-status">
+            <LoadingStatus>Pattern submitted. Waiting for the other players.</LoadingStatus>
+          </div>
+          <h1 id="round-waiting-title">Your pattern is in</h1>
+        </div>
+        <div className="round-waiting-progress">
+          <div className="round-waiting-meta">
+            <span>Round {room.current_round} of {room.total_rounds}</span>
+            <strong>{room.submitted_player_ids.length} of {room.players.length} submitted</strong>
+          </div>
+          <progress aria-label="Patterns submitted" value={room.submitted_player_ids.length} max={room.players.length} />
+        </div>
+        {secondsLeft !== null && <div className="round-waiting-timer">
+          <span>Round time left</span>
+          <Countdown seconds={secondsLeft} label="Time left in this round" />
+        </div>}
       </section>}
       {timeUp && !submitted && <p role="status">Time’s up. Waiting for the server to advance.</p>}
       {room?.status === 'composing' && !timeUp && !submitted && !currentAssignment && <LoadingStatus>Loading your turn…</LoadingStatus>}
