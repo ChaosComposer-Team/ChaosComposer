@@ -5,6 +5,7 @@ import type { MusicalPattern } from '../sequencer/pattern'
 import { GameApi, GameApiError } from './api'
 import type { Assignment, PatternSubmission, PlayerSession, SessionState } from './api'
 import Endgame from './Endgame'
+import { Countdown, LoadingStatus } from './PhaseStatus'
 import { endingStages } from './endgameTypes'
 
 interface MusicEditorProps {
@@ -82,13 +83,19 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
         <p>{error}</p>
         <button onClick={() => setRefresh((value) => value + 1)}>Retry connection</button>
       </div>}
-      {!room && <p role="status">Connecting to your room…</p>}
+      {!room && <LoadingStatus>Connecting to your room…</LoadingStatus>}
       {room?.status === 'lobby' && <p role="status">Waiting for the host to start the game.</p>}
       {room?.status === 'prompt_submission' && <p role="status">Waiting for all players to submit their starting prompts.</p>}
-      {room?.status === 'transitioning' && <p role="status">Preparing the next round…</p>}
-      {room?.status === 'composing' && submitted && <p role="status">Pattern submitted. Waiting for the other players.</p>}
+      {room?.status === 'transitioning' && <LoadingStatus>Preparing the next round…</LoadingStatus>}
+      {room?.status === 'composing' && submitted && <section className="assignment round-waiting" aria-labelledby="round-waiting-title">
+        <h1 id="round-waiting-title">Your pattern is in</h1>
+        <LoadingStatus>Pattern submitted. Waiting for the other players.</LoadingStatus>
+        <p>Round {room.current_round} of {room.total_rounds} · {room.submitted_player_ids.length} of {room.players.length} submitted</p>
+        <progress aria-label="Patterns submitted" value={room.submitted_player_ids.length} max={room.players.length} />
+        {secondsLeft !== null && <p>Round time left <Countdown seconds={secondsLeft} label="Time left in this round" /></p>}
+      </section>}
       {timeUp && !submitted && <p role="status">Time’s up. Waiting for the server to advance.</p>}
-      {room?.status === 'composing' && !timeUp && !submitted && !currentAssignment && <p role="status">Loading your turn…</p>}
+      {room?.status === 'composing' && !timeUp && !submitted && !currentAssignment && <LoadingStatus>Loading your turn…</LoadingStatus>}
       {currentAssignment && !submitted && <RoundEditor
         key={`${session.session_code}:${session.player_id}:${currentAssignment.round}:${currentAssignment.chain_id}`}
         session={session} apiBaseUrl={apiBaseUrl} assignment={currentAssignment}
@@ -122,6 +129,7 @@ function RoundEditor({ session, apiBaseUrl, assignment, secondsLeft, timeUp, con
   const request = useRef<AbortController | null>(null)
   const [pattern, setPattern] = useState<MusicalPattern>(() => attempt?.pattern ??
     (assignment.kind === 'pattern' ? assignment.pattern : createPattern()))
+  const [showIntro] = useState(() => assignment.round === 1 && assignment.kind === 'prompt' && !timeUp && !attempt)
 
   useEffect(() => () => request.current?.abort(), [])
 
@@ -168,31 +176,31 @@ function RoundEditor({ session, apiBaseUrl, assignment, secondsLeft, timeUp, con
 
   return (
     <>
-      <section className="assignment turn-assignment" aria-label="Your assignment">
+      <section className={`assignment turn-assignment${showIntro ? ' first-round-prompt' : ''}`} aria-label="Your assignment">
         <div className="turn-heading">
-          <p className="turn-label">{timeUp ? 'Turn ended' : accepted ? 'Submitted' : attempt ? 'Submission pending' : `Your turn · Round ${assignment.round}`}</p>
-          {secondsLeft !== null && !accepted && <span>Time left <span role="timer" aria-label="Time left in this round">
-            {Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, '0')}
-          </span></span>}
+          <p className="turn-label" role="status">{timeUp ? 'Turn ended' : accepted ? 'Submitted' : attempt ? 'Submission pending' : `Your turn · Round ${assignment.round}`}</p>
+          {secondsLeft !== null && !accepted && <span>Time left <Countdown seconds={secondsLeft} label="Time left in this round" /></span>}
         </div>
         <h1>{assignment.kind === 'prompt' ? 'Compose the prompt' : 'Remix the incoming beat'}</h1>
         {assignment.kind === 'prompt' && <p className="assigned-prompt">{assignment.prompt}</p>}
       </section>
-      {!timeUp && !attempt && !accepted && <div className="turn-guide">
+      {!timeUp && !attempt && !accepted && <div className={`turn-guide${showIntro ? ' first-round-guide' : ''}`}>
         <p>Everyone works on their own assignment at the same time. The round moves on when everyone submits or time runs out.</p>
         <p>{assignment.kind === 'prompt'
           ? 'Try the starter beat below, then click an empty square in the Kick row to add a drum hit.'
           : 'Press Play to hear the incoming beat. Then click a square in an instrument row to add or remove a sound.'}
           {' '}One small edit is enough. Choose <strong>Submit pattern</strong> when you’re ready.</p>
       </div>}
-      <BeatSequencer initialPattern={pattern}
-        showStarterBeat={assignment.kind === 'prompt'}
-        onUploadRecording={(blob,signal) => new GameApi(session,apiBaseUrl).uploadRecording(blob,signal)}
-        onReadRecording={(id,signal) => new GameApi(session,apiBaseUrl).getRecording(assignment.chain_id,id,signal)}
-        onGenerateStarter={assignment.kind === 'prompt' ? signal => new GameApi(session,apiBaseUrl).generateStarter(signal) : undefined} locked={Boolean(attempt) || accepted || timeUp}
-        onPatternChange={setPattern}
-        onSubmit={() => void submit()} submitDisabled={connectionError || busy || accepted || timeUp}
-        submitLabel={busy ? 'Submitting…' : accepted ? 'Submitted' : attempt ? 'Retry submission' : 'Submit pattern'} />
+      <div className={showIntro ? 'first-round-sequencer' : undefined}>
+        <BeatSequencer initialPattern={pattern}
+          showStarterBeat={assignment.kind === 'prompt'}
+          onUploadRecording={(blob,signal) => new GameApi(session,apiBaseUrl).uploadRecording(blob,signal)}
+          onReadRecording={(id,signal) => new GameApi(session,apiBaseUrl).getRecording(assignment.chain_id,id,signal)}
+          onGenerateStarter={assignment.kind === 'prompt' ? signal => new GameApi(session,apiBaseUrl).generateStarter(signal) : undefined} locked={Boolean(attempt) || accepted || timeUp}
+          onPatternChange={setPattern}
+          onSubmit={() => void submit()} submitDisabled={connectionError || busy || accepted || timeUp}
+          submitLabel={busy ? 'Submitting…' : accepted ? 'Submitted' : attempt ? 'Retry submission' : 'Submit pattern'} />
+      </div>
       {error && <p className="error" role="alert">{error}</p>}
       {!timeUp && (accepted || attempt) && <p role="status">{accepted
         ? 'Pattern saved. Waiting for the room to advance.'

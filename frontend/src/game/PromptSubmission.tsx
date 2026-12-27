@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Countdown } from './PhaseStatus'
 import type { FormEvent } from 'react'
 import { GameApi, GameApiError } from './api'
 import type { PlayerSession, SessionState } from './api'
@@ -96,9 +97,12 @@ export default function PromptSubmission({ session, room, onState, onInvalidSess
   return (
     <section className="arcade-prompt" aria-labelledby="prompt-heading">
       <h2 id="prompt-heading">Write a musical prompt</h2>
-      <p role="status">{room.prompted_player_ids.length} / {room.players.length} players submitted</p>
-      {seconds !== null && <p className="arcade-prompt-timer" role="timer" aria-label="Time remaining">
-        {seconds > 0 ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} remaining` : 'Time is up. Waiting for the server…'}
+      <p className="phase-status" role="status">Prompt writing is open
+        <span>{room.prompted_player_ids.length} / {room.players.length} players submitted</span>
+      </p>
+      {seconds !== null && <p className="arcade-prompt-timer">
+        {seconds > 0 ? <><Countdown seconds={seconds} label="Time remaining" /> remaining</>
+          : <span role="timer" aria-label="Time remaining">Time is up. Waiting for the server…</span>}
       </p>}
       {accepted ? <div role="status" className="arcade-prompt-confirmation">
         <strong>Prompt submitted!</strong>

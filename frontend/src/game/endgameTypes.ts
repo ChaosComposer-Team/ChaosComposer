@@ -16,7 +16,7 @@ export type MusicVersion = {
 }
 export type RevealedChain = {
   chain_id: string; pattern: MusicalPattern
-  original_prompt?: string; prompt_creator_id?: string
+  original_prompt?: string; prompt_creator_id?: string; known_prompt?: string
   prompt_automatically_generated?: boolean; versions?: MusicVersion[]
 }
 export type Progress = { submitted: number; eligible: number }

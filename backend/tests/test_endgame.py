@@ -115,6 +115,9 @@ def test_listening_projection_and_stable_order(ending):
 
 def test_private_guesses_exclude_owner_and_first_assignee_and_restore(ending):
     enter_guessing(ending)
+    for player in ('p1', 'p4'):
+        _, known, _ = call(ending, player)
+        assert known['chain']['known_prompt'] == 'Prompt 1'
     assert call(ending, 'p1', 'guess', text='Owner knows')[0] == 403
     assert call(ending, 'p4', 'guess', text='First round knows')[0] == 403
     assert call(ending, 'p2', 'guess', text='  Alien party  ')[0] == 200
@@ -122,6 +125,7 @@ def test_private_guesses_exclude_owner_and_first_assignee_and_restore(ending):
     assert own['my_guess'] == 'Alien party'
     assert own['guess_progress'] == {'submitted': 1, 'eligible': 2}
     assert 'guesses' not in own and 'original_prompt' not in own['chain']
+    assert 'known_prompt' not in own['chain']
     _, other, _ = call(ending, 'p3')
     assert other['my_guess'] is None and 'Alien party' not in json.dumps(other)
     version = own['room']['state_version']

@@ -28,12 +28,14 @@ class EndgameCommand(APIModel):
     rating: int | None = Field(default=None, strict=True, ge=1, le=5)
 
 
-def public_chain(game, chain_repo, cid, *, reveal=False):
+def public_chain(game, chain_repo, cid, *, reveal=False, show_known_prompt=False):
     chain = chain_repo.get_chain(game.id, cid)
     if chain is None or not chain.get("versions"):
         raise NotFoundError("Completed musical chain is unavailable.")
     versions = sorted(chain["versions"], key=lambda value: value["round"])
     result = {"chain_id": cid, "pattern": versions[-1]["pattern"]}
+    if show_known_prompt:
+        result["known_prompt"] = chain["original_prompt"]
     if reveal:
         owner = next((pid for pid, chain_id in game.prompt_chain_ids.items() if chain_id == cid), None)
         result.update({
@@ -59,13 +61,19 @@ def project_ending(room_doc, game, chain_repo, player_id):
         return result
     cid = active_chain_id(game)
     track = game.endgame["tracks"][cid]
+    eligible_guessers = guessers(game, cid)
+    can_guess = player_id in eligible_guessers
     result.update({
-        "chain": public_chain(game, chain_repo, cid, reveal=game.phase in {GamePhase.PROMPT_REVEAL, GamePhase.VOTING}),
-        "can_guess": player_id in guessers(game, cid),
+        "chain": public_chain(
+            game, chain_repo, cid,
+            reveal=game.phase in {GamePhase.PROMPT_REVEAL, GamePhase.VOTING},
+            show_known_prompt=game.phase == GamePhase.GUESSING and player_id in game.player_order and not can_guess,
+        ),
+        "can_guess": can_guess,
         "my_guess": track["guesses"].get(player_id),
         "my_favourite": track["favourites"].get(player_id),
         "my_rating": track["ratings"].get(player_id),
-        "guess_progress": {"submitted": len(track["guesses"]), "eligible": len(guessers(game, cid))},
+        "guess_progress": {"submitted": len(track["guesses"]), "eligible": len(eligible_guessers)},
         "voting_progress": voting_progress(game, cid),
         "playback_started_at": track.get("playback_started_at"),
         "ai_evaluation": project_chain_evaluation(game, cid),

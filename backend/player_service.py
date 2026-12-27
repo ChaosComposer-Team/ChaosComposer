@@ -195,6 +195,30 @@ def set_player_ready(
     raise LobbyError(409, "Room changed during readiness update")
 
 
+def kick_player(repository: RoomRepository, session_code: str, host_token: str, target_id: str) -> SessionState:
+    """Remove a guest from the lobby and revoke their room token."""
+    for _ in range(8):
+        stored = repository.get_room(session_code)
+        if stored is None:
+            raise LobbyError(404, "Room not found")
+        host = authenticate_player(stored, host_token)
+        if not host.is_host or target_id == host.player_id:
+            raise LobbyError(403, "Only the host can remove another player")
+        if stored.state.status != GameStatus.lobby:
+            raise LobbyError(409, "Players can only be removed before the game starts")
+        if not any(player.player_id == target_id for player in stored.state.players):
+            raise LobbyError(404, "Player not found")
+        stored.state.players = [player for player in stored.state.players if player.player_id != target_id]
+        stored.token_hashes.pop(target_id, None)
+        stored.state.state_version += 1
+        try:
+            repository.save_if_unchanged(stored)
+            return stored.state
+        except VersionConflict:
+            continue
+    raise LobbyError(409, "Room changed during player removal")
+
+
 def leave_player(
     repository: RoomRepository,
     session_code: str,

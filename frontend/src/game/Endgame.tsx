@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { LoadingStatus, PhaseNotice } from './PhaseStatus'
 import { connectLobbyRealtime } from '../lobby/realtime'
 import type { ChatBridge } from '../lobby/chat'
 import { GameApi, GameApiError } from './api'
@@ -15,6 +16,15 @@ const stageTitles = {
   guess_reveal: 'The room has theories.', prompt_reveal: 'The original inspiration.',
   voting: 'Give out some love.', finished: 'The Chaos Awards',
 }
+
+const stageNotices = {
+  listening: ['Listening is open', 'Guessing opens automatically'],
+  guessing: ['Guessing is open', 'Theories reveal automatically'],
+  guess_reveal: ['The room’s theories are revealed', 'Original prompt reveal'],
+  prompt_reveal: ['The original prompt is revealed', 'Voting opens'],
+  voting: ['Voting is open', 'This vote closes'],
+  finished: ['The results are ready', ''],
+} as const
 
 export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }: {
   session: PlayerSession; apiBaseUrl?: string; onExit?: () => void; onPlayAgain?: () => void; chatBridge?: ChatBridge
@@ -134,7 +144,9 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
     }
   }
 
-  if (!state) return <main className="ending-shell"><p role="status">{hasRestarted ? 'Match restarted. Return to the room to play again.' : 'Setting the stage…'}</p>
+  if (!state) return <main className="ending-shell">{hasRestarted
+    ? <p role="status">Match restarted. Return to the room to play again.</p>
+    : <LoadingStatus>Setting the stage…</LoadingStatus>}
     {hasRestarted && onExit && <button className="arcade-primary" onClick={onExit}>Back to rooms →</button>}
     {error && <div role="alert">{error}<button className="arcade-secondary" onClick={() => refresh.current()}>Retry connection</button></div>}</main>
 
@@ -153,7 +165,8 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
     </header>
     {visibleError && <div className="ending-error" role="alert">{visibleError}
       <button className="arcade-secondary" onClick={() => refresh.current()}>Retry connection</button></div>}
-    <div aria-live="polite" className="ending-announcement">{stageTitles[stage]}</div>
+    <PhaseNotice key={`${state.chain_index}:${stage}:${state.room.round_deadline}`} title={stageNotices[stage][0]}
+      next={stageNotices[stage][1]} deadline={state.room.round_deadline} now={serverNow} />
     {stage === 'finished' ? (
       <Awards
         state={state} session={session} apiBaseUrl={apiBaseUrl}
@@ -220,8 +233,6 @@ function TrackCeremony({ state, session, apiBaseUrl, busy, submit, serverNow, au
         <ChainAIStatus state={state} />
       </div>
     </div>
-    <p className="ending-deadline">{state.room.round_deadline && <>Room advances by {new Date(state.room.round_deadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })} · </>}
-      Progress is shared with everyone.</p>
   </>
 }
 
@@ -237,7 +248,10 @@ function GuessForm({ state, busy, submit }: { state: EndgameState; busy: boolean
   const submitted = Boolean(state.my_guess) || accepted
   return <section className="ending-panel">
     <span className="ending-kicker">FOLLOW YOUR EARS</span><h2>Your secret theory</h2>
-    {!state.can_guess ? <p>You already knew this prompt. Sit back for the surprise, then join the voting.</p>
+    {!state.can_guess ? <div>
+      <p>You already knew this prompt. Join the voting when it opens.</p>
+      {state.chain?.known_prompt && <blockquote aria-label="The prompt you already knew">“{state.chain.known_prompt}”</blockquote>}
+    </div>
       : submitted ? <div role="status"><p className="ending-saved">✓ Guess saved</p><blockquote>“{state.my_guess ?? pendingText}”</blockquote><p>Waiting for the other guesses…</p></div>
         : <form onSubmit={event => {
           event.preventDefault()

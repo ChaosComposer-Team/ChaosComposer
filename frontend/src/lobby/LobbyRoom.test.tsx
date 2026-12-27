@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import LobbyRoom from './LobbyRoom'
 import type { SessionState } from '../game/api'
@@ -32,6 +32,28 @@ beforeEach(() => {
 })
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers() })
+
+it('lets the host confirm a kick and refreshes the roster', async () => {
+  state = { ...state, status: 'lobby' }
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  try {
+    fetchMock.mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/players/p2/kick')) {
+        expect(init?.method).toBe('POST')
+        expect(init?.headers).toMatchObject({ 'X-Player-Token': session.player_token })
+        state = { ...state, state_version: 4, players: state.players.filter(player => player.player_id !== 'p2') }
+      }
+      return new Response(JSON.stringify(state))
+    })
+    render(<LobbyRoom session={session} onExit={vi.fn()} onOpenEditor={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: 'Kick p1' })).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: 'Kick p2' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Kick p2' })).toBeNull())
+    expect(confirm).toHaveBeenCalledWith('Remove p2 from this room?')
+  } finally {
+    confirm.mockRestore()
+  }
+})
 
 it('uses existing realtime refresh, ignores stale state and opens the editor when composing begins', async () => {
   const openEditor = vi.fn()

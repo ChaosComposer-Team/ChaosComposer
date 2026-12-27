@@ -1305,6 +1305,7 @@
   margin-bottom: 11px;
 }
 .arcade-lobby-heading-meta .arcade-lobby-kicker { margin-bottom: 0; }
+.lobby-kick { margin-block-start: 6px; }
 .arcade-lobby-sync {
   display: inline-flex;
   align-items: center;

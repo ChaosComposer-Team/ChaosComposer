@@ -369,3 +369,49 @@ button.clear {
     margin-left: 0;
   }
 }
+.arcade-app > :is(main, .studio),
+.phase-status,
+.round-waiting {
+  animation: phase-enter 220ms ease-out;
+}
+
+.phase-status {
+  display: grid;
+  gap: 6px;
+  padding: 10px 14px;
+  margin-block: 8px;
+  border-inline-start: 3px solid var(--arcade-lilac, #8a54ca);
+  background: var(--studio-panel, var(--arcade-panel, #f0edf8));
+}
+
+.phase-loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.phase-spinner {
+  inline-size: 1em;
+  block-size: 1em;
+  flex: none;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: phase-spin 750ms linear infinite;
+}
+
+.phase-countdown { font-variant-numeric: tabular-nums; font-weight: 700; }
+.phase-countdown.is-urgent,
+.phase-time-warning {
+  color: var(--arcade-coral, #a32938);
+  font-weight: 700;
+}
+.phase-time-warning:not(:empty) { margin-inline-start: 8px; }
+.round-waiting progress { width: min(100%, 25rem); }
+
+@keyframes phase-enter {
+  from { opacity: .6; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes phase-spin { to { transform: rotate(360deg); } }

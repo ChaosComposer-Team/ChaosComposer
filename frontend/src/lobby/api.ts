@@ -152,4 +152,11 @@ export class LobbyApi {
       { token: session.player_token, signal },
     )
   }
+
+  kickPlayer(session: PlayerSession, playerId: string): Promise<LobbyState> {
+    return this.request<LobbyState>(
+      'POST', `/sessions/${normaliseRoomCode(session.session_code)}/players/${encodeURIComponent(playerId)}/kick`,
+      { token: session.player_token },
+    )
+  }
 }

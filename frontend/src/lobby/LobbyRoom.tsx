@@ -7,6 +7,7 @@ import type { ChatBridge } from './chat'
 import PromptSubmission from '../game/PromptSubmission'
 import { clearPendingPrompt } from './session'
 import Endgame from '../game/Endgame'
+import { LoadingStatus } from '../game/PhaseStatus'
 import { endingStages } from '../game/endgameTypes'
 
 const api = new LobbyApi()
@@ -21,7 +22,7 @@ type LobbyRoomProps = {
   chatBridge?: ChatBridge
 }
 
-type Action = 'refresh' | 'ready' | 'leave' | 'start' | null
+type Action = 'refresh' | 'ready' | 'leave' | 'start' | 'kick' | null
 type SyncState = 'connecting' | 'connected' | 'reconnecting' | 'expired'
 
 function messageFrom(error: unknown): string {
@@ -241,6 +242,23 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
     }
   }
 
+  async function kick(playerId: string, name: string) {
+    if (!isLobby || !me?.is_host || action || mutationInFlight.current || invalidSessionRef.current) return
+    if (!window.confirm(`Remove ${name} from this room?`)) return
+    mutationInFlight.current = true
+    setAction('kick')
+    setError('')
+    try {
+      updateRoom(await api.kickPlayer(session, playerId))
+    } catch (cause) {
+      if (cause instanceof LobbyApiError && cause.status === 404) void refreshFromEventRef.current?.()
+      else handleRequestError(cause)
+    } finally {
+      finishMutation()
+      setAction(null)
+    }
+  }
+
   async function copyCode() {
     try {
       await navigator.clipboard.writeText(session.session_code)
@@ -282,7 +300,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
         {copyFeedback && <p className="arcade-lobby-feedback" role="status">{copyFeedback}</p>}
 
         {loading ? (
-          <div className="arcade-lobby-message" role="status">Loading room…</div>
+          <LoadingStatus>Loading room…</LoadingStatus>
         ) : !room || invalidSession ? (
           <div className="arcade-lobby-message">
             <p role="alert">{error || syncError || 'This room is no longer available.'}</p>
@@ -310,6 +328,9 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
                         {player?.is_host && <span className="arcade-player-host">HOST</span>}
                         {player && <span className={player.is_ready ? 'arcade-player-ready' : 'arcade-player-waiting'}>{player.is_ready ? 'READY' : 'NOT READY'}</span>}
                       </div>
+                      {isLobby && me?.is_host && player && player.player_id !== me.player_id &&
+                        <button type="button" className="arcade-secondary lobby-kick" disabled={Boolean(action)}
+                          aria-label={`Kick ${player.name}`} onClick={() => void kick(player.player_id, player.name)}>Kick</button>}
                     </div>
                   </div>
                 ))}
