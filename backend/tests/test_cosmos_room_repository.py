@@ -86,3 +86,27 @@ def test_delete_uses_conditional_write(stored_document):
     assert kwargs["partition_key"] == "K7QX"
     assert kwargs["etag"] == '"revision1"'
     assert kwargs["match_condition"] == MatchConditions.IfNotModified
+
+
+def test_save_preserves_gameplay_fields(stored_document):
+    stored_document["player_order"] = ["p1", "p2", "p3", "p4"]
+    stored_document["host_id"] = "p1"
+    stored_document["prompt_chain_ids"] = {"p1": "chain_1"}
+    stored_document["chain_ids"] = ["chain_1"]
+    stored_document["initial_assignments"] = {"p1": "chain_1"}
+    stored_document["round_started_at"] = "2026-12-27T19:00:00+00:00"
+    container = Mock()
+    container.read_item.return_value = stored_document
+    repo = CosmosRoomRepository(container)
+
+    room = repo.get_room("K7QX")
+    repo.save_if_unchanged(room)
+
+    body = container.replace_item.call_args.kwargs["body"]
+    assert body["player_order"] == ["p1", "p2", "p3", "p4"]
+    assert body["host_id"] == "p1"
+    assert body["prompt_chain_ids"] == {"p1": "chain_1"}
+    assert body["chain_ids"] == ["chain_1"]
+    assert body["initial_assignments"] == {"p1": "chain_1"}
+    assert body["round_started_at"] == "2026-12-27T19:00:00+00:00"
+    assert "_etag" not in body

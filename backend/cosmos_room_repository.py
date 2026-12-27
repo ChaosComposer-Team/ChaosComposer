@@ -46,6 +46,7 @@ class CosmosRoomRepository:
             state=state,
             token_hashes=token_hashes,
             etag=doc["_etag"],
+            raw_doc=doc,
         )
 
 
@@ -66,7 +67,17 @@ class CosmosRoomRepository:
             
 
     def save_if_unchanged(self, room):
+        base = (
+            {
+                k: v
+                for k, v in room.raw_doc.items()
+                if k not in {"_etag", "_rid", "_self", "_attachments", "_ts"}
+            }
+            if isinstance(room.raw_doc, dict)
+            else {}
+        )
         body = {
+            **base,
             "id": "room",
             "roomId": room.state.session_code,
             "type": "room",
