@@ -14,6 +14,7 @@
     "AZURE_OPENAI_CHAT_DEPLOYMENT": "",
     "AZURE_OPENAI_EMBEDDING_DEPLOYMENT": "",
     "AZURE_OPENAI_MANAGED_IDENTITY_CLIENT_ID": "",
-    "AzureSignalRConnectionString": ""
+    "AzureSignalRConnectionString": "",
+    "AI_EVALUATION_QUEUE_ENABLED": "1"
   }
 }

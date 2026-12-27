@@ -15,6 +15,15 @@
       "maxConcurrentRequests": 100,
       "maxOutstandingRequests": 200,
       "dynamicThrottlesEnabled": true
+    },
+
+    "queues": {
+      "maxPollingInterval": "00:00:05",
+      "visibilityTimeout": "00:00:15",
+      "batchSize": 4,
+      "maxDequeueCount": 5,
+      "newBatchThreshold": 2,
+      "messageEncoding": "base64"
     }
   },
   "extensionBundle": {
