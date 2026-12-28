@@ -42,6 +42,7 @@ export default function BeatSequencer({
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [starter, setStarter] = useState<MusicalPattern | null>(null)
+  const [starterError, setStarterError] = useState('')
   const [generating, setGenerating] = useState(false)
   const generator = useRef<AbortController | null>(null)
   const [importing, setImporting] = useState(false)
@@ -153,6 +154,7 @@ export default function BeatSequencer({
     generator.current = controller
     setGenerating(true)
     setStarter(null)
+    setStarterError('')
     setError('')
     try {
       const next = await onGenerateStarter(AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]))
@@ -160,7 +162,15 @@ export default function BeatSequencer({
       if (patternRef.current === original) applyStarter(next)
       else setStarter(next)
     } catch (cause) {
-      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Generation failed.')
+      if (!controller.signal.aborted) {
+        const isRateLimit = typeof cause === 'object' && cause !== null && 'status' in cause && cause.status === 429
+        const retryAfter = isRateLimit && 'retryAfter' in cause && typeof cause.retryAfter === 'number'
+          ? cause.retryAfter : undefined
+        const text = isRateLimit
+          ? `You're clicking too rapidly — please wait ${retryAfter ? `${retryAfter}s` : 'a moment'} before generating another starter.`
+          : cause instanceof Error ? cause.message : 'Generation failed.'
+        setStarterError(text)
+      }
     } finally {
       if (generator.current === controller) {
         generator.current = null
@@ -284,7 +294,8 @@ export default function BeatSequencer({
             <span className="starter-btn-text">{generating ? 'Generating…' : starter ? 'Regenerate starter' : 'Generate AI starter'}</span>
           </span>
         </button>
-        {!starter && <span className="starter-hint">The generated starter replaces the current pattern.</span>}
+        {!starter && !starterError && <span className="starter-hint">The generated starter replaces the current pattern.</span>}
+        {starterError && <p className="error starter-error" role="alert">{starterError}</p>}
         {starter && <div className="transport">
           <span>Starter ready. Your pattern changed while it was generating.</span>
           <button disabled={locked || generating || importing} onClick={() => applyStarter(starter)}>Replace with starter</button>

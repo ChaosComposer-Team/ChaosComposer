@@ -68,11 +68,13 @@ export interface PromptSuggestions {
 export class GameApiError extends Error {
   readonly status: number
   readonly code?: string
+  readonly retryAfter?: number
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(message: string, status: number, code?: string, retryAfter?: number) {
     super(message)
     this.status = status
     this.code = code
+    this.retryAfter = retryAfter
   }
 }
 
@@ -108,7 +110,10 @@ export class GameApi {
         if (typeof error.detail === 'string') detail = error.detail
         if (typeof error.code === 'string') code = error.code
       } catch { /* An upstream service may return an HTML error page. */ }
-      throw new GameApiError(detail, response.status, code)
+      const rawRetry = response.headers.get('Retry-After')
+      const parsedRetry = rawRetry ? Number(rawRetry) : NaN
+      const retryAfter = Number.isFinite(parsedRetry) && parsedRetry > 0 ? Math.ceil(parsedRetry) : undefined
+      throw new GameApiError(detail, response.status, code, retryAfter)
     }
     return response.json()
   }

@@ -61,7 +61,10 @@ export default function PromptIdeas({ session, draft, disabled, onUse, onInvalid
       if (controller.signal.aborted) return
       const status = cause instanceof GameApiError ? cause.status : 0
       if (status === 401 || status === 404) { onInvalidSession(); return }
-      setError(status === 422 ? 'That guidance cannot be used. Change it and try again.'
+      const retryAfter = cause instanceof GameApiError ? cause.retryAfter : undefined
+      setError(status === 429
+        ? `You're clicking too rapidly — please wait ${retryAfter ? `${retryAfter}s` : 'a moment'} before asking for more ideas.`
+        : status === 422 ? 'That guidance cannot be used. Change it and try again.'
         : status === 409 ? 'Prompt ideas are no longer available for this round.'
         : 'Could not get ideas. Try again, or write your own prompt.')
     } finally {

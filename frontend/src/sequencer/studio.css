@@ -461,6 +461,13 @@
   font-size: .875rem;
 }
 
+.studio .starter-error {
+  margin: 0;
+  color: var(--studio-error);
+  font-size: .875rem;
+  font-weight: 600;
+}
+
 .studio .transport {
   gap: 8px 16px;
   margin: 12px 0;
