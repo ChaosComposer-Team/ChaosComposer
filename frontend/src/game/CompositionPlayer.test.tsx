@@ -75,7 +75,7 @@ it('keeps historical replay local and has no shared HTTP side effects',async()=>
   const network=vi.fn();vi.stubGlobal('fetch',network)
   try {
     render(<CompositionPlayer pattern={pattern}/>)
-    fireEvent.click(screen.getByRole('button',{name:/Replay locally/}));await act(async()=>{})
+    fireEvent.click(screen.getByRole('button',{name:/Enable audio/}));await act(async()=>{})
     expect(engine.start).toHaveBeenLastCalledWith(pattern,0)
     fireEvent.change(screen.getByRole('slider',{name:'Playback volume'}),{target:{value:'0.25'}})
     expect(engine.volume).toHaveBeenLastCalledWith(0.25)

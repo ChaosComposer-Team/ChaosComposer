@@ -85,7 +85,7 @@ describe('shared musical ceremony', () => {
     expect(screen.getByText('Listening is open')).toBeTruthy()
     setStage('guessing')
     state.can_guess = false
-    state.chain = { ...state.chain!, known_prompt: 'An alien at a disco' }
+    state.chain = { ...state.chain!, known_prompt: 'An alien at a disco', known_prompt_role: 'author' }
     state.room.round_started_at = new Date(Date.now() - 225_000).toISOString()
     state.room.round_deadline = new Date(Date.now() + 15_000).toISOString()
     await sync()
@@ -94,7 +94,7 @@ describe('shared musical ceremony', () => {
     expect(screen.getByRole('timer', { name: 'Time left in this stage' }).textContent).toBe('00:15')
     expect(screen.getByText('Theories reveal when time runs out')).toBeTruthy()
     expect(screen.getByText('Time running out')).toBeTruthy()
-    expect(screen.getByLabelText('The prompt you already knew').textContent).toContain('An alien at a disco')
+    expect(screen.getByLabelText('The prompt you already knew').textContent).toBe('This was your prompt:“An alien at a disco”')
     setStage('guess_reveal')
     state.room.round_deadline = new Date(Date.now() + 3_000).toISOString()
     await sync()
@@ -139,7 +139,7 @@ describe('shared musical ceremony', () => {
     expect(screen.queryByText('Automatic fallback prompt')).toBeNull()
   })
 
-  it('plays actual saved data, pauses, replays and disposes on leaving', async () => {
+  it('plays actual saved data, pauses and disposes on leaving', async () => {
     const view = await open()
     expect(screen.getByText('TRACK 01 / 04')).toBeTruthy()
     expect(screen.queryByText('An alien at a disco')).toBeNull()
@@ -148,9 +148,7 @@ describe('shared musical ceremony', () => {
     expect(audio.start).toHaveBeenLastCalledWith(pattern, 0)
     fireEvent.click(screen.getByRole('button', { name: /Pause/ }))
     expect(audio.stop).toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: /Replay/ }))
-    await act(async () => {})
-    expect(audio.start).toHaveBeenLastCalledWith(pattern, 0)
+    expect(screen.queryByRole('button', { name: /Replay/ })).toBeNull()
     expect(screen.getByRole('progressbar', { name: 'Audio progress' })).toBeTruthy()
     view.unmount(); expect(audio.dispose).toHaveBeenCalled(); expect(realtime.stop).toHaveBeenCalled()
   })
@@ -226,11 +224,11 @@ describe('shared musical ceremony', () => {
 
   it('plays an attributed historical version without sending shared state mutations', async () => {
     setStage('prompt_reveal'); reveal(); revealPrompt(); await open()
-    fireEvent.click(screen.getByRole('button', { name: /ROUND 2.*Paul/ }))
-    fireEvent.click(screen.getByRole('button', { name: /Replay/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Version 2, Paul/ }))
+    fireEvent.click(screen.getByRole('button', { name: /play/i }))
     await act(async () => {})
     expect(audio.start).toHaveBeenLastCalledWith(state.chain!.versions![1].pattern, 0)
-    expect(screen.getByRole('region', { name: 'Round 2 · Paul' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Version 2 · Paul' })).toBeTruthy()
     expect(commands).toHaveLength(0)
   })
 
@@ -244,10 +242,9 @@ describe('shared musical ceremony', () => {
     expect(screen.getByText('✓ Favourite guess saved')).toBeTruthy()
     expect(screen.queryByText('✓ Composition rating saved')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '4 stars' }))
-    expect(screen.getByText('4 of 5 stars selected')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '4 stars' }).getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: 'Submit music rating' }))
     await act(async () => {})
-    expect(screen.getByText('All your votes are in. Waiting for the room…')).toBeTruthy()
     expect(commands.map(command => command.action)).toEqual(['favourite', 'rating'])
     cleanup(); await open()
     expect(screen.getByText('✓ Favourite guess saved')).toBeTruthy()
@@ -295,8 +292,9 @@ describe('shared musical ceremony', () => {
     }
     await open()
     expect(screen.getByRole('heading', { name: 'The Chaos Awards' })).toBeTruthy()
-    expect(screen.getByText('Unrated')).toBeTruthy()
-    expect(screen.getByText('5 favourite-guess votes')).toBeTruthy()
+    expect(screen.getByText(/Unrated/)).toBeTruthy()
+    expect(screen.getByText('5 votes')).toBeTruthy()
+    expect(screen.queryByLabelText('Player completion status')).toBeNull()
     expect(screen.getByText('Master Guesser')).toBeTruthy()
     expect(screen.getByText('AI evaluation not requested.')).toBeTruthy()
     expect(screen.getAllByText('#1').length).toBeGreaterThan(2)
@@ -347,34 +345,33 @@ describe('AI results from the authoritative endgame response', () => {
     reveal(); completedScores(); setStage('guess_reveal')
     await open()
     expect(screen.getByText('“Aliens at a rave”')).toBeTruthy()
-    expect(screen.queryByText(/AI similarity score:/)).toBeNull()
+    expect(screen.queryByText(/84\.1%/)).toBeNull()
     expect(screen.queryByText(/Measured text cosine/)).toBeNull()
     expect(screen.queryByText('An alien at a disco')).toBeNull()
-    expect(screen.queryByLabelText('AI guess evaluation')).toBeNull()
   })
 
   it('displays stored scores, classifications and explanations after prompt reveal and restores them on refresh', async () => {
     reveal(); revealPrompt(); completedScores(); setStage('prompt_reveal')
     const view = await open()
-    expect(screen.getByText('AI similarity score: 84.1%')).toBeTruthy()
+    expect(screen.getByText('84.1%')).toBeTruthy()
     expect(screen.getByText('very close')).toBeTruthy()
-    expect(screen.getByText('Measured text cosine 0.84134.')).toBeTruthy()
-    expect(screen.getByText('Paul')).toBeTruthy()
+    expect(screen.getByText('Measured text cosine 0.84134.').closest('details')?.open).toBe(false)
+    expect(screen.queryByText(/not probabilities of correctness/)).toBeNull()
+    expect(screen.getAllByText('Paul').length).toBeGreaterThan(0)
     view.unmount()
     await open()
-    expect(screen.getByText('AI similarity score: 84.1%')).toBeTruthy()
+    expect(screen.getByText('84.1%')).toBeTruthy()
   })
 
   it('receives asynchronous AI completion through the existing real-time refresh', async () => {
     reveal(); revealPrompt(); setStage('prompt_reveal')
     state.ai_evaluation = { status: 'processing', scoring_version: null, results: [] }
     await open()
-    expect(screen.getByText('AI similarity scores are processing…')).toBeTruthy()
-    expect(screen.getByLabelText('AI guess evaluation').getAttribute('aria-busy')).toBe('true')
+    expect(screen.getAllByText('AI is scoring…')).toHaveLength(2)
     completedScores(); state.room.state_version++
     await sync()
-    expect(screen.getByText('AI similarity score: 84.1%')).toBeTruthy()
-    expect(screen.queryByText('AI similarity scores are processing…')).toBeNull()
+    expect(screen.getByText('84.1%')).toBeTruthy()
+    expect(screen.queryByText('AI is scoring…')).toBeNull()
   })
 
   it('recovers completed results through polling when SignalR is unavailable', async () => {
@@ -383,7 +380,7 @@ describe('AI results from the authoritative endgame response', () => {
     await open()
     completedScores(); state.room.state_version++
     await act(async () => vi.advanceTimersByTimeAsync(2000))
-    expect(screen.getByText('AI similarity score: 84.1%')).toBeTruthy()
+    expect(screen.getByText('84.1%')).toBeTruthy()
   })
 
   it('keeps voting usable during unavailable AI without displaying zero scores', async () => {
@@ -391,7 +388,7 @@ describe('AI results from the authoritative endgame response', () => {
     state.ai_evaluation = { status: 'failed', scoring_version: null, results: [] }
     state.favourite_targets = ['p3']
     await open()
-    expect(screen.getByText('AI evaluation unavailable. Voting stays open.')).toBeTruthy()
+    expect(screen.getAllByText('No AI score')).toHaveLength(2)
     expect(screen.queryByText(/0\.0%/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /5 stars/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Submit music rating' }))
@@ -415,13 +412,14 @@ describe('AI results from the authoritative endgame response', () => {
   it('displays backend Master Guesser ties, coverage and incomplete participation separately from human awards', async () => {
     awards()
     await open()
-    expect(screen.getByText('Paul & Adrian share Master Guesser!')).toBeTruthy()
-    expect(screen.getAllByText('AI similarity score: 81.23%')).toHaveLength(2)
-    expect(screen.getAllByText('2 evaluated · 2 eligible chains')).toHaveLength(2)
-    expect(screen.getByText('Incomplete participation')).toBeTruthy()
-    expect(screen.getByText('Not evaluated')).toBeTruthy()
+    const master = screen.getByRole('region', { name: 'Master Guesser' })
+    expect(Array.from(master.querySelectorAll('.is-winner strong')).map(item => item.textContent)).toEqual(['Paul', 'Adrian'])
+    expect(screen.getAllByText('81.2%')).toHaveLength(2)
+    expect(screen.getByText('Missed a guess')).toBeTruthy()
+    expect(screen.getByText('Not scored')).toBeTruthy()
+    expect(screen.getByText(/came closest to the real prompts/)).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Fan Favourite' })).toBeTruthy()
-    expect(screen.getByText('2 favourite-guess votes')).toBeTruthy()
+    expect(screen.getByText('2 votes')).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Best Track' })).toBeTruthy()
   })
 
@@ -429,10 +427,10 @@ describe('AI results from the authoritative endgame response', () => {
     awards(status)
     await open()
     const messages = {
-      partial: 'Partial results — no winner declared.', pending: 'AI rankings are processing…', unavailable: 'AI results unavailable.',
+      partial: 'Partial results — no winner declared.', pending: 'AI is still scoring the guesses…', unavailable: 'AI results unavailable.',
     }
     expect(screen.getByText(messages[status])).toBeTruthy()
-    expect(screen.queryByText(/wins Master Guesser|share Master Guesser/)).toBeNull()
+    expect(document.querySelector('.is-master .is-winner')).toBeNull()
   })
 })
 
@@ -474,4 +472,117 @@ it('renders Game Abandoned screen when fewer than 3 players remain', async () =>
   expect(screen.getByRole('heading', { name: 'Game Abandoned' })).toBeTruthy()
   expect(screen.getByText('This match was abandoned.')).toBeTruthy()
   expect(screen.queryByText('Setting the stage…')).toBeNull()
+})
+
+describe('host pause', () => {
+  it('lets the host hold the timer, and freezes it for everyone else without a button', async () => {
+    vi.useFakeTimers()
+    setStage('guessing')
+    state.room.round_deadline = new Date(Date.now() + 90_000).toISOString()
+    const view = render(<Endgame session={{ ...session, player_id: 'p1' }} />)
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: /Pause timer for everyone/ }))
+    await act(async () => {})
+    expect(commands.at(-1)).toEqual({ action: 'pause', fields: { paused: true } })
+    view.unmount()
+
+    state.room.paused_at = new Date(Date.now()).toISOString()
+    state.room.state_version++
+    await open()
+    await act(async () => vi.advanceTimersByTimeAsync(20_000))
+    expect(screen.getByRole('timer').textContent).toBe('01:30')
+    expect(screen.getByText('The host paused the game')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /timer for everyone/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /Submit guess/ })).toBeTruthy()
+  })
+
+  it('stops shared listening while paused and joins the moved timeline afterwards', async () => {
+    const start = Date.now()
+    state.playback_started_at = new Date(start).toISOString()
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: /Enable audio/ }))
+    await act(async () => {})
+    audio.stop.mockClear()
+    state.room.paused_at = new Date().toISOString(); state.room.state_version++
+    await sync()
+    expect(audio.stop).toHaveBeenCalled()
+    state.room.paused_at = null; state.playback_started_at = new Date(start + 60_000).toISOString(); state.room.state_version++
+    await sync()
+    expect(audio.start).toHaveBeenLastCalledWith(expect.anything(), 0, undefined, expect.objectContaining({ startAtMs: start + 60_000 }))
+  })
+})
+
+describe('awards show', () => {
+  const host = { ...session, player_id: 'p1' }
+  function finishedShow(slide = 0, auto = false) {
+    revealPrompt()
+    state.chains = [{ ...state.chain!, chain_id: 'chain_1' }]
+    state.chain = undefined
+    setStage('finished')
+    state.awards_show = { slide, auto, started_at: new Date().toISOString(), slides: 4, seconds: 9 }
+    state.results = {
+      best_tracks: [{ chain_id: 'chain_1', average: 4.5, rating_count: 4, rating_total: 18, rank: 1 }],
+      fan_favourites: [{ player_id: 'p2', votes: 3, rank: 1, most_popular_guess: { chain_id: 'chain_1', text: 'Aliens at a rave', votes: 3 } }],
+      ai_evaluation: { status: 'completed', winner_ids: ['p3'], rankings: [
+        { player_id: 'p3', average_similarity: 81.25, evaluated_guesses: 2, submitted_guesses: 2, eligible_chains: 2, award_eligible: true, rank: 1 }] },
+    }
+  }
+
+  it('reveals one award at a time for the room and never puts later winners in the page', async () => {
+    finishedShow()
+    await open()
+    expect(screen.getByRole('heading', { name: 'That’s a wrap!' })).toBeTruthy()
+    expect(document.body.textContent).not.toContain('Adrian')
+    expect(screen.queryByRole('button', { name: /First award|Autoplay/ })).toBeNull()
+    state.awards_show!.slide = 1; state.room.state_version++
+    state.awards_show = { ...state.awards_show! }
+    await sync()
+    expect(screen.getByRole('heading', { name: 'Fan Favourite' })).toBeTruthy()
+    expect(screen.getByText('The player whose guesses got the most votes.')).toBeTruthy()
+    expect(screen.getByText('“Aliens at a rave”')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('Adrian')
+  })
+
+  it('gives the host buttons and arrow keys, and ends on the final results', async () => {
+    finishedShow(2)
+    render(<Endgame session={host} />)
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: 'Next award →' }))
+    await act(async () => {})
+    expect(commands.at(-1)).toEqual({ action: 'awards', fields: { chain_id: 'chain_1', expected_stage: 'finished', slide: 3, auto: false } })
+    fireEvent.keyDown(window, { key: 'ArrowLeft' })
+    await act(async () => {})
+    expect(commands.at(-1)?.fields.slide).toBe(1)
+    fireEvent.click(screen.getByRole('button', { name: /Autoplay/ }))
+    await act(async () => {})
+    expect(commands.at(-1)?.fields).toMatchObject({ slide: 2, auto: true })
+    state.awards_show = { ...state.awards_show!, slide: 4 }; state.room.state_version++
+    await sync()
+    expect(screen.getByRole('heading', { name: 'The Chaos Awards' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Replay awards/ })).toBeTruthy()
+  })
+
+  it('moves by itself on the shared clock and goes straight to the results after a late refresh', async () => {
+    vi.useFakeTimers()
+    finishedShow(1, true)
+    const view = await open()
+    expect(screen.getByRole('heading', { name: 'Fan Favourite' })).toBeTruthy()
+    await act(async () => vi.advanceTimersByTimeAsync(9300))
+    expect(screen.getByRole('heading', { name: 'Master Guesser' })).toBeTruthy()
+    await act(async () => vi.advanceTimersByTimeAsync(18_000))
+    expect(screen.getByRole('region', { name: 'Listen to every track' })).toBeTruthy()
+    view.unmount()
+    await open()
+    expect(screen.queryByRole('heading', { name: 'That’s a wrap!' })).toBeNull()
+    expect(screen.getByRole('region', { name: 'Listen to every track' })).toBeTruthy()
+  })
+
+  it('lets a player leave the show early, but a replay is for everyone again', async () => {
+    finishedShow(1)
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to results' }))
+    expect(screen.getByRole('region', { name: 'Listen to every track' })).toBeTruthy()
+    for (const slide of [2, 4, 0]) { state.awards_show = { ...state.awards_show!, slide }; state.room.state_version++; await sync() }
+    expect(screen.getByRole('heading', { name: 'That’s a wrap!' })).toBeTruthy()
+  })
 })

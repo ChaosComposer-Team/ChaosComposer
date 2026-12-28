@@ -87,10 +87,10 @@
 }
 
 .gameplay-with-sidebar {
-  width: min(100%, 1480px);
+  width: min(100%, 1880px);
   margin: 0 auto;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 264px;
+  grid-template-columns: minmax(0, 1fr) 312px;
   gap: 24px;
   align-items: start;
 }
@@ -100,12 +100,12 @@
 }
 
 .player-status-sidebar {
-  width: 264px;
-  flex: 0 0 264px;
+  width: 312px;
+  flex: 0 0 312px;
   background: var(--arcade-panel, #132344);
   border: 2px solid var(--arcade-outline, #41638e);
   box-shadow: 5px 5px 0 var(--arcade-shadow, #020916);
-  padding: 16px;
+  padding: 14px;
   display: grid;
   gap: 14px;
   align-self: start;
@@ -118,10 +118,10 @@
   gap: 8px;
 }
 
-.player-status-sidebar-head h2 {
+.player-status-sidebar .player-status-sidebar-head h2 {
   margin: 0;
   font-family: var(--pixel-font, 'Press Start 2P', monospace);
-  font-size: 10px;
+  font-size: 14px;
   line-height: 1.4;
   color: var(--arcade-lime, #ddfa75);
 }
@@ -192,10 +192,11 @@
 }
 
 .player-status-chip {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   text-align: center;
-  padding: 3px 2px;
+  white-space: nowrap;
+  padding: 4px 0;
   border: 1px solid #2c456b;
   color: var(--arcade-muted, #c7d4ea);
   background: #0f1c33;
@@ -226,8 +227,8 @@
 }
 
 .ending-shell.gameplay-with-sidebar {
-  width: min(100%, 1480px);
-  padding: 20px clamp(24px, 3.2vw, 56px) 40px;
+  width: min(100%, 1880px);
+  padding: 16px clamp(18px, 2vw, 40px) 40px;
 }
 
 @media (max-width: 1180px) {

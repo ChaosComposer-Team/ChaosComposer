@@ -7,8 +7,8 @@ export function LoadingStatus({ children }: { children: string }) {
 }
 
 /** What is happening now and what comes next. RoundTimer shows how long it takes. */
-export function PhaseNotice({ title, next, deadline, now = Date.now }: {
-  title: string; next: string; deadline?: string | null; now?: () => number
+export function PhaseNotice({ title, next, deadline, paused = false, now = Date.now }: {
+  title: string; next: string; deadline?: string | null; paused?: boolean; now?: () => number
 }) {
   const end = Date.parse(deadline ?? '')
   const [over, setOver] = useState(() => now() >= end)
@@ -18,7 +18,7 @@ export function PhaseNotice({ title, next, deadline, now = Date.now }: {
     return () => window.clearInterval(timer)
   }, [end, now])
   return <section className="phase-status" aria-label="Room phase">
-    <strong role="status">{title}</strong>
-    {!Number.isFinite(end) ? null : over ? <LoadingStatus>Waiting for the room to advance…</LoadingStatus> : <div>{next}</div>}
+    <strong role="status">{paused ? 'The host paused the game' : title}</strong>
+    {paused ? <div>The timer will carry on from here</div> : !Number.isFinite(end) ? null : over ? <LoadingStatus>Waiting for the room to advance…</LoadingStatus> : <div>{next}</div>}
   </section>
 }
