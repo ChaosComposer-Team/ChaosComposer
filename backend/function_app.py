@@ -127,7 +127,8 @@ def documented_responses(model: type[BaseModel], success: int = 200, errors: tup
         200: "Successful response", 201: "Created", 401: "Missing or invalid player token",
         403: "Caller is not permitted to perform this action", 404: "Room not found",
         409: "State, round, assignment or duplicate-request conflict",
-        422: "Invalid request data", 503: "Dependency temporarily unavailable",
+        422: "Invalid request data", 429: "Too many requests",
+        503: "Dependency temporarily unavailable",
     }
     result: dict[int | Literal["default"], Any] = {success: {"description": descriptions[success], "content": {
         "application/json": {"schema": inline_schema(model)}}}}
