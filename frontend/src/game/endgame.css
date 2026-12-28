@@ -1,5 +1,15 @@
 .ending-shell { width: min(1320px, 100%); margin: 0 auto; padding: 20px clamp(18px, 3vw, 44px) 40px; color: var(--arcade-ink); }
 .ending-heading { margin-bottom: 28px; }
+.ending-heading-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 24px; }
+.ending-heading-row > :first-child { flex: 1; min-width: 0; }
+.ending-shell .phase-status { display: flex; flex-wrap: wrap; gap: 2px 18px; }
+@media (max-width: 760px) {
+  /* The title keeps the full width, below the timer. */
+  .ending-heading-row { position: relative; }
+  .ending-heading-row > .round-timer { position: absolute; top: 0; right: 0; }
+  .ending-heading-row .ending-eyebrow { display: block; min-height: 44px; padding-right: 136px; }
+  .ending-eyebrow > span { display: block; }
+}
 .ending-eyebrow { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; color: var(--arcade-lime); font: 11px/1.8 var(--pixel-font); }
 .ending-sync { color: var(--arcade-muted); font: 14px/1.8 var(--ui-font); }
 .ending-heading h1 { font: 400 clamp(22px, 2.6vw, 32px)/1.4 var(--pixel-font); letter-spacing: -1px; margin: 12px 0 18px; }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { LoadingStatus, PhaseNotice } from './PhaseStatus'
+import { RoundTimer } from './RoundTimer'
 import { connectLobbyRealtime } from '../lobby/realtime'
 import type { ChatBridge } from '../lobby/chat'
 import { GameApi, GameApiError } from './api'
@@ -8,6 +9,8 @@ import type { EndgameCommand, EndgameState, Progress, RevealedChain } from './en
 import CompositionPlayer from './CompositionPlayer'
 import type { AudioPreferences } from './CompositionPlayer'
 import { PlaybackClock } from './playbackClock'
+import { ChainExplorer } from './reveal/ChainExplorer'
+import { RevealTheatre } from './reveal/RevealTheatre'
 import { ChainAIStatus, GuessAIScore, MasterGuesser } from './EndgameAI'
 import PlayerStatusSidebar from './PlayerStatusSidebar'
 import './endgame.css'
@@ -20,11 +23,11 @@ const stageTitles = {
 }
 
 const stageNotices = {
-  listening: ['Listening is open', 'Guessing opens automatically'],
-  guessing: ['Guessing is open', 'Theories reveal automatically'],
-  guess_reveal: ['The room’s theories are revealed', 'Original prompt reveal'],
-  prompt_reveal: ['The original prompt is revealed', 'Voting opens'],
-  voting: ['Voting is open', 'This vote closes'],
+  listening: ['Listening is open', 'Guessing opens next'],
+  guessing: ['Guessing is open', 'Theories reveal when time runs out'],
+  guess_reveal: ['The room’s theories are revealed', 'Next: how this track came to be'],
+  prompt_reveal: ['The original prompt is revealed', 'Voting opens next'],
+  voting: ['Voting is open', 'The vote closes when time runs out'],
   finished: ['The results are ready', ''],
 } as const
 
@@ -54,6 +57,7 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
     return true
   }, [session.session_code])
   const refresh = useRef<() => void>(() => {})
+  const requestState = useCallback(() => refresh.current(), [])
   const mutation = useRef<AbortController | null>(null)
 
   useEffect(() => {
@@ -179,6 +183,8 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
     </div>}</main>
 
   const stage = currentStage!
+  // The prompt arrives with the finale of the shared musical reveal.
+  const evolving = Boolean(state.reveal) && stage === 'prompt_reveal' && !state.chain?.original_prompt
   const endedEarly = Boolean(state.ended_early || state.room.ended_early)
   const abandonReason = state.abandon_reason ?? state.room.abandon_reason
   const isHost = Boolean(state.room.players.find(player => player.player_id === session.player_id)?.is_host)
@@ -192,9 +198,11 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
       </div>
     </div>}
     <header className="ending-heading">
-      <div className="ending-eyebrow"><span>{stage === 'finished' ? (endedEarly ? 'MATCH STOPPED' : 'EVERY NOTE LED HERE') : `TRACK ${String(state.chain_index + 1).padStart(2, '0')} / ${String(state.chain_count).padStart(2, '0')}`}</span>
+      <div className="ending-heading-row"><div><div className="ending-eyebrow"><span>{stage === 'finished' ? (endedEarly ? 'MATCH STOPPED' : 'EVERY NOTE LED HERE') : `TRACK ${String(state.chain_index + 1).padStart(2, '0')} / ${String(state.chain_count).padStart(2, '0')}`}</span>
         <span className="ending-sync" role="status">● {error ? 'Disconnected · retrying' : connected ? 'Connected' : connectionStatus} · Room {session.session_code}</span></div>
-      <h1 key={stage} className="ending-stage-title" tabIndex={-1}>{endedEarly && stage === 'finished' ? (abandonReason === 'not_enough_players' ? 'Game Abandoned' : 'Game Ended Early') : stageTitles[stage]}</h1>
+      <h1 key={`${stage}:${evolving}`} className="ending-stage-title" tabIndex={-1}>{endedEarly && stage === 'finished' ? (abandonReason === 'not_enough_players' ? 'Game Abandoned' : 'Game Ended Early') : evolving ? 'One loop, many hands.' : stageTitles[stage]}</h1></div>
+        {stage !== 'finished' && <RoundTimer startedAt={state.room.round_started_at} deadline={state.room.round_deadline} now={serverNow}
+          label="Time left in this stage" warn={stage === 'guessing' || stage === 'voting'} />}</div>
       {stage !== 'finished' && <ol className="ending-steps" aria-label="Track stages">
         {(['listening', 'guessing', 'guess_reveal', 'prompt_reveal', 'voting'] as const).map((stepStage, index) =>
           <li key={stepStage} aria-current={stage === stepStage ? 'step' : undefined}>
@@ -203,8 +211,8 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
     </header>
     {visibleError && <div className="ending-error" role="alert">{visibleError}
       <button className="arcade-secondary" onClick={() => refresh.current()}>Retry connection</button></div>}
-    <PhaseNotice key={`${state.chain_index}:${stage}:${state.room.round_deadline}`} title={stageNotices[stage][0]}
-      next={stageNotices[stage][1]} deadline={state.room.round_deadline} now={serverNow} warn={stage !== 'guess_reveal' && stage !== 'prompt_reveal'} />
+    <PhaseNotice key={`${state.chain_index}:${stage}:${state.room.round_deadline}`} title={evolving ? 'The musical evolution is playing' : stageNotices[stage][0]}
+      next={evolving ? 'The original prompt comes last' : stageNotices[stage][1]} deadline={state.room.round_deadline} now={serverNow} />
     {stage === 'finished' ? (
       endedEarly ? (
         <section className="ending-panel" role="status">
@@ -228,7 +236,7 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
         />
       )
     ) : state.chain &&
-      <TrackCeremony key={`${state.match_id ?? session.session_code}:${state.chain.chain_id}`} state={state} session={session} apiBaseUrl={apiBaseUrl} busy={busy} submit={submit}
+      <TrackCeremony key={`${state.match_id ?? session.session_code}:${state.chain.chain_id}`} state={state} session={session} apiBaseUrl={apiBaseUrl} busy={busy} submit={submit} refresh={requestState}
         serverNow={serverNow} audioPreferences={audioPreferences} onAudioPreferences={setAudioPreferences} />}
     </div>
     <PlayerStatusSidebar
@@ -250,31 +258,36 @@ function promptCredit(chain: RevealedChain | undefined, room: EndgameState['room
 
 type Submit = (action: string, fields?: Partial<EndgameCommand>) => Promise<boolean>
 
-function TrackCeremony({ state, session, apiBaseUrl, busy, submit, serverNow, audioPreferences, onAudioPreferences }: {
-  state: EndgameState; session: PlayerSession; apiBaseUrl?: string; busy: boolean; submit: Submit
+function TrackCeremony({ state, session, apiBaseUrl, busy, submit, refresh, serverNow, audioPreferences, onAudioPreferences }: {
+  state: EndgameState; session: PlayerSession; apiBaseUrl?: string; busy: boolean; submit: Submit; refresh: () => void
   serverNow: () => number; audioPreferences: AudioPreferences; onAudioPreferences: (preferences: AudioPreferences) => void
 }) {
   const chain = state.chain!
-  const [versionId, setVersionId] = useState<string | null>(null)
-  const selected = chain.versions?.find(version => version.version_id === versionId)
   const me = state.room.players.find(player => player.player_id === session.player_id)
   const showPrompt = state.stage === 'prompt_reveal' || state.stage === 'voting'
   const owner = state.room.players.find(player => player.player_id === chain.prompt_creator_id)
+
+  const credit = state.room.game_mode === 'ai_secret' ? promptCredit(chain, state.room)
+    : chain.prompt_automatically_generated ? 'Automatic fallback prompt' : `Dreamed up by ${owner?.name ?? 'a room player'}`
+
+  if (state.reveal && state.stage === 'prompt_reveal') return <RevealTheatre state={state} session={session} apiBaseUrl={apiBaseUrl} busy={busy} submit={submit}
+    serverNow={serverNow} audioPreferences={audioPreferences} onAudioPreferences={onAudioPreferences} refresh={refresh}
+    promptCredit={credit} />
 
   return <>
     {showPrompt && <section className="ending-prompt prompt-card" key={chain.chain_id} aria-label="Original prompt">
       <span className="prompt-card-label">THE ORIGINAL PROMPT</span>
       <h2 className="prompt-card-quote">“{chain.original_prompt}”</h2>
-      <p>{state.room.game_mode === 'ai_secret' ? promptCredit(chain, state.room)
-        : chain.prompt_automatically_generated ? 'Automatic fallback prompt' : `Dreamed up by ${owner?.name ?? 'a room player'}`}</p>
+      <p>{credit}</p>
     </section>}
     <div className={`ending-track-layout ${state.stage === 'listening' ? 'is-listening' : ''}`}>
       <div>
-        <CompositionPlayer pattern={selected?.pattern ?? chain.pattern} session={session} chainId={chain.chain_id} apiBaseUrl={apiBaseUrl}
-          label={selected ? `Round ${selected.round} · ${selected.player_name}` : 'Final composition'}
-          matchId={state.match_id} serverNow={serverNow} audioPreferences={audioPreferences} onAudioPreferences={onAudioPreferences}
-          sharedStart={state.stage === 'listening' ? state.playback_started_at : null}
-          sharedEnd={state.stage === 'listening' ? state.room.round_deadline : null} />
+        {showPrompt ? <ChainExplorer state={state} chain={chain} session={session} apiBaseUrl={apiBaseUrl}
+          serverNow={serverNow} audioPreferences={audioPreferences} onAudioPreferences={onAudioPreferences} />
+          : <CompositionPlayer pattern={chain.pattern} session={session} chainId={chain.chain_id} apiBaseUrl={apiBaseUrl}
+            matchId={state.match_id} serverNow={serverNow} audioPreferences={audioPreferences} onAudioPreferences={onAudioPreferences}
+            sharedStart={state.stage === 'listening' ? state.playback_started_at : null}
+            sharedEnd={state.stage === 'listening' ? state.room.round_deadline : null} />}
         {state.stage === 'listening' && <section className="ending-listening-note">
           <p>One idea. A room full of remixes. What do you hear?</p>
           {me?.is_host ? <div className="ending-actions">
@@ -282,15 +295,6 @@ function TrackCeremony({ state, session, apiBaseUrl, busy, submit, serverNow, au
             <button className="arcade-primary" disabled={busy} onClick={() => void submit('advance')}>Start guessing →</button>
           </div> : <p className="ending-muted">The host will start guessing, or the room will advance automatically.</p>}
           <p className="ending-muted">Enable audio above to join shared playback. Replay whenever you like.</p>
-        </section>}
-        {showPrompt && <section className="ending-history" aria-label="Musical transformation history">
-          <h2>The musical journey</h2>
-          <div>{chain.versions?.map((version, index, versions) => <button key={version.version_id}
-            className={`ending-version ${index === versions.length - 1 ? 'is-final' : ''}`}
-            aria-pressed={versionId === version.version_id} onClick={() => setVersionId(version.version_id)}>
-            <span>ROUND {version.round}{index === versions.length - 1 ? ' · FINAL' : ''}</span>
-            <strong>▶ {version.player_name}</strong>{version.automatically_generated && <small>Automatic carry-forward</small>}
-          </button>)}</div>
         </section>}
       </div>
       <div className="ending-participation">
@@ -428,7 +432,7 @@ function Awards({ state, session, apiBaseUrl, isHost, busy, onPlayAgain, onExit 
         <span className="ending-podium-creator">{promptCredit(findChain(row.chain_id), state.room)}</span>
         <span>▶ Listen</span>
       </button>)}</div> : <p>No submitted ratings. Every track is still here to enjoy.</p>}
-      {selected && <CompositionPlayer key={selected.chain_id} pattern={selected.pattern} session={session} chainId={selected.chain_id} apiBaseUrl={apiBaseUrl} label={selected.original_prompt} />}
+      {selected && <ChainExplorer key={selected.chain_id} state={state} chain={selected} session={session} apiBaseUrl={apiBaseUrl} finalLabel={selected.original_prompt} />}
       <h3>Every track, every contributor</h3>
       <div className="ending-track-rankings">{rankings.map(row => {
         const chain = findChain(row.chain_id)

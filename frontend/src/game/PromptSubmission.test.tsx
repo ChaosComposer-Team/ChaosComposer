@@ -172,9 +172,9 @@ describe('prompt submission', () => {
     vi.useFakeTimers()
     room.round_deadline = new Date(Date.now() + 2000).toISOString()
     render(<Harness />)
-    expect(screen.getByRole('timer').textContent).toContain('0:02')
+    expect(screen.queryByText(/Time is up/)).toBeNull()
     await act(async () => vi.advanceTimersByTimeAsync(2000))
-    expect(screen.getByRole('timer').textContent).toContain('Time is up')
+    expect(screen.getByText(/Time is up/).getAttribute('role')).toBe('status')
     expect(fetchMock).not.toHaveBeenCalled()
   })
 

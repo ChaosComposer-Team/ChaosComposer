@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { Countdown } from './PhaseStatus'
 import type { FormEvent } from 'react'
 import { GameApi, GameApiError } from './api'
 import type { PlayerSession, SessionState } from './api'
@@ -13,24 +12,27 @@ type Props = {
   room: SessionState
   onState: (state: SessionState) => void
   onInvalidSession: () => void
+  now?: () => number
 }
 
-export default function PromptSubmission({ session, room, onState, onInvalidSession }: Props) {
+export default function PromptSubmission({ session, room, onState, onInvalidSession, now = Date.now }: Props) {
   const [pending, setPending] = useState(() => readPendingPrompt(session))
   const [text, setText] = useState(pending)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [now, setNow] = useState(Date.now)
+  const [time, setTime] = useState(now)
   const request = useRef<AbortController | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const accepted = room.prompted_player_ids.includes(session.player_id)
   const length = Array.from(text.trim()).length
-  const seconds = room.round_deadline ? Math.max(0, Math.ceil((Date.parse(room.round_deadline) - now) / 1000)) : null
+  const timeUp = Boolean(room.round_deadline) && time >= Date.parse(room.round_deadline!)
 
   useEffect(() => {
-    const interval = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => { window.clearInterval(interval); request.current?.abort() }
-  }, [])
+    const interval = window.setInterval(() => setTime(now()), 250)
+    return () => window.clearInterval(interval)
+  }, [now])
+
+  useEffect(() => () => request.current?.abort(), [])
 
   useEffect(() => {
     if (accepted) clearPendingPrompt(session)
@@ -107,10 +109,7 @@ export default function PromptSubmission({ session, room, onState, onInvalidSess
       <p className="phase-status" role="status">Prompt writing is open
         <span>{room.prompted_player_ids.length} / {room.players.length} players submitted</span>
       </p>
-      {seconds !== null && <p className="arcade-prompt-timer">
-        {seconds > 0 ? <><Countdown seconds={seconds} label="Time remaining" /> remaining</>
-          : <span role="timer" aria-label="Time remaining">Time is up. Waiting for the server…</span>}
-      </p>}
+      {timeUp && <p className="arcade-prompt-timer" role="status">Time is up. Waiting for the server…</p>}
       {accepted ? <div role="status" className="arcade-prompt-confirmation">
         <strong>Prompt submitted!</strong>
         <p>Waiting for the other players. The music editor will open automatically.</p>

@@ -6,7 +6,9 @@ import type { MusicalPattern } from '../sequencer/pattern'
 import { GameApi, GameApiError } from './api'
 import type { Assignment, PatternSubmission, PlayerSession, SessionState } from './api'
 import Endgame from './Endgame'
-import { Countdown, LoadingStatus } from './PhaseStatus'
+import { LoadingStatus } from './PhaseStatus'
+import { RoundTimer } from './RoundTimer'
+import { useServerClock } from './useServerClock'
 import PlayerStatusSidebar from './PlayerStatusSidebar'
 import { endingStages } from './endgameTypes'
 import './prompt-card.css'
@@ -25,13 +27,14 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
   const [assignment, setAssignment] = useState<Assignment | null>(null)
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
-  const [now, setNow] = useState(Date.now)
+  const clock = useServerClock()
+  const [now, setNow] = useState(clock.now)
   const loadedAssignment = useRef<{ session: PlayerSession; apiBaseUrl?: string; round: number } | null>(null)
 
   useEffect(() => {
-    const interval = window.setInterval(() => setNow(Date.now()), 1000)
+    const interval = window.setInterval(() => setNow(clock.now()), 250)
     return () => window.clearInterval(interval)
-  }, [])
+  }, [clock])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -42,8 +45,10 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
     async function sync() {
       try {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])
+        const sentAt = performance.now()
         const state = await api.getSession(signal)
         if (controller.signal.aborted) return
+        clock.observe(state, sentAt)
         setRoom((previous) => !previous || state.state_version >= previous.state_version ? state : previous)
         if (endingStages.includes(state.status)) { onEnding?.(); return }
         // The assignment is fixed for this player within a round.
@@ -72,7 +77,7 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
       controller.abort()
       clearTimeout(timer)
     }
-  }, [session, apiBaseUrl, refresh, onEnding])
+  }, [session, apiBaseUrl, refresh, onEnding, clock])
 
   const submitted = room?.submitted_player_ids.includes(session.player_id)
   const currentAssignment = room?.status === 'composing' && assignment?.round === room.current_round ? assignment : null
@@ -91,6 +96,8 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
         <strong>Room {session.session_code}</strong>
         {room && <span>Round {room.current_round} of {room.total_rounds}</span>}
         {room?.status === 'composing' && <span>{room.submitted_player_ids.length} of {room.players.length} submitted</span>}
+        {room?.status === 'composing' && <RoundTimer startedAt={room.round_started_at} deadline={room.round_deadline} now={clock.now}
+          label="Time left in this round" />}
       </section>
       {error && <div className="connection-error" role="alert">
         <p>{error}</p>
@@ -114,10 +121,6 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
           </div>
           <progress aria-label="Patterns submitted" value={room.submitted_player_ids.length} max={room.players.length} />
         </div>
-        {secondsLeft !== null && <div className="round-waiting-timer">
-          <span>Round time left</span>
-          <Countdown seconds={secondsLeft} label="Time left in this round" />
-        </div>}
       </section>}
       {timeUp && !submitted && <p role="status">Time’s up. Waiting for the server to advance.</p>}
       {room?.status === 'composing' && !timeUp && !submitted && !currentAssignment && <LoadingStatus>Loading your turn…</LoadingStatus>}
@@ -272,7 +275,6 @@ function RoundEditor({ session, apiBaseUrl, assignment, challengeTheme, secondsL
         aria-label="Overall prompt theme">
         <div className="turn-heading">
           <p className="turn-label" role="status">{`Round ${assignment.round} theme`}</p>
-          {secondsLeft !== null && !accepted && <span>Time left <Countdown seconds={secondsLeft} label="Time left in this round" /></span>}
         </div>
         <h1 className="prompt-card-label first-round-theme-kicker">The overall prompt theme</h1>
         <p className="prompt-card-quote first-round-theme-quote">{challengeTheme}</p>
@@ -282,7 +284,6 @@ function RoundEditor({ session, apiBaseUrl, assignment, challengeTheme, secondsL
         aria-label="Your assignment">
         <div className="turn-heading">
           <p className="turn-label" role="status">{timeUp ? 'Turn ended' : accepted ? 'Submitted' : attempt ? 'Submission pending' : `Your turn · Round ${assignment.round}`}</p>
-          {secondsLeft !== null && !accepted && <span>Time left <Countdown seconds={secondsLeft} label="Time left in this round" /></span>}
         </div>
         {assignment.kind === 'prompt' ? <>
           <h1 className="prompt-card-label">Compose the prompt</h1>

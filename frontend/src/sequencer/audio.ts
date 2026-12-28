@@ -133,6 +133,11 @@ export class SequencerPlayer {
     return this.context
   }
 
+  // Load sounds before a shared start. The audio context may still be waiting for a click.
+  async prepare(): Promise<void> {
+    await this.samples.preload(this.getAudioContext())
+  }
+
   async preview(instrument: Instrument, pitch?: number): Promise<void> {
     const generation = this.generation
     const context = this.getAudioContext()
