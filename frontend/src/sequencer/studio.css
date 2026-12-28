@@ -12,7 +12,7 @@
 }
 
 .studio-app .arcade-header {
-  width: min(100%, 1440px);
+  width: min(100%, 1880px);
   min-height: 64px;
   height: auto;
   margin: 0 auto;
@@ -75,7 +75,7 @@
 .studio-app .arcade-nav button.arcade-nav-active { color: var(--arcade-lilac); }
 
 .studio {
-  width: min(100%, 1440px);
+  width: min(100%, 1880px);
   margin-inline: auto;
   padding: 24px clamp(12px, 3vw, 40px) 48px;
   color: var(--studio-ink);

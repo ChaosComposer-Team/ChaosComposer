@@ -8,6 +8,7 @@ import { useGridStroke } from './useGridStroke'
 import {
   createPattern, INSTRUMENTS, isValidTempo, MAX_TEMPO, MIN_TEMPO,
   parsePattern, serializePattern, STEP_COUNT, toggleStep, upgradePattern,
+  MAX_NOTES,
 } from './pattern'
 import type { MusicalPattern } from './pattern'
 import type { Instrument } from './pattern'
@@ -55,7 +56,7 @@ export default function BeatSequencer({
     const previews = new Set<Instrument>()
     for (const { row, step } of cells) {
       const track = next.tracks.find(candidate => candidate.instrument === row)
-      if (track && track.steps[step] !== active && (!active || (track.notes?.length ?? 0) < 128)) {
+      if (track && track.steps[step] !== active && (!active || (track.notes?.length ?? 0) < MAX_NOTES)) {
         next = toggleStep(next, track.instrument, step)
         if (active) previews.add(track.instrument)
       }
@@ -252,7 +253,7 @@ export default function BeatSequencer({
     setImporting(true)
     setMessage('')
     try {
-      if (file.size > 128 * 1024) throw new Error('Choose a pattern JSON file smaller than 128 KB.')
+      if (file.size > 512 * 1024) throw new Error('Choose a pattern JSON file smaller than 512 KB.')
       loadPattern(await file.text(), `Loaded ${file.name}.`)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The file could not be read.')
