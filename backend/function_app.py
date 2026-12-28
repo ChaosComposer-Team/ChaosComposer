@@ -14,7 +14,7 @@ from models import (
     ErrorResponse, CreateSessionRequest, JoinSessionRequest, SessionCreated,
     PlayerCredentials, SessionState, ReadyRequest, StartGameRequest,
     SubmitPromptRequest, AssignmentResponse, SubmitPatternRequest,
-    AdvanceRoundRequest, RevealResponse, PlayAgainRequest,
+    AdvanceRoundRequest, RevealResponse, PauseRequest, PlayAgainRequest,
     SessionStatus, PromptSuggestionsRequest, PromptSuggestionsResponse,
 )
 from typing import Any, Literal
@@ -55,6 +55,7 @@ from gameplay_service import (
     get_room_repository as get_gameplay_room_repository,
     execute_start_game,
     execute_advance_round,
+    execute_pause,
     execute_end_game,
     execute_submit_prompt,
     handle_player_left_gameplay,
@@ -266,7 +267,7 @@ def get_session(req: func.HttpRequest) -> func.HttpResponse:
         body = current.model_copy(update={"server_time": datetime.now(timezone.utc)}).model_dump_json()
         return func.HttpResponse(body, mimetype="application/json")
 
-    expired = state.round_deadline is not None and state.round_deadline <= now
+    expired = state.paused_at is None and state.round_deadline is not None and state.round_deadline <= now
     if state.status == "transitioning" or (state.status in {"prompt_submission", "composing"} | {p.value for p in ENDGAME_PHASES} and expired):
         try:
             room_repo = get_gameplay_room_repository()
@@ -304,7 +305,7 @@ def get_endgame(req: func.HttpRequest) -> func.HttpResponse:
 @app.route(route='sessions/{session_code}/endgame/{action}', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
 @openapi(
     summary='Submit guess, favourite or rating; control shared listening and the musical reveal',
-    description='Actions: guess (text), favourite (target_player_id), rating (integer 1–5), advance (host listening completion), play (host shared start), reveal_next (host; reveal_index is the current reveal stage), reveal_skip (host; go to voting). Each request includes chain_id and expected_stage. Exact submission retries succeed; changed duplicates conflict. Missing voters expire on server deadlines.',
+    description='Actions: guess (text), favourite (target_player_id), rating (integer 1–5), advance (host listening completion), play (host shared start), reveal_next (host; reveal_index is the current reveal stage), reveal_skip (host; go to voting), awards (host; slide and auto of the awards show). Each request includes chain_id and expected_stage. Exact submission retries succeed; changed duplicates conflict. Missing voters expire on server deadlines.',
     route='/api/sessions/{session_code}/endgame/{action}', method='post', parameters=PLAYER_TOKEN,
     requests=EndgameCommand,
     responses={200: {'description': 'Updated stage-filtered EndgameState'},
@@ -653,6 +654,29 @@ def advance_round(req: func.HttpRequest) -> func.HttpResponse:
     if not ROOM_CODE_PATTERN.fullmatch(session_code):
         return json_error("not_found", "Room not found.", 404)
     return execute_advance_round(
+        req=req,
+        session_code=session_code,
+        signalr_out=GameNotifications(),
+        room_repo=get_gameplay_room_repository(),
+        chain_repo=get_chain_repository(),
+    )
+
+
+@app.route(route='sessions/{session_code}/pause', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
+@openapi(
+    summary='Pause or resume the timer (host only)',
+    description='Holds the countdown of any timed stage, including the shared reveal. Contributions are still accepted. The stage changes only after resuming, or when the host advances the game. Repeating a request is safe.',
+    route='/api/sessions/{session_code}/pause', method='post',
+    parameters=PLAYER_TOKEN,
+    requests=PauseRequest,
+    responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422, 503)),
+    tags=['game'],
+)
+def pause_session(req: func.HttpRequest) -> func.HttpResponse:
+    session_code = normalize_room_code(req.route_params.get("session_code", ""))
+    if not ROOM_CODE_PATTERN.fullmatch(session_code):
+        return json_error("not_found", "Room not found.", 404)
+    return execute_pause(
         req=req,
         session_code=session_code,
         signalr_out=GameNotifications(),

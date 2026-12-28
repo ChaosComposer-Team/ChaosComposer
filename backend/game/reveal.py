@@ -5,23 +5,20 @@ the server clock. No client message or per-stage write is needed to move on. Onl
 host's "next" command changes the schedule.
 """
 from datetime import datetime, timedelta
+from math import ceil
 
 INTRO_SECONDS = 4.0
 # Time for a handover animation, fetching the new version and preparing its sounds.
 HANDOVER_SECONDS = 2.2
 FINALE_SECONDS = 16.0
-FINAL_VERSION_SECONDS = 8.0
-
-
-def _version_seconds(count: int) -> float:
-    """Shorter turns for longer chains keep the whole reveal bounded."""
-    return 6.0 if count <= 4 else 5.0 if count <= 6 else 4.0
+# Every version loops for at least this long, so that its commentary can be read.
+VERSION_SECONDS = 8.0
 
 
 def _play_seconds(tempo: float, target: float) -> float:
-    """Whole bars nearest to the target. A pattern is always one 4/4 bar."""
+    """The fewest whole bars that last at least the target. A pattern is always one 4/4 bar."""
     bar = 240 / tempo
-    return max(1, round(target / bar)) * bar
+    return ceil(target / bar - 1e-6) * bar
 
 
 def build_reveal(tempos: list[float], now: datetime) -> dict:
@@ -40,9 +37,7 @@ def build_reveal(tempos: list[float], now: datetime) -> dict:
 
     add("intro", None, 0, INTRO_SECONDS)
     for number, tempo in enumerate(tempos, 1):
-        last = number == len(tempos)
-        add("version", number, HANDOVER_SECONDS,
-            _play_seconds(tempo, FINAL_VERSION_SECONDS if last else _version_seconds(len(tempos))))
+        add("version", number, HANDOVER_SECONDS, _play_seconds(tempo, VERSION_SECONDS))
     add("finale", len(tempos), HANDOVER_SECONDS, _play_seconds(tempos[-1], FINALE_SECONDS))
     return {"schema_version": 1, "revision": 1, "stages": stages}
 
@@ -75,4 +70,19 @@ def skip_stage(reveal: dict, now: datetime) -> dict | None:
         for key in ("start_at", "play_at", "end_at"):
             if stage[key]:
                 stage[key] = (datetime.fromisoformat(stage[key]) + shift).isoformat()
+    return {**reveal, "revision": reveal["revision"] + 1, "stages": stages}
+
+
+def shift_reveal(reveal: dict, paused_at: datetime, length: timedelta) -> dict:
+    """Continue after a pause at the same place in the current stage.
+
+    The current stage keeps its start time, which decides the commentary that the room
+    has already seen.
+    """
+    index = current_stage(reveal, paused_at)
+    stages = [dict(stage) for stage in reveal["stages"]]
+    for position, stage in enumerate(stages[index:]):
+        for key in ("play_at", "end_at") if position == 0 else ("start_at", "play_at", "end_at"):
+            if stage[key]:
+                stage[key] = (datetime.fromisoformat(stage[key]) + length).isoformat()
     return {**reveal, "revision": reveal["revision"] + 1, "stages": stages}

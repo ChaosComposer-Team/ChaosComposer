@@ -40,11 +40,13 @@ def test_schedule_is_contiguous_plays_whole_bars_and_is_bounded(tempos):
         bars = seconds(stage, "play_at") / (240 / tempo)
         assert bars == pytest.approx(round(bars), abs=1e-4) and round(bars) >= 1
         assert seconds(stage, "start_at", "play_at") >= 2
-    assert (reveal_deadline(reveal) - START).total_seconds() <= 150
+        assert seconds(stage, "play_at") >= 8 - 1e-4  # Time to read the commentary.
+        assert seconds(stage, "play_at") < (24 if stage["kind"] == "finale" else 16)
+    assert (reveal_deadline(reveal) - START).total_seconds() <= 180
 
 
 def test_typical_three_player_chain_stays_short():
-    assert 40 <= (reveal_deadline(build_reveal([120] * 3, START)) - START).total_seconds() <= 55
+    assert 45 <= (reveal_deadline(build_reveal([120] * 3, START)) - START).total_seconds() <= 60
 
 
 def test_current_stage_follows_the_clock_only():
@@ -75,13 +77,13 @@ PATTERNS = [
 ]
 COMMENTARY = EvolutionCommentary.model_validate({
     "stages": [
-        {"version": 1, "commentary": "P1 plants a kick on every beat.", "musical_change": "Four even kicks.", "evidence": ["v1.start"]},
-        {"version": 2, "commentary": "P2 adds a clap that answers back.", "musical_change": "A clap joins on the second beat.", "evidence": ["v2.enter.clap"]},
-        {"version": 3, "commentary": "P3 removes the kick and takes the scenic route.", "musical_change": "The kick makes way for a bass note.", "evidence": ["v3.exit.kick"]},
-        {"version": 4, "commentary": "P4 holds the bass a little longer. Bold.", "musical_change": "The bass note is stretched.", "evidence": ["v4.length.bass"]},
+        {"version": 1, "summary": "Planted a kick on every beat", "commentary": "P1 plants a kick on every beat.", "musical_change": "Four even kicks.", "evidence": ["v1.start"]},
+        {"version": 2, "summary": "Added a clap", "commentary": "P2 adds a clap that answers back.", "musical_change": "A clap joins on the second beat.", "evidence": ["v2.enter.clap"]},
+        {"version": 3, "summary": "Removed the kick", "commentary": "P3 removes the kick and takes the scenic route.", "musical_change": "The kick makes way for a bass note.", "evidence": ["v3.exit.kick"]},
+        {"version": 4, "summary": "Stretched the bass", "commentary": "P4 holds the bass a little longer. Bold.", "musical_change": "The bass note is stretched.", "evidence": ["v4.length.bass"]},
     ],
     "story": {
-        "tagline": "The clap that outlived the kick", "journey": "P1 marched. P2 added a clap. P3 removed the kick. P4 stretched the bass.",
+        "tagline": "The clap that outlived the kick",
         "turning_point_version": 3, "turning_point": "P3 removes the kick.", "survivor": "Nothing from version 1 is left.",
         "feel": "It feels like a march that sat down.",
         "evidence": ["overall.turning_point"],
@@ -335,7 +337,10 @@ def test_ready_commentary_is_revealed_stage_by_stage_with_names(played):
     assert "scenic" not in json.dumps(first)
     finale = played.call(now=played.at(5))[1]["chain"]["evolution"]
     assert finale["status"] == "ready" and finale["story"]["source"] == "ai"
-    assert finale["story"]["journey"].startswith(f"{names[0]} marched. {names[1]} added a clap.")
+    assert finale["story"]["turning_point"] == f"{names[2]} removes the kick."
+    versions = played.call(now=played.at(5))[1]["chain"]["versions"]
+    assert [version["evolution"]["summary"] for version in versions] == [
+        "Planted a kick on every beat", "Added a clap", "Removed the kick", "Stretched the bass"]
 
 
 def test_late_commentary_waits_for_a_shared_boundary(played):

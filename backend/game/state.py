@@ -36,6 +36,8 @@ class GameState:
     state_version: int = 0
     round_started_at: datetime | None = None
     round_deadline: datetime | None = None
+    # Set while the host holds the timer. See game/pause.py.
+    paused_at: datetime | None = None
     endgame: dict = field(default_factory=dict)
     game_number: int = 1
 

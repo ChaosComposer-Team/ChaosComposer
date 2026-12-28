@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 
+from .pause import resume_game
 from .reveal import build_reveal, current_stage, reveal_deadline, skip_stage
 from .state import GamePhase, GameState
 
@@ -15,6 +16,9 @@ STAGE_SECONDS = {
     GamePhase.VOTING: 240,
 }
 PLAYBACK_LEAD_SECONDS = 1
+# The awards show before the final results: numbers, Fan Favourite, Master Guesser, Best Track.
+AWARD_SLIDES = 4
+AWARD_SLIDE_SECONDS = 9
 
 
 def enter_stage(game: GameState, phase: GamePhase, now: datetime) -> None:
@@ -51,6 +55,7 @@ def set_reveal_tempos(game: GameState, tempos: dict[str, list[float]]) -> None:
 
 def advance_reveal(game: GameState, stage_index: int, now: datetime) -> bool:
     """Host "next". A repeated or late command names an old stage and changes nothing."""
+    resume_game(game, now)  # "Next" also ends a pause.
     reveal = active_reveal(game)
     if reveal is None or current_stage(reveal, now) != stage_index:
         return False
@@ -168,10 +173,23 @@ def calculate_results(game: GameState) -> dict:
     return {"best_tracks": tracks, "fan_favourites": fans, "ai_evaluation": None}
 
 
+def set_awards_show(game: GameState, slide: int, auto: bool, now: datetime) -> None:
+    """Shared position in the awards show. `AWARD_SLIDES` itself means the final results.
+
+    With `auto`, every browser derives the current slide from `started_at` and the server clock.
+    """
+    game.endgame["show"] = {"slide": slide, "auto": auto, "started_at": now.isoformat()}
+    game.state_version += 1
+
+
 def progress_ending(game: GameState, now: datetime, *, host_advance: bool = False) -> bool:
     """One effective transition per saved revision; deadlines are server timestamps."""
     if game.phase not in ENDGAME_PHASES:
         return False
+    if game.paused_at:
+        if not host_advance:
+            return False
+        resume_game(game, now)
     expired = game.round_deadline is not None and now >= game.round_deadline
     cid = active_chain_id(game)
     track = game.endgame["tracks"][cid]
@@ -198,7 +216,7 @@ def progress_ending(game: GameState, now: datetime, *, host_advance: bool = Fals
                 game.round_started_at = None
                 game.endgame["completed_at"] = now.isoformat()
                 game.endgame["results"] = calculate_results(game)
-                game.state_version += 1
+                set_awards_show(game, 0, False, now)
                 return True
     if next_phase:
         enter_stage(game, next_phase, now)
