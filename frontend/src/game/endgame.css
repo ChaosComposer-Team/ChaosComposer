@@ -62,9 +62,12 @@
 .ending-progress { display: grid; gap: 8px; margin-top: 20px; font-size: 13px; color: var(--arcade-muted); }
 .ending-saved { color: var(--arcade-lime); font-weight: 800; }
 .ending-guess-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 14px; }
-.ending-guess-card { padding: 16px; border: 2px solid #8a79ad; background: #302744; animation: ending-pop .3s ease-out both; overflow-wrap: anywhere; }
+.ending-guess-card { position: relative; display: flex; flex-direction: column; padding: 16px; border: 2px solid #8a79ad; background: #302744; animation: ending-pop .3s ease-out both; overflow-wrap: anywhere; }
 .ending-guess-card blockquote { font-size: 19px; line-height: 1.4; font-weight: 600; margin: 12px 0 0; }
-.ending-guess-card > button { display: block; width: calc(100% + 32px); margin: -16px -16px 0; padding: 16px 16px 4px; border: 0; background: none; color: inherit; text-align: left; font-size: inherit; }
+.ending-guess-card > button { display: flex; flex-direction: column; flex: 1 0 auto; width: calc(100% + 32px); margin: -16px -16px 0; padding: 16px 16px 12px; border: 0; background: none; color: inherit; text-align: left; font-size: inherit; }
+.ending-guess-card > button::after { content: ''; position: absolute; inset: 0; z-index: 0; }
+.ending-guess-card > button:disabled::after { pointer-events: none; }
+.ending-guess-card .ending-ai-score { position: relative; z-index: 1; }
 .ending-guess-card:has(> button:enabled:hover) { background: #443858; }
 .ending-guess-card.is-own { border-style: dashed; background: #262138; }
 .ending-guess-card.is-selected { border-color: var(--arcade-lime); box-shadow: inset 0 0 0 2px var(--arcade-lime); }
