@@ -86,6 +86,7 @@ export function RevealTheatre({ state, session, apiBaseUrl, busy, submit, server
   return <section className={`reveal is-${stage.kind} ${isLast ? 'is-last' : ''}`} aria-label="Musical evolution">
     <Rail stages={reveal.stages} current={current} state={state} />
     <div className="reveal-stage">
+      <div className={`reveal-stage-backdrop is-${stage.kind}`} key={`backdrop-${stage.index}`} aria-hidden="true" />
       {stage.kind === 'intro' ? <div className="reveal-intro">
         <span className="ending-kicker">Track {state.chain_index + 1} of {state.chain_count}</span>
         <h2>How did we get here?</h2>
@@ -98,7 +99,7 @@ export function RevealTheatre({ state, session, apiBaseUrl, busy, submit, server
           <h2 className="prompt-card-quote">“{chain.original_prompt}”</h2>
           <p>{promptCredit}</p>
         </div>}
-        <div className="reveal-columns">
+        <div className="reveal-columns" key={finale ? 'finale' : `stage-${stage.index}`}>
           <div className="reveal-score">
             <header>
               <strong>{finale ? 'The final version' : version ? `Version ${versions.indexOf(version) + 1}` : 'Next version'}</strong>

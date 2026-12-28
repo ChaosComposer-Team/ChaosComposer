@@ -21,9 +21,9 @@
 .round-timer [role=timer] { white-space: nowrap; font: 800 28px/1 var(--ui-font, system-ui); font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .round-timer.is-low [role=timer] { animation: round-timer-beat 1s ease-in-out infinite; }
 .round-timer-warning { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-/* Composing header. The first-round card covers the page, so the timer stays above it. */
+/* Composing header. Kept behind the first-round prompt card until docking completes. */
 .round-status:has(.round-timer) { align-items: center; }
-.round-status > .game-timer { z-index: 12; margin-left: auto; }
+.round-status > .game-timer { margin-left: auto; }
 .arcade-legacy .round-status .round-timer, .round-status .round-timer { padding: 0; border: 0; background: none; color: var(--timer-colour); }
 .round-timer.is-paused { --timer-colour: var(--arcade-lilac, #bea5ff); }
 .round-timer.is-paused [role=timer] { animation: none; }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { LoadingStatus, PhaseNotice } from './PhaseStatus'
 import { GameTimer } from './GameTimer'
 import { connectLobbyRealtime } from '../lobby/realtime'
@@ -66,6 +67,25 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
   const refresh = useRef<() => void>(() => {})
   const requestState = useCallback(() => refresh.current(), [])
   const mutation = useRef<AbortController | null>(null)
+  const stageTransition = useRef<ViewTransition | null>(null)
+
+  const applyLatest = useCallback((latest: EndgameState) => {
+    const commit = () => setState(previous => previous && previous.room.state_version > latest.room.state_version ? previous : latest)
+    const nextStage = latest.stage ?? latest.room.status
+    const prevStage = previousStage.current
+    const canMorph = typeof document.startViewTransition === 'function' &&
+      !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if (prevStage && nextStage !== prevStage && canMorph) {
+      stageTransition.current?.skipTransition()
+      const transition = document.startViewTransition(() => flushSync(commit))
+      stageTransition.current = transition
+      void transition.finished.finally(() => {
+        if (stageTransition.current === transition) stageTransition.current = null
+      })
+      return
+    }
+    commit()
+  }, [])
 
   useEffect(() => {
     if (hasRestarted) return
@@ -83,7 +103,7 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
         const latest = await api.getEndgame(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
         if (!controller.signal.aborted && remember(latest)) {
           clock.current.observe(latest.server_time, lastStarted, performance.now(), latest.server_received_at)
-          setState(previous => previous && previous.room.state_version > latest.room.state_version ? previous : latest)
+          applyLatest(latest)
           setError('')
         }
       } catch (cause) {
@@ -116,10 +136,10 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
     window.addEventListener('online', resume)
     void sync()
     return () => {
-      controller.abort(); mutation.current?.abort(); stopRealtime(); chatBridge?.onLive(false); window.clearInterval(interval)
+      controller.abort(); mutation.current?.abort(); stageTransition.current?.skipTransition(); stopRealtime(); chatBridge?.onLive(false); window.clearInterval(interval)
       document.removeEventListener('visibilitychange', resume); window.removeEventListener('online', resume)
     }
-  }, [session, apiBaseUrl, onPlayAgain, remember, serverNow, hasRestarted, chatBridge])
+  }, [session, apiBaseUrl, onPlayAgain, remember, serverNow, hasRestarted, chatBridge, applyLatest])
 
   async function submit(action: string, fields: Partial<EndgameCommand> = {}) {
     const chainId = state?.chain?.chain_id ?? state?.chains?.[0]?.chain_id
@@ -132,7 +152,7 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
         chain_id: chainId, expected_stage: state.stage, ...fields,
       }, AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
       if (controller.signal.aborted) return false
-      if (remember(latest)) setState(previous => previous && previous.room.state_version > latest.room.state_version ? previous : latest)
+      if (remember(latest)) applyLatest(latest)
       return true
     } catch (cause) {
       if (!controller.signal.aborted) {
