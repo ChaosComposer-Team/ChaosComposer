@@ -323,11 +323,20 @@ class AIService:
         temperature: float | None = None,
         correlation_id: str | UUID | None = None,
         feature: str | None = None,
+        timeout: float | None = None,
     ) -> _SCHEMA:
-        """Request strict JSON Schema output and return a validated Pydantic model."""
+        """Request strict JSON Schema output and return a validated Pydantic model.
+
+        `timeout` replaces the configured seconds per attempt. Use it only in background
+        jobs whose longer output cannot finish within the interactive default.
+        """
         if not isinstance(schema, type) or not issubclass(schema, BaseModel):
             raise AIRequestError("Structured output requires a Pydantic BaseModel class.")
         options = self._chat_options(prompt, system, max_output_tokens, temperature)
+        if timeout is not None:
+            if type(timeout) not in {int, float} or not 1 <= timeout <= 60:
+                raise AIRequestError("timeout must be a number of seconds from 1 to 60.")
+            options["timeout"] = float(timeout)
 
         def request():
             try:

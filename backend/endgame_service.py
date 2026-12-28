@@ -8,9 +8,12 @@ import azure.functions as func
 from pydantic import Field, ValidationError
 
 from models import APIModel, Identifier, PromptText
+from evolution_service import evolution_status, project_reveal, project_story, project_versions, schedule_musical_evolution
 from game.ending import (
-    ENDGAME_PHASES, active_chain_id, favourite_targets, guessers, progress_ending, voting_progress,
+    ENDGAME_PHASES, active_chain_id, active_reveal, advance_reveal, favourite_targets, guessers, progress_ending,
+    voting_progress,
 )
+from game.reveal import current_stage
 from game.state import GamePhase
 from game.realtime import build_state_changed_message, emit_signalr_messages
 from gameplay_service import (
@@ -28,9 +31,15 @@ class EndgameCommand(APIModel):
     text: PromptText | None = None
     target_player_id: Identifier | None = None
     rating: int | None = Field(default=None, strict=True, ge=1, le=5)
+    reveal_index: int | None = Field(default=None, strict=True, ge=0, le=20)
 
 
-def public_chain(game, chain_repo, cid, *, reveal=False, show_known_prompt=False):
+def public_chain(game, chain_repo, cid, *, reveal=False, show_known_prompt=False, now=None):
+    """Musical history allowed for the current stage.
+
+    During the shared reveal, a version is released when its stage starts. The prompt and
+    the story are released with the finale.
+    """
     chain = chain_repo.get_chain(game.id, cid)
     if chain is None or not chain.get("versions"):
         raise NotFoundError("Completed musical chain is unavailable.")
@@ -38,20 +47,45 @@ def public_chain(game, chain_repo, cid, *, reveal=False, show_known_prompt=False
     result = {"chain_id": cid, "pattern": versions[-1]["pattern"]}
     if show_known_prompt:
         result["known_prompt"] = chain["original_prompt"]
-    if reveal:
-        owner = next((pid for pid, chain_id in game.prompt_chain_ids.items() if chain_id == cid), None)
-        result.update({
-            "original_prompt": chain["original_prompt"], "prompt_creator_id": owner,
-            "prompt_automatically_generated": bool(chain.get("prompt_automatically_generated")),
-            "versions": [{key: version[key] for key in (
-                "version_id", "round", "player_id", "player_name", "pattern"
-            )} | {"automatically_generated": bool(version.get("automatically_generated"))} for version in versions],
-        })
+    if not reveal:
+        return result
+    now = now or datetime.now(timezone.utc)
+    timeline = active_reveal(game)
+    if timeline:
+        index = current_stage(timeline, now)
+        stage = timeline["stages"][index]
+        starts = {
+            item["version"]: datetime.fromisoformat(item["start_at"])
+            for item in timeline["stages"] if item["kind"] == "version"
+        }
+        result["versions"], analysis = project_versions(
+            chain, released=stage["version"] or 0, boundary_for=starts.get,
+        )
+        result["reveal"] = project_reveal(chain, timeline, index)
+        if stage["kind"] != "finale":
+            return result
+        story_boundary = datetime.fromisoformat(stage["start_at"])
+    else:
+        # Voting shows what was ready when voting started. The results show the latest.
+        story_boundary = None if game.phase == GamePhase.FINISHED else game.round_started_at
+        result["versions"], analysis = project_versions(
+            chain, released=len(versions), boundary_for=lambda _: story_boundary,
+        )
+    owner = next((pid for pid, chain_id in game.prompt_chain_ids.items() if chain_id == cid), None)
+    result.update({
+        "original_prompt": chain["original_prompt"], "prompt_creator_id": owner,
+        "prompt_automatically_generated": bool(chain.get("prompt_automatically_generated")),
+        "evolution": {
+            "status": evolution_status(chain, game.endgame, now),
+            "story": project_story(chain, analysis, boundary=story_boundary),
+        },
+    })
     return result
 
 
-def project_ending(room_doc, game, chain_repo, player_id):
+def project_ending(room_doc, game, chain_repo, player_id, *, now=None):
     """Explicit allowlist: never serialize private room/endgame documents."""
+    now = now or datetime.now(timezone.utc)
     ended_early = bool(game.endgame.get("ended_early"))
     abandon_reason = game.endgame.get("abandon_reason")
     result = {"room": build_session_state(room_doc, game).model_dump(mode="json"),
@@ -69,7 +103,7 @@ def project_ending(room_doc, game, chain_repo, player_id):
         chains = []
         for cid in game.endgame.get("chain_order", []):
             try:
-                chains.append(public_chain(game, chain_repo, cid, reveal=True))
+                chains.append(public_chain(game, chain_repo, cid, reveal=True, now=now))
             except NotFoundError:
                 if not ended_early:
                     raise
@@ -84,6 +118,7 @@ def project_ending(room_doc, game, chain_repo, player_id):
             game, chain_repo, cid,
             reveal=game.phase in {GamePhase.PROMPT_REVEAL, GamePhase.VOTING},
             show_known_prompt=game.phase == GamePhase.GUESSING and player_id in game.player_order and not can_guess,
+            now=now,
         ),
         "can_guess": can_guess,
         "my_guess": track["guesses"].get(player_id),
@@ -94,6 +129,12 @@ def project_ending(room_doc, game, chain_repo, player_id):
         "playback_started_at": track.get("playback_started_at"),
         "ai_evaluation": project_chain_evaluation(game, cid),
     })
+    reveal = result["chain"].pop("reveal", None)
+    if reveal:
+        result["reveal"] = reveal
+        if "original_prompt" not in result["chain"]:
+            # Similarity reasoning can quote the prompt, so it waits for the finale too.
+            result["ai_evaluation"] = None
     if game.phase in {GamePhase.GUESS_REVEAL, GamePhase.PROMPT_REVEAL, GamePhase.VOTING}:
         result["guesses"] = [{"player_id": pid, "text": track["guesses"][pid]} for pid in game.player_order if pid in track["guesses"]]
     if game.phase == GamePhase.VOTING:
@@ -106,12 +147,13 @@ def execute_endgame(req, session_code, signalr_out, room_repo, chain_repo, actio
     now = now or datetime.now(timezone.utc)
     command = None
     if action is not None:
-        if action not in {"guess", "favourite", "rating", "advance", "play"}:
+        if action not in {"guess", "favourite", "rating", "advance", "play", "reveal_next", "reveal_skip"}:
             return json_error("not_found", "End-game action not found.", 404)
         try:
             command = EndgameCommand.model_validate(req.get_json())
-            supplied = {key for key in ("text", "target_player_id", "rating") if getattr(command, key) is not None}
-            required = {"guess": {"text"}, "favourite": {"target_player_id"}, "rating": {"rating"}}.get(action, set())
+            supplied = {key for key in ("text", "target_player_id", "rating", "reveal_index") if getattr(command, key) is not None}
+            required = {"guess": {"text"}, "favourite": {"target_player_id"}, "rating": {"rating"},
+                        "reveal_next": {"reveal_index"}}.get(action, set())
             if supplied != required:
                 raise ValueError("Provide only the fields required for this action.")
         except (ValueError, ValidationError):
@@ -138,8 +180,8 @@ def execute_endgame(req, session_code, signalr_out, room_repo, chain_repo, actio
             if command:
                 if command.chain_id not in game.endgame["tracks"]:
                     return json_error("conflict", "Unknown chain in this room.", 409)
-                if action in {"advance", "play"} and player_id != game.host_id:
-                    return json_error("forbidden", "Only the host controls shared listening.", 403)
+                if action in {"advance", "play", "reveal_next", "reveal_skip"} and player_id != game.host_id:
+                    return json_error("forbidden", "Only the host controls the shared stages.", 403)
                 track = game.endgame["tracks"][command.chain_id]
                 category = {"guess": "guesses", "favourite": "favourites", "rating": "ratings"}.get(action)
                 value = {"guess": command.text, "favourite": command.target_player_id, "rating": command.rating}.get(action)
@@ -158,9 +200,16 @@ def execute_endgame(req, session_code, signalr_out, room_repo, chain_repo, actio
                     game.state_version += 1
                     progress_ending(game, now)
                 elif command.expected_stage == game.phase.value and command.chain_id == active_chain_id(game):
-                    if game.phase != GamePhase.LISTENING:
+                    if action in {"reveal_next", "reveal_skip"}:
+                        if game.phase != GamePhase.PROMPT_REVEAL:
+                            return json_error("conflict", "The musical reveal is not running.", 409)
+                        if action == "reveal_next" and active_reveal(game):
+                            advance_reveal(game, command.reveal_index, now)
+                        else:
+                            progress_ending(game, now, host_advance=True)
+                    elif game.phase != GamePhase.LISTENING:
                         return json_error("conflict", "Only listening can be controlled by the host. Other stages use server completion rules.", 409)
-                    if action == "advance":
+                    elif action == "advance":
                         progress_ending(game, now, host_advance=True)
                     elif not track.get("playback_started_at"):
                         track["playback_started_at"] = now.isoformat()
@@ -179,6 +228,14 @@ def execute_endgame(req, session_code, signalr_out, room_repo, chain_repo, actio
 
             if ai_job_service is not None:
                  try:
+                     if schedule_musical_evolution(
+                         ai_job_service, session_code, room_repo, chain_repo, now=now, room_doc=room_doc,
+                     ):
+                         room_doc = room_repo.get_room(session_code) or room_doc
+                         game = room_doc_to_game_state(room_doc)
+                 except Exception as exc:
+                     logger.warning("Musical evolution scheduling deferred (%s).", type(exc).__name__)
+                 try:
                      scheduled = ai_job_service.schedule_closed_chain_evaluations(
                          session_code, room_repo, now=now, signalr_out=signalr_out
                      )
@@ -190,7 +247,7 @@ def execute_endgame(req, session_code, signalr_out, room_repo, chain_repo, actio
                  except Exception as exc:
                      logger.warning("AI evaluation scheduling deferred (%s).", type(exc).__name__)
                      
-            payload = project_ending(room_doc, game, chain_repo, player_id)
+            payload = project_ending(room_doc, game, chain_repo, player_id, now=now)
             payload.update(server_received_at=received_at.isoformat(), server_time=datetime.now(timezone.utc).isoformat())
             return func.HttpResponse(json.dumps(payload), mimetype="application/json", headers={"Cache-Control": "no-store"})
     except NotFoundError as exc:

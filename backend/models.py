@@ -83,7 +83,9 @@ class SessionState(APIModel):
     submitted_player_ids: list[str] = Field(description="Accepted, persisted contributions for the current composing round only.")
     guessed_player_ids: list[str] = Field(default_factory=list)
     voted_player_ids: list[str] = Field(default_factory=list)
+    round_started_at: datetime | None = Field(default=None, description="Start of the current timed stage. With round_deadline it gives the real stage length.")
     round_deadline: datetime | None = None
+    server_time: datetime | None = Field(default=None, description="Server clock when this response was created. Never stored.")
     ended_early: bool = False
     abandon_reason: str | None = None
 

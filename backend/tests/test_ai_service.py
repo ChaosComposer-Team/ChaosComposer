@@ -373,3 +373,14 @@ def test_smoke_checks_make_three_bounded_requests(azure, caplog):
     assert (structured["model"], structured["max_completion_tokens"]) == ("chat-test", 64)
     assert embed["model"] == "embed-test"
     assert caplog.text.count(f"correlation_id={INVOCATION_ID}") == 3
+
+
+def test_structured_output_can_use_a_longer_bounded_timeout(azure):
+    transport, *_ = azure
+    transport.return_value = chat('{"instruction":"Hold beat two","beats":4}')
+    get_ai_service().generate_structured("Give a rhythm challenge.", Challenge, timeout=40)
+    assert set(transport.call_args.args[0].extensions["timeout"].values()) == {40.0}
+    assert "timeout" not in json.loads(transport.call_args.args[0].content)
+    for value in (0, 61, True, "40"):
+        with pytest.raises(AIRequestError):
+            get_ai_service().generate_structured("Give a rhythm challenge.", Challenge, timeout=value)
