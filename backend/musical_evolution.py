@@ -17,7 +17,7 @@ from pydantic import ValidationError
 
 from models import MELODIC_INSTRUMENTS, parse_musical_pattern
 
-ANALYSIS_VERSION = "evolution-v1"
+ANALYSIS_VERSION = "evolution-v2"
 STEPS = 16
 PERCUSSION_ORDER = ("kick", "snare", "hihat", "clap", "tom")
 MELODIC_ORDER = ("bass", "synth", "piano")

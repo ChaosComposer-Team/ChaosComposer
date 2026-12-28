@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from ai_service import AIFilteredError, AITimeoutError  # noqa: E402
 from evolution_analysis import (  # noqa: E402
     SYSTEM, EvolutionCommentary, PromptReflection, ScoreTooLargeError, build_request, check_commentary, fallback_stage, fallback_story,
+    fallback_summary,
     generate_commentary, with_names,
 )
 from musical_evolution import analyse_versions  # noqa: E402
@@ -28,8 +29,8 @@ def analysis():
     ))
 
 
-def stage(number, commentary=None, change="The pattern is set out here.", evidence=None):
-    return {"version": number, "commentary": f"{["Opening", "Middle", "Closing"][number - 1]} act: a tidy little loop." if commentary is None else commentary, "musical_change": change,
+def stage(number, commentary=None, change="The pattern is set out here.", evidence=None, summary="Kept the loop tidy"):
+    return {"version": number, "summary": summary, "commentary": f"{["Opening", "Middle", "Closing"][number - 1]} act: a tidy little loop." if commentary is None else commentary, "musical_change": change,
             "evidence": evidence or [{1: "v1.start", 2: "v2.tempo", 3: "v3.tempo"}[number]]}
 
 
@@ -37,7 +38,7 @@ def answer(stages=None, **story):
     return EvolutionCommentary.model_validate({
         "stages": stages or [stage(1), stage(2, "P2 adds a clap and floors it."), stage(3, "P3 removes the kick and breathes out.")],
         "story": {
-            "tagline": "The kick that never came home", "journey": "P1 set the beat. P2 added a clap. P3 removed the kick.",
+            "tagline": "The kick that never came home",
             "turning_point_version": 3, "turning_point": "P3 removes the kick.", "survivor": "The bass opening is still there.",
             "feel": "It feels less like a march and more like a wink.",
             "evidence": ["overall.tempo", "v3.exit.kick"], **story,
@@ -157,9 +158,31 @@ def test_supported_stage_claims_are_accepted(analysis, text):
 
 
 def test_credit_must_go_to_the_player_who_made_the_change(analysis):
-    _, story, problems = check(answer(journey="P1 set the pace and P3 added a clap."), analysis)
+    _, story, problems = check(answer(tagline="P1 set the pace and P3 added a clap"), analysis)
     assert story is None
     assert any("says P3 adds clap" in problem for _, problem in problems)
+
+
+def test_summaries_are_short_and_a_wrong_one_is_replaced_by_the_measured_one(analysis):
+    stages = [stage(1, summary="Added a kick on every beat."), stage(2, "P2 adds a clap.", summary="Brought in a piano"), stage(3, summary="P3 removed the kick")]
+    accepted, _, problems = check(answer(stages), analysis)
+    assert problems == []
+    assert [accepted[number]["summary"] for number in (1, 2, 3)] == ["Added a kick on every beat", "Added clap", "Removed kick"]
+    long = check(answer([stage(1, summary="Started " + "very " * 20 + "well"), stage(2), stage(3)]), analysis)[0]
+    assert long[1]["summary"] == "Started with kick and bass"
+
+
+@pytest.mark.parametrize("before, after, summary", [
+    ([drum("kick", 1)], [drum("snare", 1)], "Swapped kick for snare"),
+    ([drum("kick", 1)], [drum("kick", 1, 5)], "Added more kick"),
+    ([drum("kick", 1, 5)], [drum("kick", 1)], "Trimmed kick"),
+    ([drum("kick", 1)], [drum("kick", 5)], "Rewrote kick"),
+    ([drum("kick", 1)], [], "Left complete silence"),
+    ([notes("bass", (36, 1, 2))], [notes("bass", (36, 1, 4))], "Changed the note lengths in bass"),
+    ([drum("kick", 1)], [drum(name, 1) for name in ("kick", "snare", "hihat", "clap", "tom")], "Added snare, hi-hat and 2 more"),
+])
+def test_measured_summaries(before, after, summary):
+    assert fallback_summary(analyse_versions(versions(pattern(*before), pattern(*after)))["versions"][1]) == summary
 
 
 def test_missing_duplicate_and_unknown_stages_are_rejected(analysis):
@@ -181,7 +204,7 @@ def test_repeated_commentary_is_rejected_once(analysis):
 def test_story_drops_a_bad_detail_but_needs_its_headline(analysis):
     _, story, _ = check(answer(feel="The violins weep.", turning_point_version=1), analysis)
     assert "feel" not in story and "turning_point" not in story and story["turning_point_version"] is None
-    assert story["journey"]
+    assert story["tagline"] and story["survivor"]
     _, story, _ = check(answer(tagline="Guitar solo!"), analysis)
     assert story is None
 
@@ -236,7 +259,7 @@ def test_turning_point_density_is_checked_against_its_own_version():
         pattern(drum("hihat", *range(1, 16, 2))),
     ))
     text = "The hi-hat pattern was replaced and doubled its hits."
-    story = {"tagline": "Hats in the gaps", "journey": "P1 started. P2 redrew the hats. P3 followed.", "survivor": "No first hats remain.",
+    story = {"tagline": "Hats in the gaps", "survivor": "No first hats remain.",
              "turning_point": text, "evidence": ["v2.redraw.hihat"]}
     checked = lambda number: check(answer(**story, turning_point_version=number), analysis)[1]
     assert "turning_point" not in checked(2) and "turning_point" in checked(3)
@@ -286,7 +309,7 @@ def test_fallback_lines_pass_the_same_checks_and_are_stable(analysis):
         output = answer([{**line, "version": number} for number, line in enumerate(lines, 1)])
         _, _, problems = check(output, chain)
         assert [item for item in problems if item[0] != "story" and "musical_change is longer" not in item[1]] == []
-        assert fallback_story(chain)["tagline"] and fallback_story(chain)["journey"]
+        assert fallback_story(chain)["tagline"] and all(line["summary"] for line in lines)
 
 
 def test_fallback_notices_a_part_that_leaves_the_beat():
@@ -298,7 +321,8 @@ def test_unchanged_chain_has_a_finite_factual_story():
     chain = analyse_versions(versions(*[pattern(drum("kick", 1))] * 3))
     story = fallback_story(chain)
     assert story["turning_point_version"] is None and "turning_point" not in story
-    assert "not one change" in story["journey"]
+    assert "nobody dared" in story["tagline"]
+    assert [fallback_summary(entry) for entry in chain["versions"]] == ["Started with kick", "Passed it on unchanged", "Passed it on unchanged"]
 
 
 def test_names_are_inserted_after_validation_only(analysis):
