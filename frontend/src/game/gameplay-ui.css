@@ -86,6 +86,10 @@
   color: var(--arcade-lilac, #bea5ff);
 }
 
+.gameplay-btn-leave:hover:enabled {
+  background: #29487a;
+}
+
 .gameplay-with-sidebar {
   width: min(100%, 1880px);
   margin: 0 auto;

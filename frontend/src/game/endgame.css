@@ -85,7 +85,8 @@
 .ending-rating .ending-vote-row { margin-top: 0; }
 .ending-stars { display: flex; gap: 4px; flex-wrap: wrap; }
 .ending-stars button { padding: 0 3px; color: #8490ad; background: none; border: none; font-size: clamp(34px, 4vw, 49px); line-height: 1.4; min-width: 40px; min-height: 44px; }
-.ending-stars button.is-lit { color: var(--arcade-lime); text-shadow: 3px 3px 0 #0a1226; }
+.ending-stars button:hover:enabled { color: #c3cce2; }
+.ending-stars button.is-lit, .ending-stars button.is-lit:hover:enabled { color: var(--arcade-lime); text-shadow: 3px 3px 0 #0a1226; }
 .ending-awards { display: grid; grid-template-columns: minmax(0, .66fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .ending-awards-side { display: grid; gap: 20px; }
 .ending-awards .ending-panel { padding: 20px; }
