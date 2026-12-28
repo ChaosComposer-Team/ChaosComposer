@@ -80,7 +80,7 @@ export default function CompositionPlayer({ pattern, sharedStart, sharedEnd, ser
     else setLocalPreferences(next)
   }
 
-  async function play(replay = false) {
+  async function play() {
     if (starting.current) return
     if (sharedStart && serverNow() >= playbackEnd) { setError('Shared listening has ended.'); return }
     starting.current = true
@@ -92,10 +92,9 @@ export default function CompositionPlayer({ pattern, sharedStart, sharedEnd, ser
       if (occurrence) seenStart.current = occurrence
       // Keep this choice even if the stage ends while the sounds are still loading.
       updatePreferences({ enabled: true })
-      const offset = replay ? 0 : resumeStep.current
+      const offset = resumeStep.current
       const timeline = sharedStart ? {
-        startAtMs: replay ? serverNow() : Date.parse(sharedStart),
-        endAtMs: playbackEnd, now: serverNow,
+        startAtMs: Date.parse(sharedStart), endAtMs: playbackEnd, now: serverNow,
       } : undefined
       const started = timeline ? await player.current?.start(pattern, offset, pattern.recordings?.length ? readRecording : undefined, timeline)
         : pattern.recordings?.length ? await player.current?.start(pattern, offset, readRecording) : await player.current?.start(pattern, offset)
@@ -118,7 +117,6 @@ export default function CompositionPlayer({ pattern, sharedStart, sharedEnd, ser
   return <section className="ending-player" aria-label={label}>
     <div className="ending-player-top"><span className="ending-disc" aria-hidden="true">♫</span>
       <div><h2>{label}</h2><span>{pattern.tempo} BPM · 16 steps · {pattern.tracks.length} instruments</span></div>
-      <span className="ending-local">{sharedStart ? 'Shared listening · local controls' : 'Local playback'}</span>
     </div>
     {renderScore ? renderScore(step) : <div className="ending-pattern" role="img" aria-label={`Musical pattern with ${pattern.tracks.length} instrument rows`}>
       {pattern.tracks.map(track => <div className="ending-pattern-row" key={track.instrument}>
@@ -132,8 +130,7 @@ export default function CompositionPlayer({ pattern, sharedStart, sharedEnd, ser
       <button className="arcade-primary" disabled={loading} onClick={() => playing ? pause() : void play()}>
         {loading ? 'Loading audio…' : playing ? 'Ⅱ Pause' : preferences.enabled ? '▶ Play' : '▶ Enable audio & play'}
       </button>
-      <button className="arcade-secondary" disabled={loading} onClick={() => void play(true)}>↻ Replay locally</button>
-      <span role="status">{playing ? 'Playing loop' : 'Ready to listen'}</span>
+      <span className="ending-announcement" role="status">{playing ? 'Playing loop' : 'Ready to listen'}</span>
       <label>Volume <input type="range" aria-label="Playback volume" min={0} max={1} step={0.05} value={preferences.volume}
         onChange={event => updatePreferences({ volume: Number(event.target.value) })} /></label>
       <button className="arcade-secondary" aria-pressed={preferences.muted} onClick={() => updatePreferences({ muted: !preferences.muted })}>

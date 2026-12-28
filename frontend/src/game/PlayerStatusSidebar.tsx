@@ -15,10 +15,10 @@ interface PlayerStatusSidebarProps {
 }
 
 const STAGE_CHIPS = [
-  { key: 'prompt', label: 'Prm', title: 'Prompt', activeIn: ['prompt_submission'] },
-  { key: 'compose', label: 'Cmp', title: 'Compose', activeIn: ['composing', 'transitioning'] },
-  { key: 'guess', label: 'Gss', title: 'Guess', activeIn: ['guessing'] },
-  { key: 'vote', label: 'Vot', title: 'Vote', activeIn: ['voting'] },
+  { key: 'prompt', title: 'Prompt', activeIn: ['prompt_submission'] },
+  { key: 'compose', title: 'Compose', activeIn: ['composing', 'transitioning'] },
+  { key: 'guess', title: 'Guess', activeIn: ['guessing'] },
+  { key: 'vote', title: 'Vote', activeIn: ['voting'] },
 ] as const
 
 const MODAL_COPY: Record<Exclude<PendingAction, null>, {
@@ -131,7 +131,7 @@ export default function PlayerStatusSidebar({
                       aria-label={`${player.name} ${chip.title} ${done ? 'done' : 'pending'}`}
                       className={`player-status-chip${done ? ' is-done' : ''}${active ? ' is-active' : ''}`}
                     >
-                      {chip.label} {done ? '✓' : '·'}
+                      {chip.title} {done && '✓'}
                     </span>
                   )
                 })}

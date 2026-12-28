@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
-import { defaultPitch, INSTRUMENTS, isMelodic, setNotes, upgradePattern } from './pattern'
+import { defaultPitch, INSTRUMENTS, isMelodic, MAX_NOTES, setNotes, upgradePattern } from './pattern'
 import type { Instrument, MusicalNote, MusicalPattern } from './pattern'
 import './piano-roll.css'
 import { useGridStroke } from './useGridStroke'
@@ -61,7 +61,7 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
     let lastNote: typeof selected = null
     for (const { row, step: start } of cells) {
       const pitch = Number(row)
-      if (next.length >= 128 || !allowed(pitch) ||
+      if (next.length >= MAX_NOTES || !allowed(pitch) ||
           next.some(note => note.pitch === pitch && note.start === start)) continue
       lastNote = { pitch, start }
       next.push({ ...lastNote, duration: Math.min(duration, 16 - start) })
@@ -107,7 +107,6 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
       stepWidth: Math.abs(nextCell.getBoundingClientRect().left - bounds.left) || bounds.width || 1,
       rowHeight: Math.abs((adjacentRowCell?.getBoundingClientRect().top ?? bounds.top) - bounds.top) || bounds.height || 1,
     }
-    if (drag.current.mode === 'move') onPreview(track.instrument, note.pitch)
     selectNote(note)
     event.stopPropagation()
     button.setPointerCapture?.(event.pointerId)
@@ -207,7 +206,7 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
           gridStroke.onClickCapture(event)
         }
       }}>
-      <table className="beat-grid"><caption>Drag notes to move them. Drag either edge to resize. Swipe empty cells to add notes, or Shift-drag from a note start to erase.</caption>
+      <table className="beat-grid"><caption>Click a square to add a note and click a note to remove it. Drag a note to move it, or drag an edge to resize it. Swipe empty squares to add several notes, or Shift-drag from a note to erase several.</caption>
         <thead><tr><th scope="col">Pitch</th>{steps.map(step => <th scope="col" key={step} className={activeStep === step ? 'current-step' : ''}>{step+1}</th>)}</tr></thead>
         <tbody>{pitches.map(pitch => <tr key={pitch}><th scope="row" className={name(pitch).includes('♯') ? 'sharp-key' : undefined}>{name(pitch)}</th>{steps.map(start => {
           const note = notes.find(n => n.pitch === pitch && n.start === start)
@@ -218,9 +217,14 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
             aria-label={`${name(pitch)}, step ${start+1}`} aria-pressed={!!note} disabled={locked || (!segment && !allowed(pitch))}
             data-grid-row={pitch} data-grid-step={start}
             onPointerDown={segment ? event => startDrag(event, segment) : undefined}
+            // Lets keyboard players change the length of an existing note.
+            onFocus={segment ? () => selectNote(segment) : undefined}
             onClick={() => {
-              selectNote(segment ?? {pitch,start})
-              if (!segment && notes.length < 128) {
+              if (segment) {
+                selectNote(null)
+                onChange(setNotes(pattern, track.instrument, notes.filter(item => item !== segment)))
+              } else if (notes.length < MAX_NOTES) {
+                selectNote({pitch,start})
                 onChange(setNotes(pattern, track.instrument, [...notes,{pitch,start,duration:Math.min(duration,16-start)}]))
                 onPreview(track.instrument,pitch)
               }
@@ -238,7 +242,7 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
       <label>Selected note length <select value={current.duration} disabled={locked} onChange={event => updateLength(Number(event.target.value))}>
         {Array.from({length:16-current.start},(_,i)=>i+1).map(d => <option key={d} value={d}>{d} steps</option>)}
       </select></label>
-      <button disabled={locked} onClick={() => { onChange(setNotes(pattern,track.instrument,notes.filter(n=>n!==current))); selectNote(null) }}>Remove note</button>
     </div>}
+    {notes.length >= MAX_NOTES && <p role="status">{INSTRUMENTS[track.instrument]} is full ({MAX_NOTES} notes). Remove a note to add another one.</p>}
   </section>
 }

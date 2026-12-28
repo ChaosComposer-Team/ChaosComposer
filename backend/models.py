@@ -85,6 +85,7 @@ class SessionState(APIModel):
     voted_player_ids: list[str] = Field(default_factory=list)
     round_started_at: datetime | None = Field(default=None, description="Start of the current timed stage. With round_deadline it gives the real stage length.")
     round_deadline: datetime | None = None
+    paused_at: datetime | None = Field(default=None, description="Set while the host holds the timer. Every countdown stands still at this moment.")
     server_time: datetime | None = Field(default=None, description="Server clock when this response was created. Never stored.")
     ended_early: bool = False
     abandon_reason: str | None = None
@@ -150,6 +151,10 @@ MELODIC_INSTRUMENTS = {"bass", "synth", "piano"}
 PATTERN_INSTRUMENTS = MELODIC_INSTRUMENTS | {"kick", "snare", "hihat", "clap", "tom"}
 
 
+# 32 full rows of the piano roll for each instrument. A full 12-round chain stays below 1 MB.
+MAX_NOTES = 512
+
+
 class MusicalNote(APIModel):
     pitch: int = Field(strict=True, ge=0, le=127, description="MIDI pitch")
     start: int = Field(strict=True, ge=0, le=15, description="Zero-based sixteenth-note onset")
@@ -158,7 +163,7 @@ class MusicalNote(APIModel):
 
 class PatternTrackV2(PatternTrack):
     steps: list[Annotated[bool, Field(strict=True)]] = Field(min_length=16, max_length=16)
-    notes: list[MusicalNote] = Field(max_length=128)
+    notes: list[MusicalNote] = Field(max_length=MAX_NOTES)
 
     @model_validator(mode="after")
     def validate_notes(self):
@@ -238,6 +243,10 @@ class AdvanceRoundRequest(APIModel):
 
 class EndGameRequest(APIModel):
     expected_state_version: int | None = Field(default=None, ge=0)
+
+
+class PauseRequest(APIModel):
+    paused: bool = Field(strict=True)
 
 
 class PlayAgainRequest(APIModel):

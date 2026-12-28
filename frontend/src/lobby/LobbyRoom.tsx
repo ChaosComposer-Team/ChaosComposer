@@ -8,8 +8,8 @@ import PromptSubmission from '../game/PromptSubmission'
 import { clearPendingPrompt } from './session'
 import Endgame from '../game/Endgame'
 import { LoadingStatus } from '../game/PhaseStatus'
-import { RoundTimer } from '../game/RoundTimer'
-import { useServerClock } from '../game/useServerClock'
+import { GameTimer } from '../game/GameTimer'
+import { useGameClock, useServerClock } from '../game/useServerClock'
 import PlayerStatusSidebar from '../game/PlayerStatusSidebar'
 import { endingStages } from '../game/endgameTypes'
 
@@ -50,6 +50,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
   const [syncError, setSyncError] = useState('')
   const [liveUpdates, setLiveUpdates] = useState(false)
   const clock = useServerClock()
+  const gameNow = useGameClock(clock.now, room?.paused_at)
   const endingActive = Boolean(room && endingStages.includes(room.status))
 
   const mutationInFlight = useRef(false)
@@ -301,8 +302,8 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
               Copy code
             </button>
           </div>
-          {room && !invalidSession && <RoundTimer startedAt={room.round_started_at} deadline={room.round_deadline} now={clock.now}
-            label="Time left in this round" />}
+          {room && !invalidSession && <GameTimer session={session} room={room} now={gameNow}
+            label="Time left in this round" onState={next => updateRoom(next as LobbyState)} />}
         </div>
 
         {copyFeedback && <p className="arcade-lobby-feedback" role="status">{copyFeedback}</p>}
@@ -445,7 +446,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
                   </div>
                 </>
               ) : room.status === 'prompt_submission' ? (
-                <PromptSubmission session={session} room={room} onState={updateRoom} now={clock.now}
+                <PromptSubmission session={session} room={room} onState={updateRoom} now={gameNow}
                   onInvalidSession={() => handleRequestError(new LobbyApiError('Your session has expired.', 401))} />
               ) : (
                 <>

@@ -14,23 +14,33 @@ export function Commentary({ version, state }: { version: MusicVersion; state: E
       <div><strong>{version.player_name}</strong><small>Round {version.round}{version.automatically_generated && ' · Saved when time ran out'}</small></div></div>
     <blockquote>{evolution.commentary}</blockquote>
     <ul className="reveal-chips" aria-label="Measured changes">{evolution.chips.map(chip => <li key={chip.text} className={`is-${chip.kind}`}>{chip.text}</li>)}</ul>
-    {evolution.source === 'ai' && <p>{evolution.musical_change}</p>}
     <Source source={evolution.source} />
   </article>
 }
 
-export function Story({ story, versions, open = false }: { story: ChainStory; versions: MusicVersion[]; open?: boolean }) {
+/** Who did what, in order. With `onSelect`, each line also plays its version. */
+export function Journey({ versions, state, selectedId, onSelect }: {
+  versions: MusicVersion[]; state: EndgameState; selectedId?: string | null; onSelect?: (id: string) => void
+}) {
+  return <ol className="reveal-journey" aria-label="Who did what">{versions.map((version, index) => {
+    const content = <><b aria-hidden="true">{index + 1}</b>
+      <Avatar state={state} playerId={version.player_id} name={version.player_name} />
+      <span><strong>{version.player_name}</strong> {version.evolution?.summary ?? (version.automatically_generated ? 'Passed it on when time ran out' : `Round ${version.round}`)}</span></>
+    return <li key={version.version_id}>{onSelect ? <button type="button" aria-label={`Version ${index + 1}, ${version.player_name}: ${version.evolution?.summary ?? `round ${version.round}`}`}
+      aria-pressed={selectedId === version.version_id} onClick={() => onSelect(version.version_id)}>{content}<i aria-hidden="true">▶</i></button> : <div>{content}</div>}</li>
+  })}</ol>
+}
+
+/** The chain in a headline and a few one-line points. */
+export function Story({ story, versions }: { story: ChainStory; versions: MusicVersion[] }) {
   const turning = story.turning_point_version ? versions[story.turning_point_version - 1] : undefined
-  const details = [
-    [turning ? `The turning point · Round ${turning.round}` : 'The turning point', story.turning_point],
-    ['What survived', story.survivor], ['How the feel changed', story.feel],
+  const points = [
+    [turning ? `Turning point, version ${story.turning_point_version}` : 'Turning point', story.turning_point],
+    ['What survived', story.survivor], ['The feel', story.feel], ['Back to the prompt', story.prompt_reflection],
   ].filter(([, text]) => text)
   return <article className="reveal-story">
     <h3>{story.tagline}</h3>
-    <p>{story.journey}</p>
-    {story.prompt_reflection && <p className="reveal-reflection">{story.prompt_reflection}</p>}
-    {details.length > 0 && <details open={open}><summary>More of the story</summary>
-      <dl>{details.map(([title, text]) => <div key={title}><dt>{title}</dt><dd>{text}</dd></div>)}</dl></details>}
+    {points.length > 0 && <ul>{points.map(([title, text]) => <li key={title}><strong>{title}</strong> {text}</li>)}</ul>}
     <Source source={story.source} />
   </article>
 }

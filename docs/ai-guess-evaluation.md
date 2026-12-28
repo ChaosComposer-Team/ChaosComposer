@@ -67,7 +67,7 @@ evaluate_chain_guesses(
 ) -> ChainEvaluation
 ```
 
-The report contains `scoring_version: "guess-v2"`, resolved `prompt_type`, the
+The report contains `scoring_version: "guess-v3"`, resolved `prompt_type`, the
 threshold snapshot, correlation UUID, the four optional context IDs, `results`
 and `diagnostics`. Context IDs are opaque caller identifiers. `match_id` is a
 future caller-owned identifier, not a new game-state field. Use a UUID for
@@ -109,7 +109,12 @@ Case-insensitive punctuation normalisation is a game rule, not proof of complete
 semantic equivalence.
 
 1. Equal normalised text receives **100**, category/method `exact_match`, with
-   no AI service construction or inference.
+   no AI service construction or inference. The same words in the same order also
+   count as equal when they differ only in chat spelling (`ur` and `your`) or in
+   small slips: at most one for every four words, each a single extra, missing or
+   swapped letter inside a word of five or more letters. "sitting in ur private jet
+   about to take off." therefore matches "Sitting in your private jet about to take
+   off". A different word, such as `cat` and `car`, never matches this way.
 2. Explicit `prompt_type="song"` selects deterministic textual song rules. Its
    original prompt must use `Title by Artist`; the **rightmost standalone `by`**
    separates title and artist. A guess without that separator is treated as a
@@ -167,7 +172,8 @@ was supplied or measured in this task. They remain configurable through
 `ScoringThresholds`, and stored with the result. They have not been shown to
 generalise across prompt types. Original Commit 1 reports retain `guess-v1` and
 0.80/0.55/0.30 unchanged; the result model can still validate these historical
-reports. New evaluations use `guess-v2`. A cosine of 1 remains `very_close` unless the
+reports. `guess-v2` reports also stay valid. New evaluations use `guess-v3`, which
+added the chat spelling rule above. A cosine of 1 remains `very_close` unless the
 deterministic exact/song rule established an exact match. Change
 `SCORING_VERSION` and its report literal when changing scoring semantics; retain
 the actual threshold snapshot for reproducibility.

@@ -13,7 +13,7 @@ from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, model_vali
 from ai_service import AIError, AIResponseError, get_ai_service
 from models import APIModel, Identifier, PromptText
 
-SCORING_VERSION = "guess-v2"
+SCORING_VERSION = "guess-v3"
 logger = logging.getLogger(__name__)
 _text_adapter = TypeAdapter(PromptText)
 Classification = Literal["exact_match", "very_close", "related", "weakly_related", "unrelated"]
@@ -91,7 +91,7 @@ class EvaluationDiagnostics(EvaluationModel):
 
 
 class ChainEvaluation(EvaluationModel):
-    scoring_version: Literal["guess-v1", "guess-v2"] = SCORING_VERSION
+    scoring_version: Literal["guess-v1", "guess-v2", "guess-v3"] = SCORING_VERSION
     prompt_type: Literal["semantic", "song"]
     thresholds: ScoringThresholds
     correlation_id: str
@@ -181,6 +181,30 @@ def _limited_spelling(a: str, b: str) -> bool:
         return False
     changed = [(x, y) for x, y in zip(left, right) if x != y]
     return len(changed) == 1 and min(map(len, changed[0])) >= 5 and _one_typo(*changed[0])
+
+
+_CHAT_SPELLING = {
+    "ur": "your", "youre": "your", "yr": "your", "u": "you", "r": "are", "ya": "you", "n": "and", "&": "and", "+": "and",
+    "thru": "through", "tho": "though", "cuz": "because", "coz": "because", "bc": "because", "plz": "please",
+    "gonna": "going to", "wanna": "want to", "w": "with", "nite": "night", "tonite": "tonight", "luv": "love",
+}
+
+
+def _is_slip(a: str, b: str) -> bool:
+    """A doubled, missing or swapped letter inside a longer word. The first and last letters agree."""
+    return min(len(a), len(b)) >= 5 and a[0] == b[0] and a[-1] == b[-1] and _one_typo(a, b)
+
+
+def same_wording(normal_prompt: str, normal_guess: str) -> bool:
+    """The same words in the same order, allowing chat spelling and one slip for every four words."""
+    def words(text: str) -> list[str]:
+        return " ".join(_CHAT_SPELLING.get(word, word) for word in text.split()).split()
+
+    left, right = words(normal_prompt), words(normal_guess)
+    if len(left) != len(right):
+        return False
+    changed = [(a, b) for a, b in zip(left, right) if a != b]
+    return len(changed) <= len(left) // 4 and all(_is_slip(a, b) for a, b in changed)
 
 
 def _song_parts(text: str, *, required: bool = False) -> tuple[str, str | None]:
@@ -361,6 +385,9 @@ def evaluate_chain_guesses(
             if normal_guess == normal_prompt:
                 score, category, method = 100.0, "exact_match", "exact_match"
                 explanation = "Exact match — your guess matches the original prompt word for word (ignoring case and punctuation)."
+            elif song is None and same_wording(normal_prompt, normal_guess):
+                score, category, method = 100.0, "exact_match", "exact_match"
+                explanation = "Exact match — the same words as the original prompt, apart from small spelling differences."
             elif song is not None:
                 score, category, explanation = _song_score(*song, guess)
                 method = "song_match"

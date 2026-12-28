@@ -5,7 +5,7 @@ import type { EndgameCommand, EndgameState, MusicVersion, RevealStage } from '..
 import { Avatar } from './Avatar'
 import { ScoreView } from './ScoreView'
 import { scoreRows } from './score'
-import { Commentary, OriginLegend, Story } from './Commentary'
+import { Commentary, Journey, OriginLegend } from './Commentary'
 import { versionColours } from './players'
 import { stageAt } from './timeline'
 import { useRevealAudio, useSharedPlayhead } from './useReveal'
@@ -48,10 +48,11 @@ function Rail({ stages, current, state }: { stages: RevealStage[]; current: numb
   </ol>
 }
 
-export function RevealTheatre({ state, session, apiBaseUrl, busy, submit, serverNow, audioPreferences, onAudioPreferences, refresh, promptCredit }: {
+export function RevealTheatre({ state, session, apiBaseUrl, busy, submit, serverNow, paused = false, audioPreferences, onAudioPreferences, refresh, promptCredit }: {
   state: EndgameState; session: PlayerSession; apiBaseUrl?: string; busy: boolean
   submit: (action: string, fields?: Partial<EndgameCommand>) => Promise<boolean>
-  serverNow: () => number; audioPreferences: AudioPreferences; onAudioPreferences: (preferences: AudioPreferences) => void
+  /** The game clock. While the host holds the timer, the music stops too. */
+  serverNow: () => number; paused?: boolean; audioPreferences: AudioPreferences; onAudioPreferences: (preferences: AudioPreferences) => void
   refresh: () => void; promptCredit: string
 }) {
   const reveal = state.reveal!, chain = state.chain!
@@ -74,7 +75,7 @@ export function RevealTheatre({ state, session, apiBaseUrl, busy, submit, server
   }, [ready, stage.start_at, refresh, serverNow])
 
   const { playhead, step } = useSharedPlayhead(stage, ready ? version?.pattern.tempo : undefined, serverNow)
-  const { failed } = useRevealAudio({ stage, version: ready ? version : undefined, session, chainId: chain.chain_id, apiBaseUrl, serverNow, preferences: audioPreferences })
+  const { failed } = useRevealAudio({ stage, version: ready && !paused ? version : undefined, session, chainId: chain.chain_id, apiBaseUrl, serverNow, preferences: audioPreferences })
 
   const story = chain.evolution?.story
   const rows = useMemo(() => version ? scoreRows(version, { changes: !finale, story: finale ? story : null }) : [], [version, finale, story])
@@ -110,7 +111,7 @@ export function RevealTheatre({ state, session, apiBaseUrl, busy, submit, server
             {finale && ready && story && <OriginLegend story={story} versions={versions} state={state} />}
           </div>
           <div className="reveal-host" aria-live="polite">
-            {finale ? ready && story && <Story story={story} versions={versions} />
+            {finale ? ready && <div className="reveal-story">{story?.tagline && <h3>{story.tagline}</h3>}<Journey versions={versions} state={state} /></div>
               : ready && version ? <Commentary key={version.version_id} version={version} state={state} />
                 : <div className="reveal-next"><span className="ending-kicker">Up next</span>
                   <Avatar state={state} playerId={stage.player_id} name={stage.player_name} /><strong>{stage.player_name}</strong></div>}

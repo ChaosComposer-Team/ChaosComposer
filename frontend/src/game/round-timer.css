@@ -23,7 +23,16 @@
 .round-timer-warning { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Composing header. The first-round card covers the page, so the timer stays above it. */
 .round-status:has(.round-timer) { align-items: center; }
-.arcade-legacy .round-status > .round-timer, .round-status > .round-timer { z-index: 12; margin-left: auto; padding: 0; border: 0; background: none; color: var(--timer-colour); }
+.round-status > .game-timer { z-index: 12; margin-left: auto; }
+.arcade-legacy .round-status .round-timer, .round-status .round-timer { padding: 0; border: 0; background: none; color: var(--timer-colour); }
+.round-timer.is-paused { --timer-colour: var(--arcade-lilac, #bea5ff); }
+.round-timer.is-paused [role=timer] { animation: none; }
+.round-timer-paused { padding: 3px 8px; background: var(--timer-colour); color: #14213b; font: 800 13px/1.3 var(--ui-font, system-ui); }
+.game-timer { position: relative; flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 14px; }
+.game-timer small { flex-basis: 100%; text-align: right; color: var(--arcade-coral, #ff9b92); font-size: 13px; }
+.game-timer .game-timer-pause { min-height: 44px; padding: 0 14px; border: 2px solid var(--arcade-outline, #41638e); border-radius: 0; background: var(--arcade-panel-light, #1b3256); color: var(--arcade-ink, #f6f7ff); font: 800 14px/1 var(--ui-font, system-ui); cursor: pointer; }
+.game-timer .game-timer-pause:hover:enabled { border-color: var(--arcade-lime, #ddfa75); }
+.game-timer .game-timer-pause:focus-visible { outline: 3px solid var(--arcade-blue, #72d8f5); outline-offset: 3px; }
 @keyframes round-timer-beat { 50% { opacity: .82; } }
 @media (max-width: 480px) {
   .round-timer { gap: 8px; }

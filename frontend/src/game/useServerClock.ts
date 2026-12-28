@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { PlaybackClock } from './playbackClock'
 
 /** One server clock for a screen. Pass `sentAt` from performance.now() just before the request. */
@@ -13,4 +13,12 @@ export function useServerClock() {
     }
   })
   return clock
+}
+
+/** The game clock. It stands still while the host holds the timer. */
+export function useGameClock(serverNow: () => number, pausedAt: string | null | undefined): () => number {
+  return useCallback(() => {
+    const held = Date.parse(pausedAt ?? '')
+    return Number.isFinite(held) ? Math.min(held, serverNow()) : serverNow()
+  }, [serverNow, pausedAt])
 }

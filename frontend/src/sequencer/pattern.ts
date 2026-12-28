@@ -14,6 +14,8 @@ export type Instrument = keyof typeof INSTRUMENTS
 
 export interface MusicalNote { pitch: number; start: number; duration: number }
 export interface PatternTrack { instrument: Instrument; steps: boolean[]; notes?: MusicalNote[] }
+/** For each instrument. The backend has the same limit. */
+export const MAX_NOTES = 512
 export const MELODIC_INSTRUMENTS = ['bass', 'synth', 'piano'] as const
 export function isMelodic(instrument: Instrument): boolean {
   return (MELODIC_INSTRUMENTS as readonly string[]).includes(instrument)
@@ -134,7 +136,7 @@ export function parsePattern(json: string): MusicalPattern {
     }
     const result: PatternTrack = { instrument: instrument as Instrument, steps: [...track.steps] as boolean[] }
     if (version === '2.0') {
-      if (!Array.isArray(track.notes) || track.notes.length > 128) throw new Error('Invalid notes array.')
+      if (!Array.isArray(track.notes) || track.notes.length > MAX_NOTES) throw new Error('Invalid notes array.')
       const seenNotes = new Set<string>()
       result.notes = track.notes.map(item => {
         const note = checkedObject(item, ['pitch', 'start', 'duration'], 'Note')

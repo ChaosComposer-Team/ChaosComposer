@@ -210,6 +210,7 @@ def end_game(
     tracks = existing.get("tracks", {})
 
     game.phase = GamePhase.FINISHED
+    game.paused_at = None
     game.round_started_at = None
     game.round_deadline = None
 

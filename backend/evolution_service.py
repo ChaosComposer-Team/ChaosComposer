@@ -204,7 +204,7 @@ def project_versions(chain: dict, *, released: int, boundary_for=None) -> tuple[
             **{key: version[key] for key in ("version_id", "round", "player_id", "player_name", "pattern")},
             "automatically_generated": automatic,
             "evolution": {
-                **public_facts(entry), "commentary": text["commentary"], "musical_change": text["musical_change"], "source": source,
+                **public_facts(entry), "summary": text["summary"], "commentary": text["commentary"], "musical_change": text["musical_change"], "source": source,
             },
         })
     return projected, analysis
@@ -218,7 +218,7 @@ def project_story(chain: dict, analysis: dict, *, boundary: datetime | None = No
     overall = analysis["overall"]
     return {
         **{key: story.get(key) for key in (
-            "tagline", "journey", "turning_point_version", "turning_point", "survivor", "feel", "prompt_reflection",
+            "tagline", "turning_point_version", "turning_point", "survivor", "feel", "prompt_reflection",
         )},
         "source": source,
         # Measured, never generated: which version each part of the final loop dates back to.

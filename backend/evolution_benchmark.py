@@ -115,7 +115,7 @@ class MockAI:
         if schema is PromptReflection:
             return schema(prompt_reflection="It keeps its own secrets.")
         versions = json.loads(prompt)["versions"]
-        story = {"tagline": "", "journey": "", "turning_point": "", "survivor": "Nothing from the first version is left.", "feel": "It feels like a new loop.",
+        story = {"tagline": "", "turning_point": "", "survivor": "Nothing from the first version is left.", "feel": "It feels like a new loop.",
                  "turning_point_version": None}
         story |= {key: value for key, value in fallback_story(self.analysis).items() if value}
         return schema.model_validate({

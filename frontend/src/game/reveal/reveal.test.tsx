@@ -38,17 +38,17 @@ const versions: MusicVersion[] = [
   { version_id: 'v1', round: 1, player_id: 'p1', player_name: 'Earl', automatically_generated: false,
     pattern: music([0, 8], 100, [{ pitch: 60, start: 0, duration: 2 }, { pitch: 64, start: 4, duration: 2 }]),
     evolution: { status: 'first', chips: [{ kind: 'neutral', text: '100 BPM' }], facts: [], changes: null,
-      commentary: 'Earl lays down two kicks.', musical_change: '', source: 'measured' } },
+      summary: 'Started with kick and piano', commentary: 'Earl lays down two kicks.', musical_change: '', source: 'measured' } },
   { version_id: 'v2', round: 2, player_id: 'p2', player_name: 'Paul', automatically_generated: false,
     pattern: music([0, 4], 120, [{ pitch: 60, start: 0, duration: 4 }]),
-    evolution: { status: 'changed', facts: [], source: 'ai', commentary: 'Paul shoves the kick forward.', musical_change: 'The kick moves to beat two.',
+    evolution: { status: 'changed', facts: [], source: 'ai', summary: 'Pushed the kick forward', commentary: 'Paul shoves the kick forward.', musical_change: 'The kick moves to beat two.',
       chips: [{ kind: 'tempo', text: '100 → 120 BPM' }, { kind: 'added', text: '+1 added' }],
       changes: { added: [{ instrument: 'kick', pitch: null, start: 4, duration: null }],
         removed: [{ instrument: 'kick', pitch: null, start: 8, duration: null }, { instrument: 'piano', pitch: 64, start: 4, duration: 2 }],
         resized: [{ instrument: 'piano', pitch: 60, start: 0, duration: 4, previous_duration: 2 }] } } },
 ]
 const story: ChainStory = {
-  tagline: 'Two kicks and a push', journey: 'Earl starts it, Paul moves it.', turning_point_version: 2, turning_point: 'The kick moved.',
+  tagline: 'Two kicks and a push', turning_point_version: 2, turning_point: 'The kick moved.',
   survivor: 'One low piano note.', feel: null, prompt_reflection: null, source: 'ai', survivors: 1,
   origins: [{ instrument: 'kick', pitch: null, start: 0, version: 1 }, { instrument: 'kick', pitch: null, start: 4, version: 2 },
     { instrument: 'piano', pitch: 60, start: 0, version: 1 }],
@@ -77,8 +77,8 @@ const serverNow = () => now
 const submit = vi.fn(async () => true)
 const refresh = vi.fn()
 const onAudio = vi.fn()
-function theatre(state: EndgameState, { player = session, preferences = sound } = {}) {
-  return <RevealTheatre state={state} session={player} busy={false} submit={submit} serverNow={serverNow} audioPreferences={preferences}
+function theatre(state: EndgameState, { player = session, preferences = sound, paused = false } = {}) {
+  return <RevealTheatre state={state} session={player} busy={false} submit={submit} serverNow={serverNow} paused={paused} audioPreferences={preferences}
     onAudioPreferences={onAudio} refresh={refresh} promptCredit="Dreamed up by Earl" />
 }
 const comment = () => document.querySelector('.reveal-comment blockquote')?.textContent
@@ -144,6 +144,9 @@ describe('shared reveal', () => {
     expect(within(screen.getByRole('region', { name: 'Original prompt' })).getByText('“A sleepy robot”')).toBeTruthy()
     expect(screen.getByText('Two kicks and a push')).toBeTruthy()
     expect(within(screen.getByLabelText('Whose notes are in the final version')).getByText('2 of 3')).toBeTruthy()
+    expect(within(screen.getByRole('list', { name: 'Who did what' })).getAllByRole('listitem').map(item => item.querySelector('span:last-of-type')?.textContent))
+      .toEqual(['Earl Started with kick and piano', 'Paul Pushed the kick forward'])
+    expect(screen.queryByText('One low piano note.')).toBeNull() // Details belong to the results.
     expect(engine.start).toHaveBeenCalledTimes(3)
   })
 
@@ -153,6 +156,18 @@ describe('shared reveal', () => {
     await tick(50)
     view.rerender(theatre(structuredClone(stateWith(1)))); await tick(50)
     expect(engine.start).toHaveBeenCalledOnce()
+  })
+
+  it('stops the music while the host holds the timer', async () => {
+    now = T0 + 7000
+    const view = render(theatre(stateWith(1)))
+    await tick(50)
+    engine.stop.mockClear()
+    view.rerender(theatre(stateWith(1), { paused: true })); await tick(50)
+    expect(engine.stop).toHaveBeenCalled()
+    expect(engine.start).toHaveBeenCalledOnce()
+    view.rerender(theatre(stateWith(1))); await tick(50)
+    expect(engine.start).toHaveBeenCalledTimes(2)
   })
 
   it('asks again until late data arrives and shows who is next meanwhile', async () => {
@@ -212,7 +227,7 @@ describe('individual replay', () => {
     const network = vi.fn(); vi.stubGlobal('fetch', network)
     render(explorer())
     expect(screen.getByText('Two kicks and a push')).toBeTruthy()
-    const first = screen.getByRole('button', { name: /ROUND 1/ })
+    const first = screen.getByRole('button', { name: /Version 1/ })
     fireEvent.click(first)
     expect(first.getAttribute('aria-pressed')).toBe('true')
     expect(comment()).toBe('Earl lays down two kicks.')
@@ -224,8 +239,8 @@ describe('individual replay', () => {
 
   it('still works for a game saved without evolution data', () => {
     render(explorer({ ...stateWith(2).chain!, versions: versions.map(version => ({ ...version, evolution: undefined })) } as never))
-    fireEvent.click(screen.getByRole('button', { name: /ROUND 2/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Version 2/ }))
     expect(comment()).toBeUndefined()
-    expect(screen.getByRole('heading', { name: 'Round 2 · Paul' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Version 2 · Paul' })).toBeTruthy()
   })
 })

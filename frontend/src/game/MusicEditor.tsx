@@ -7,8 +7,8 @@ import { GameApi, GameApiError } from './api'
 import type { Assignment, PatternSubmission, PlayerSession, SessionState } from './api'
 import Endgame from './Endgame'
 import { LoadingStatus } from './PhaseStatus'
-import { RoundTimer } from './RoundTimer'
-import { useServerClock } from './useServerClock'
+import { GameTimer } from './GameTimer'
+import { useGameClock, useServerClock } from './useServerClock'
 import PlayerStatusSidebar from './PlayerStatusSidebar'
 import { endingStages } from './endgameTypes'
 import './prompt-card.css'
@@ -28,13 +28,14 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
   const clock = useServerClock()
+  const gameNow = useGameClock(clock.now, room?.paused_at)
   const [now, setNow] = useState(clock.now)
   const loadedAssignment = useRef<{ session: PlayerSession; apiBaseUrl?: string; round: number } | null>(null)
 
   useEffect(() => {
-    const interval = window.setInterval(() => setNow(clock.now()), 250)
+    const interval = window.setInterval(() => setNow(gameNow()), 250)
     return () => window.clearInterval(interval)
-  }, [clock])
+  }, [gameNow])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -79,6 +80,11 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
     }
   }, [session, apiBaseUrl, refresh, onEnding, clock])
 
+  function updateRoom(next: SessionState) {
+    setRoom(previous => previous && previous.state_version > next.state_version ? previous : next)
+    if (endingStages.includes(next.status)) onEnding?.()
+  }
+
   const submitted = room?.submitted_player_ids.includes(session.player_id)
   const currentAssignment = room?.status === 'composing' && assignment?.round === room.current_round ? assignment : null
   const deadline = room?.status === 'composing' && room.round_deadline ? Date.parse(room.round_deadline) : NaN
@@ -96,8 +102,8 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
         <strong>Room {session.session_code}</strong>
         {room && <span>Round {room.current_round} of {room.total_rounds}</span>}
         {room?.status === 'composing' && <span>{room.submitted_player_ids.length} of {room.players.length} submitted</span>}
-        {room?.status === 'composing' && <RoundTimer startedAt={room.round_started_at} deadline={room.round_deadline} now={clock.now}
-          label="Time left in this round" />}
+        {room?.status === 'composing' && <GameTimer session={session} room={room} apiBaseUrl={apiBaseUrl} now={gameNow}
+          label="Time left in this round" onState={updateRoom} />}
       </section>
       {error && <div className="connection-error" role="alert">
         <p>{error}</p>
@@ -136,10 +142,7 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
           session={session}
           room={room}
           apiBaseUrl={apiBaseUrl}
-          onState={(next) => {
-            setRoom(next)
-            if (endingStages.includes(next.status)) onEnding?.()
-          }}
+          onState={updateRoom}
           onExit={onExit}
         />
       )}

@@ -32,6 +32,7 @@ from game.lifecycle import (
     start_composing
 )
 from game.ending import ENDGAME_PHASES, guessed_player_ids, progress_ending, set_reveal_tempos, voted_player_ids
+from game.pause import pause_game, resume_game
 from game.realtime import build_state_changed_message, emit_signalr_messages
 from game.state import GamePhase, GameState
 from models import (
@@ -39,6 +40,7 @@ from models import (
     EndGameRequest,
     GameMode,
     GameStatus,
+    PauseRequest,
     PlayAgainRequest,
     PlayerInfo,
     SessionState,
@@ -193,7 +195,7 @@ class CosmosRoomRepository:
         with cosmos_operation():
             return list(self._container.query_items(
                 query="""SELECT TOP 24 VALUE c.roomId FROM c
-                    WHERE c.type = 'room' AND (
+                    WHERE c.type = 'room' AND NOT IS_DEFINED(c.paused_at) AND (
                         (c.state.status IN ('prompt_submission', 'composing',
                             'listening', 'guessing', 'guess_reveal', 'prompt_reveal', 'voting')
                             AND c.state.round_deadline <= @now)
@@ -252,6 +254,7 @@ def room_doc_to_game_state(room_doc: dict[str, Any]) -> GameState:
         state_version=int(state_block.get("state_version", 0)),
         round_started_at=_parse_dt(room_doc.get("round_started_at")),
         round_deadline=_parse_dt(raw_deadline),
+        paused_at=_parse_dt(room_doc.get("paused_at")),
         endgame=deepcopy(room_doc.get("endgame", {})),
         game_number=int(room_doc.get("game_number", 1)),
     )
@@ -276,6 +279,7 @@ def apply_game_state_to_room_doc(room_doc: dict[str, Any], game: GameState) -> d
     state_block["voted_player_ids"] = voted_player_ids(game)
     state_block["round_started_at"] = started_iso
     state_block["round_deadline"] = deadline_iso
+    state_block["paused_at"] = game.paused_at.isoformat() if game.paused_at is not None else None
     state_block["ended_early"] = bool(game.endgame.get("ended_early"))
     state_block["abandon_reason"] = game.endgame.get("abandon_reason")
     updated["phase"] = game.phase.value.upper()
@@ -291,6 +295,10 @@ def apply_game_state_to_room_doc(room_doc: dict[str, Any], game: GameState) -> d
     updated["prompt_chain_ids"] = dict(game.prompt_chain_ids)
     updated["round_started_at"] = started_iso
     updated["game_number"] = game.game_number
+    # Only paused rooms have this top-level property, so the expiry query can leave them out.
+    updated.pop("paused_at", None)
+    if game.paused_at is not None:
+        updated["paused_at"] = game.paused_at.isoformat()
     if game.endgame:
         updated["endgame"] = deepcopy(game.endgame)
     else:
@@ -327,6 +335,7 @@ def build_session_state(room_doc: dict[str, Any], game: GameState) -> SessionSta
         voted_player_ids=voted_player_ids(game),
         round_started_at=game.round_started_at,
         round_deadline=game.round_deadline,
+        paused_at=game.paused_at,
         ended_early=bool(game.endgame.get("ended_early")),
         abandon_reason=game.endgame.get("abandon_reason"),
     )
@@ -380,7 +389,7 @@ FALLBACK_PROMPT = "Compose a musical adventure through a mysterious world."
 
 
 def deadline_expired(game: GameState, now: datetime) -> bool:
-    return game.round_deadline is not None and game.round_deadline <= now
+    return game.paused_at is None and game.round_deadline is not None and game.round_deadline <= now
 
 
 def _prompt_chain_id(game: GameState, player_id: str) -> str:
@@ -410,7 +419,7 @@ def _reconcile_prompts(game: GameState, chain_repo: ChainRepository, expired: bo
             raise ConflictError("A recorded prompt chain is missing.")
     added = len(game.prompt_chain_ids) - previous
     game.state_version += added
-    if len(active_players) >= MIN_PLAYERS and set(active_players).issubset(set(game.prompt_chain_ids)):
+    if not game.paused_at and len(active_players) >= MIN_PLAYERS and set(active_players).issubset(set(game.prompt_chain_ids)):
         start_composing(game)
         return [build_state_changed_message(game, "composing_started")]
     return [build_state_changed_message(game, "prompt_submitted")] if added else []
@@ -471,7 +480,7 @@ def _reconcile_patterns(game: GameState, room_doc: dict[str, Any], chain_repo: C
     game.submitted_player_ids = persisted
     added = len(persisted - previous)
     game.state_version += added
-    if game.submitted_player_ids == set(game.player_order):
+    if not game.paused_at and game.submitted_player_ids == set(game.player_order):
         events = []
         if recovering:
             game.phase = GamePhase.TRANSITIONING
@@ -1001,6 +1010,7 @@ def execute_advance_round(req, session_code, signalr_out, room_repo, chain_repo)
                 return json_error("conflict", "Game cannot be advanced from this phase.", 409)
 
             events = []
+            resume_game(game, datetime.now(timezone.utc))
             if game.phase == GamePhase.PROMPT_SUBMISSION:
                 events = _reconcile_prompts(game, chain_repo, expired=True)
             elif game.phase in (GamePhase.COMPOSING, GamePhase.TRANSITIONING):
@@ -1026,6 +1036,55 @@ def execute_advance_round(req, session_code, signalr_out, room_repo, chain_repo)
         return json_error("conflict", str(exc), 409)
     except NotFoundError as exc:
         return json_error("not_found", str(exc), 404)
+    except CosmosStoreError:
+        return json_error("storage_unavailable", "Game storage unavailable.", 503)
+
+
+def execute_pause(
+    req: func.HttpRequest,
+    session_code: str,
+    signalr_out: func.Out[str],
+    room_repo: RoomRepository,
+    chain_repo: ChainRepository,
+) -> func.HttpResponse:
+    """Host only: hold or continue the timer of the current stage. Repeating a request is safe."""
+    try:
+        paused = PauseRequest.model_validate(req.get_json()).paused
+    except (ValueError, ValidationError):
+        return json_error("invalid_req", "Say whether the timer is paused.", 422)
+    try:
+        for attempt in range(5):
+            room_doc = room_repo.get_room(session_code)
+            if room_doc is None:
+                return json_error("not_found", f"Room {session_code} not found.", 404)
+            auth = authenticate_player(req, room_doc)
+            if isinstance(auth, func.HttpResponse):
+                return auth
+            game = room_doc_to_game_state(room_doc)
+            if auth[0] != game.host_id:
+                return json_error("forbidden", "Only the host can pause the timer.", 403)
+            now = datetime.now(timezone.utc)
+            events = []
+            if pause_game(game, now) if paused else resume_game(game, now):
+                room_doc = apply_game_state_to_room_doc(room_doc, game)
+                try:
+                    room_repo.save_room(room_doc)
+                except StaleRoomError:
+                    if attempt == 4:
+                        raise
+                    continue
+                events = [build_state_changed_message(game, "game_paused" if paused else "game_resumed")]
+            state = build_session_state(room_doc, game)
+            if events and not paused:
+                # Everyone may have finished during the pause.
+                state, more = reconcile_room(session_code, room_repo, chain_repo)
+                events += more
+            emit_signalr_messages(signalr_out, events)
+            return func.HttpResponse(state.model_dump_json(), status_code=200, mimetype="application/json")
+    except NotFoundError as exc:
+        return json_error("not_found", str(exc), 404)
+    except (ConflictError, ValueError) as exc:
+        return json_error("conflict", str(exc), 409)
     except CosmosStoreError:
         return json_error("storage_unavailable", "Game storage unavailable.", 503)
 
@@ -1066,7 +1125,7 @@ def execute_submit_prompt(
 
             # Admission inference happens once, outside all persistence/recovery
             # retries, and without holding a database or process lock.
-            identity = (game.game_number, game.round_started_at, tuple(game.player_order))
+            identity = (game.game_number, tuple(game.player_order))
             try:
                 decision = moderate_prompt(prompt)
             except AIFilteredError:
@@ -1087,14 +1146,13 @@ def execute_submit_prompt(
             current_player_id, _ = auth
             game = room_doc_to_game_state(room_doc)
             if (current_player_id != player_id or player_id not in game.player_order
-                    or (game.game_number, tuple(game.player_order)) != (identity[0], identity[2])
+                    or (game.game_number, tuple(game.player_order)) != identity
                     or game.game_mode == GameMode.ai_secret.value):
                 return json_error("conflict", "The match changed while the prompt was checked.", 409)
             # Another exact submission or the deadline timer may have created
             # the immutable slot while moderation was running.
             chain = chain_repo.get_chain(session_code, chain_id)
             if chain is None and (game.phase != GamePhase.PROMPT_SUBMISSION
-                                  or game.round_started_at != identity[1]
                                   or deadline_expired(game, datetime.now(timezone.utc))):
                 return json_error("conflict", "Prompt submission has closed.", 409)
             try:

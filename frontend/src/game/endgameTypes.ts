@@ -10,6 +10,8 @@ export type EndgameCommand = {
   target_player_id?: string
   rating?: number
   reveal_index?: number
+  slide?: number
+  auto?: boolean
 }
 export type MusicEvent = { instrument: Instrument; pitch: number | null; start: number; duration: number | null }
 // Measured by the server. Commentary is AI text only when source is "ai".
@@ -18,10 +20,10 @@ export type VersionEvolution = {
   chips: { kind: 'added' | 'removed' | 'changed' | 'tempo' | 'neutral'; text: string }[]
   facts: string[]
   changes: { added: MusicEvent[]; removed: MusicEvent[]; resized: (MusicEvent & { previous_duration: number })[] } | null
-  commentary: string; musical_change: string; source: 'ai' | 'measured'
+  summary?: string; commentary: string; musical_change: string; source: 'ai' | 'measured'
 }
 export type ChainStory = {
-  tagline: string | null; journey: string | null; turning_point_version: number | null; turning_point: string | null
+  tagline: string | null; turning_point_version: number | null; turning_point: string | null
   survivor: string | null; feel: string | null; prompt_reflection: string | null; source: 'ai' | 'measured'
   origins: { instrument: Instrument; pitch: number | null; start: number; version: number }[]; survivors: number | null
 }
@@ -37,7 +39,7 @@ export type MusicVersion = {
 }
 export type RevealedChain = {
   chain_id: string; pattern: MusicalPattern
-  original_prompt?: string; prompt_creator_id?: string; known_prompt?: string
+  original_prompt?: string; prompt_creator_id?: string; known_prompt?: string; known_prompt_role?: 'author' | 'composer'
   prompt_automatically_generated?: boolean; versions?: MusicVersion[]
   evolution?: { status: 'ready' | 'pending' | 'fallback'; story: ChainStory }
 }
@@ -69,6 +71,9 @@ export type MasterGuesserResult = {
   }[]
 }
 
+/** Shared position in the awards show. `slide` equal to `slides` means the final results. */
+export type AwardsShowState = { slide: number; auto: boolean; started_at: string; slides: number; seconds: number }
+
 // Null is retained for pre-reveal privacy and compatibility with older servers.
 export type EndgameState = {
   match_id?: string; server_time?: string; server_received_at?: string
@@ -82,5 +87,6 @@ export type EndgameState = {
   ai_evaluation: ChainAIEvaluation | null
   ended_early?: boolean
   abandon_reason?: string | null
+  awards_show?: AwardsShowState
   results?: { best_tracks: TrackRanking[]; fan_favourites: FanRanking[]; ai_evaluation: MasterGuesserResult | null }
 }

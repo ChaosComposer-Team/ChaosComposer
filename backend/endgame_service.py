@@ -10,9 +10,10 @@ from pydantic import Field, ValidationError
 from models import APIModel, Identifier, PromptText
 from evolution_service import evolution_status, project_reveal, project_story, project_versions, schedule_musical_evolution
 from game.ending import (
-    ENDGAME_PHASES, active_chain_id, active_reveal, advance_reveal, favourite_targets, guessers, progress_ending,
-    voting_progress,
+    AWARD_SLIDE_SECONDS, AWARD_SLIDES, ENDGAME_PHASES, active_chain_id, active_reveal, advance_reveal, favourite_targets,
+    guessers, progress_ending, set_awards_show, voting_progress,
 )
+from game.pause import game_clock
 from game.reveal import current_stage
 from game.state import GamePhase
 from game.realtime import build_state_changed_message, emit_signalr_messages
@@ -32,6 +33,8 @@ class EndgameCommand(APIModel):
     target_player_id: Identifier | None = None
     rating: int | None = Field(default=None, strict=True, ge=1, le=5)
     reveal_index: int | None = Field(default=None, strict=True, ge=0, le=20)
+    slide: int | None = Field(default=None, strict=True, ge=0, le=AWARD_SLIDES)
+    auto: bool | None = Field(default=None, strict=True)
 
 
 def public_chain(game, chain_repo, cid, *, reveal=False, show_known_prompt=False, now=None):
@@ -85,7 +88,7 @@ def public_chain(game, chain_repo, cid, *, reveal=False, show_known_prompt=False
 
 def project_ending(room_doc, game, chain_repo, player_id, *, now=None):
     """Explicit allowlist: never serialize private room/endgame documents."""
-    now = now or datetime.now(timezone.utc)
+    now = game_clock(game, now or datetime.now(timezone.utc))
     ended_early = bool(game.endgame.get("ended_early"))
     abandon_reason = game.endgame.get("abandon_reason")
     result = {"room": build_session_state(room_doc, game).model_dump(mode="json"),
@@ -108,6 +111,8 @@ def project_ending(room_doc, game, chain_repo, player_id, *, now=None):
                 if not ended_early:
                     raise
         result["chains"] = chains
+        if game.endgame.get("show"):
+            result["awards_show"] = {**game.endgame["show"], "slides": AWARD_SLIDES, "seconds": AWARD_SLIDE_SECONDS}
         return result
     cid = active_chain_id(game)
     track = game.endgame["tracks"][cid]
@@ -129,6 +134,8 @@ def project_ending(room_doc, game, chain_repo, player_id, *, now=None):
         "playback_started_at": track.get("playback_started_at"),
         "ai_evaluation": project_chain_evaluation(game, cid),
     })
+    if "known_prompt" in result["chain"]:
+        result["chain"]["known_prompt_role"] = "author" if game.prompt_chain_ids.get(player_id) == cid else "composer"
     reveal = result["chain"].pop("reveal", None)
     if reveal:
         result["reveal"] = reveal
@@ -147,13 +154,13 @@ def execute_endgame(req, session_code, signalr_out, room_repo, chain_repo, actio
     now = now or datetime.now(timezone.utc)
     command = None
     if action is not None:
-        if action not in {"guess", "favourite", "rating", "advance", "play", "reveal_next", "reveal_skip"}:
+        if action not in {"guess", "favourite", "rating", "advance", "play", "reveal_next", "reveal_skip", "awards"}:
             return json_error("not_found", "End-game action not found.", 404)
         try:
             command = EndgameCommand.model_validate(req.get_json())
-            supplied = {key for key in ("text", "target_player_id", "rating", "reveal_index") if getattr(command, key) is not None}
+            supplied = {key for key in ("text", "target_player_id", "rating", "reveal_index", "slide", "auto") if getattr(command, key) is not None}
             required = {"guess": {"text"}, "favourite": {"target_player_id"}, "rating": {"rating"},
-                        "reveal_next": {"reveal_index"}}.get(action, set())
+                        "reveal_next": {"reveal_index"}, "awards": {"slide", "auto"}}.get(action, set())
             if supplied != required:
                 raise ValueError("Provide only the fields required for this action.")
         except (ValueError, ValidationError):
@@ -180,7 +187,7 @@ def execute_endgame(req, session_code, signalr_out, room_repo, chain_repo, actio
             if command:
                 if command.chain_id not in game.endgame["tracks"]:
                     return json_error("conflict", "Unknown chain in this room.", 409)
-                if action in {"advance", "play", "reveal_next", "reveal_skip"} and player_id != game.host_id:
+                if action in {"advance", "play", "reveal_next", "reveal_skip", "awards"} and player_id != game.host_id:
                     return json_error("forbidden", "Only the host controls the shared stages.", 403)
                 track = game.endgame["tracks"][command.chain_id]
                 category = {"guess": "guesses", "favourite": "favourites", "rating": "ratings"}.get(action)
@@ -199,6 +206,13 @@ def execute_endgame(req, session_code, signalr_out, room_repo, chain_repo, actio
                     track[category][player_id] = value
                     game.state_version += 1
                     progress_ending(game, now)
+                elif action == "awards":
+                    if game.phase != GamePhase.FINISHED:
+                        return json_error("conflict", "The awards have not started.", 409)
+                    show = game.endgame.get("show")
+                    # A repeated click must not restart the time of the current slide.
+                    if not show or (show["slide"], show["auto"]) != (command.slide, command.auto):
+                        set_awards_show(game, command.slide, command.auto, now)
                 elif command.expected_stage == game.phase.value and command.chain_id == active_chain_id(game):
                     if action in {"reveal_next", "reveal_skip"}:
                         if game.phase != GamePhase.PROMPT_REVEAL:

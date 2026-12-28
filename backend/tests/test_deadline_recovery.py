@@ -226,6 +226,7 @@ def test_expiry_query_is_bounded_and_targets_only_active_room_documents():
     kwargs = container.query_items.call_args.kwargs
     assert "TOP 24 VALUE c.roomId" in kwargs["query"]
     assert "c.type = 'room'" in kwargs["query"]
+    assert "NOT IS_DEFINED(c.paused_at)" in kwargs["query"]
     assert "c.state.round_deadline <= @now" in kwargs["query"]
     assert "c.state.status = 'transitioning'" in kwargs["query"]
     assert kwargs["parameters"] == [{"name": "@now", "value": now.isoformat()}]

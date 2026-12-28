@@ -2,6 +2,8 @@ import json
 import math
 from uuid import UUID
 
+from unittest.mock import Mock
+
 import pytest
 from pydantic import ValidationError
 
@@ -49,6 +51,26 @@ def test_normalisation(text, expected):
 def test_invalid_text(value):
     with pytest.raises(GuessEvaluationInputError):
         normalize_text(value)
+
+
+@pytest.mark.parametrize("prompt, guess, same", [
+    ("Sitting in your private jet about to take off", "sitting in ur private jet about to take off.", True),
+    ("Sitting in your private jet about to take off", "Siting in your private jet about to take off", True),
+    ("Are you going to the night market", "r u going to the nite market?", True),
+    ("Sitting in your private jet about to take off", "jet take off", False),
+    ("Sitting in your private jet about to take off", "Sitting in your private jet about to land", False),
+    ("A plane landing at midnight", "A planet landing at midnight", False),
+    ("Dancing with no shoes on", "Dancing with new shoes on", False),
+    ("A quiet night by the sea", "A quiet light by the sea", False),
+])
+def test_the_same_words_with_chat_spelling_are_an_exact_match(prompt, guess, same):
+    ai = Mock()
+    ai.embed_text.side_effect = lambda text, **_: [1.0, 0.0] if text == prompt else [0.9, 0.2]
+    ai.generate_text.return_value = "Close."
+    result = evaluate_chain_guesses(prompt, {"p": guess}, ai).results[0]
+    assert (result.classification == "exact_match") is same
+    assert (result.score == 100) is same
+    assert ai.embed_text.called is not same
 
 
 def test_negation_is_not_an_exact_match():
@@ -160,7 +182,7 @@ def test_semantic_categories_caching_and_serialisation():
     assert all(0 <= row.score <= 100 and math.isfinite(row.score) for row in report.results)
     data = report.model_dump(mode="json")
     json.dumps(data, allow_nan=False)
-    assert data["chain_id"] == "chain_1" and data["scoring_version"] == "guess-v2"
+    assert data["chain_id"] == "chain_1" and data["scoring_version"] == "guess-v3"
     assert data["thresholds"]["very_close"] == 0.7
     assert "embedding" not in data["results"][0]
 

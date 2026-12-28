@@ -65,7 +65,7 @@ def test_actual_authoritative_closed_guesses_and_eligibility(ending):
     assert report.results[0].evaluation_method == "exact_match"
     assert {text for text, _ in ai.calls} == {"Prompt 1", "Underwater city"}
     assert report.room_id == code and report.match_id == f"{code}:g1"
-    assert report.chain_id == "chain_1" and report.scoring_version == "guess-v2"
+    assert report.chain_id == "chain_1" and report.scoring_version == "guess-v3"
 
 
 @pytest.mark.parametrize("phase", [GamePhase.LOBBY, GamePhase.LISTENING, GamePhase.GUESSING])

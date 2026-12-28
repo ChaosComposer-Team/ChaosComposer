@@ -20,6 +20,8 @@ export interface SessionState {
   challenge_theme?: string | null
   round_deadline: string | null
   round_started_at?: string | null
+  /** Set while the host holds the timer. */
+  paused_at?: string | null
   /** The server clock when the response was sent. Only GET responses have it. */
   server_time?: string | null
   players: { player_id: string; name: string; is_host: boolean; is_ready: boolean }[]
@@ -191,6 +193,10 @@ export class GameApi {
 
   advanceGame(expectedStateVersion: number, signal: AbortSignal): Promise<SessionState> {
     return this.request<SessionState>('/advance', signal, { expected_state_version: expectedStateVersion })
+  }
+
+  setPaused(paused: boolean, signal: AbortSignal): Promise<SessionState> {
+    return this.request<SessionState>('/pause', signal, { paused })
   }
 
   async leaveGame(signal: AbortSignal): Promise<SessionState> {

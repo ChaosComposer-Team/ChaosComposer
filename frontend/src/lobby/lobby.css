@@ -50,7 +50,7 @@
 /* Header */
 .arcade-header {
   height: 94px;
-  width: min(100%, 1480px);
+  width: min(100%, 1880px);
   margin: 0 auto;
   padding: 12px clamp(24px, 3.2vw, 56px);
   display: flex;
@@ -109,7 +109,7 @@
 }
 
 .arcade-entry-layout {
-  width: min(100%, 1480px);
+  width: min(100%, 1880px);
   min-height: calc(100dvh - 94px);
   margin-inline: auto;
   padding: clamp(15px, 2.4vh, 28px) clamp(24px, 3.2vw, 56px);
@@ -428,8 +428,8 @@
 @keyframes arcade-float-right { 0%,100% { transform: rotate(8deg) translateY(0); } 50% { transform: rotate(8deg) translateY(-10px); } }
 
 .arcade-app .arcade-legacy {
-  width: min(100%, 1470px);
-  max-width: 1470px;
+  width: min(100%, 1880px);
+  max-width: 1880px;
   margin: 0 auto;
   padding: 18px clamp(17px, 3vw, 48px) 36px;
   color: var(--arcade-ink);
@@ -888,7 +888,7 @@
 
 .arcade-room-stage {
   min-height: calc(100dvh - 94px);
-  width: min(100%, 1480px);
+  width: min(100%, 1880px);
   margin-inline: auto;
   padding: clamp(22px, 4vh, 48px) clamp(18px, 4vw, 64px);
   display: grid;
@@ -995,7 +995,7 @@
 }
 
 .arcade-app .arcade-header {
-  width: min(calc(100% - 40px), 1420px);
+  width: min(calc(100% - 40px), 1840px);
   height: 78px;
   margin: 14px auto 0;
   padding: 0 clamp(18px, 2.8vw, 36px);
@@ -1061,7 +1061,7 @@
   .arcade-app .arcade-nav button { padding: 7px 6px; font-size: 10px; }
 }
 .arcade-lobby-stage {
-  width: min(100%, 1480px);
+  width: min(100%, 1880px);
   min-height: calc(100dvh - 106px);
   margin: 0 auto;
   padding: clamp(18px, 3vh, 36px) clamp(24px, 3.2vw, 56px) 36px;
@@ -1074,7 +1074,7 @@
   position: relative;
   flex: 1 1 0;
   min-width: 0;
-  max-width: 1190px;
+  max-width: 1560px;
   padding: clamp(24px, 3vw, 38px);
   border: 3px solid #5479a7;
   background: linear-gradient(145deg, #172b4c 0%, #101f3b 76%);
@@ -1285,7 +1285,7 @@
   .arcade-lobby-stage { min-height: calc(100dvh - 84px); align-items: start; padding: 18px 13px 35px; }
   .arcade-live-lobby { padding: 20px 14px; border-width: 3px; box-shadow: 5px 5px 0 var(--arcade-shadow); }
   .arcade-lobby-top { position: relative; flex-direction: column; align-items: stretch; gap: 18px; }
-  .arcade-lobby-top > .round-timer { position: absolute; top: 38px; right: 0; }
+  .arcade-lobby-top > .game-timer { justify-content: space-between; }
   .arcade-lobby-invite { justify-content: space-between; }
   .arcade-lobby-code { min-width: 0; flex: 1; }
   .arcade-lobby-code strong { font-size: 20px; }
