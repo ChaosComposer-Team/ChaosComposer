@@ -127,7 +127,8 @@ button {
   font-weight: 600;
 }
 
-button:hover:enabled {
+/* Low priority, so that this pale colour never lands under the light text of a styled button. */
+button:where(:hover:enabled) {
   background: #f1edf8;
   border-color: #8e7bae;
 }
