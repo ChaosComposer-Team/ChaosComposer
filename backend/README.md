@@ -7,9 +7,7 @@ See [monitoring and diagnostics](../docs/monitoring.md) for the dashboard, queri
 
 New user-submitted prompts require the existing Azure AI chat configuration for
 server-side moderation before acceptance. Checking failures do not admit user
-text; existing deadline fallback prompts still allow recovery. See the
-[prompt moderation guide](../docs/ai-prompt-moderation.md) for policy, error codes,
-tests and the explicitly enabled live smoke/benchmark commands.
+text; existing deadline fallback prompts still allow recovery.
 
 ## Run locally on Windows
 
