@@ -81,7 +81,12 @@ export default function PromptSubmission({ session, room, onState, onInvalidSess
           return
         }
       }
-      if (status === 422 || (status === 503 && code?.startsWith('prompt_check_'))) {
+      if (status === 429) {
+        const retryAfter = cause instanceof GameApiError ? cause.retryAfter : undefined
+        setPending('')
+        clearPendingPrompt(session)
+        setError(`You're submitting too rapidly — please wait ${retryAfter ? `${retryAfter}s` : 'a moment'} and try again.`)
+      } else if (status === 422 || (status === 503 && code?.startsWith('prompt_check_'))) {
         setPending('')
         clearPendingPrompt(session)
         setError(code === 'prompt_rejected' || code === 'prompt_filtered' || code?.startsWith('prompt_check_')

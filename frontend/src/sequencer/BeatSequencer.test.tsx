@@ -56,6 +56,16 @@ it('keeps edits made while a starter is generating until the player chooses to r
   expect(screen.getByLabelText('Snare, step 4').getAttribute('aria-pressed')).toBe('true')
 })
 
+it('shows an inline rate-limit warning when generating a starter too rapidly', async () => {
+  const err = Object.assign(new Error('Too many requests.'), { status: 429, retryAfter: 60 })
+  render(<BeatSequencer onGenerateStarter={async () => { throw err }} />)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Generate AI starter' }))
+  const alert = await screen.findByRole('alert')
+  expect(alert.textContent).toContain("You're clicking too rapidly")
+  expect(alert.textContent).toContain('60s')
+})
+
 it('plays and stops with Space and ignores a held key', async () => {
   render(<BeatSequencer />)
 
