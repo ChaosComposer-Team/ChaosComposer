@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from uuid import UUID, uuid4
 import azure.functions as func
 from chat_http import handle_chat_http
+from chat_service import RateLimiter
 from azure_functions_openapi.decorator import openapi
 from azure_functions_openapi.spec import get_openapi_json
 from azure_functions_openapi.swagger_ui import render_swagger_ui
@@ -36,8 +37,26 @@ from room_store import (
     ROOM_CODE_PATTERN,
     handle_create_room_http,
     handle_room_status_http,
+    hash_token,
     normalize_room_code,
 )
+
+# Per-instance guards against rapid AI endpoint spam. Global cross-instance
+# enforcement requires an external store (e.g. Redis, APIM, or Front Door).
+_prompt_limiter = RateLimiter(max_events=5, window=30.0)
+_suggestion_limiter = RateLimiter(max_events=5, window=30.0)
+_starter_limiter = RateLimiter(max_events=3, window=60.0)
+
+
+def _check_ai_rate_limit(req: func.HttpRequest, session_code: str, limiter: RateLimiter) -> func.HttpResponse | None:
+    token = (req.headers.get("X-Player-Token") or "").strip()
+    if not token:
+        return None
+    if not limiter.allow(f"{session_code}:{hash_token(token)}"):
+        response = json_error("rate_limited", "Too many requests. Please wait a moment and try again.", 429)
+        response.headers["Retry-After"] = str(int(limiter._window))
+        return response
+    return None
 from game.realtime import SIGNALR_HUB_NAME, emit_signalr_messages
 from lobby_realtime import (
     realtime_available,
@@ -503,13 +522,16 @@ def play_again(req: func.HttpRequest) -> func.HttpResponse:
     route='/api/sessions/{session_code}/prompts', method='post',
     parameters=PLAYER_TOKEN,
     requests=SubmitPromptRequest,
-    responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422, 503)),
+    responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422, 429, 503)),
     tags=['prompts'],
 )
 def submit_prompt(req: func.HttpRequest) -> func.HttpResponse:
     session_code = normalize_room_code(req.route_params.get("session_code", ""))
     if not ROOM_CODE_PATTERN.fullmatch(session_code):
         return json_error("not_found", "Room not found.", 404)
+    limited = _check_ai_rate_limit(req, session_code, _prompt_limiter)
+    if limited is not None:
+        return limited
     return execute_submit_prompt(
         req=req,
         session_code=session_code,
@@ -526,13 +548,16 @@ def submit_prompt(req: func.HttpRequest) -> func.HttpResponse:
     route='/api/sessions/{session_code}/prompt-suggestions', method='post',
     parameters=PLAYER_TOKEN,
     requests=PromptSuggestionsRequest,
-    responses=documented_responses(PromptSuggestionsResponse, success=200, errors=(401, 403, 404, 409, 422, 503)),
+    responses=documented_responses(PromptSuggestionsResponse, success=200, errors=(401, 403, 404, 409, 422, 429, 503)),
     tags=['prompts'],
 )
 def suggest_prompts(req: func.HttpRequest, context: func.Context = None) -> func.HttpResponse:
     session_code = normalize_room_code(req.route_params.get("session_code", ""))
     if not ROOM_CODE_PATTERN.fullmatch(session_code):
         return json_error("not_found", "Room not found.", 404)
+    limited = _check_ai_rate_limit(req, session_code, _suggestion_limiter)
+    if limited is not None:
+        return limited
     return execute_suggest_prompts(
         req=req,
         session_code=session_code,
@@ -570,6 +595,9 @@ def starter_composition(req: func.HttpRequest) -> func.HttpResponse:
     code = normalize_room_code(req.route_params.get("session_code", ""))
     if not ROOM_CODE_PATTERN.fullmatch(code):
         return json_error("not_found", "Room not found.", 404)
+    limited = _check_ai_rate_limit(req, code, _starter_limiter)
+    if limited is not None:
+        return limited
     assignment_response = execute_get_assignment(req, code, get_gameplay_room_repository(), get_chain_repository())
     if assignment_response.status_code != 200:
         return assignment_response
