@@ -769,12 +769,24 @@ def execute_start_game(
         # Only the chain IDs in the conditionally saved room are ever read by the game.
         attempt_id = uuid4().hex[:8]
         prefix = "" if game_state.game_number <= 1 else f"g{game_state.game_number}_"
+
+        def cleanup_created_chains() -> None:
+            delete = getattr(chain_repo, "delete_chain", None)
+            if not callable(delete):
+                return
+            for created_id in chain_ids:
+                try:
+                    delete(session_code, created_id)
+                except CosmosStoreError:
+                    pass
+
         try:
             for pid, prompt in zip(game_state.player_order, cleaned_prompts):
                 chain_id = f"{prefix}chain_{pid}_{attempt_id}"
                 create_chain_document(chain_repo, session_code, chain_id, prompt, automatically_generated=True)
                 chain_ids.append(chain_id)
         except CosmosStoreError:
+            cleanup_created_chains()
             return json_error("storage_unavailable", "Game storage unavailable.", 503)
 
         start_game(
@@ -787,6 +799,7 @@ def execute_start_game(
         start_ai_secret_composing(game_state, chain_ids)
         event_name = "composing_started"
     else:
+        cleanup_created_chains = None
         start_game(
             game_state,
             player_id,
@@ -801,6 +814,8 @@ def execute_start_game(
     try:
         room_repo.save_room(updated_room_doc)
     except (StaleRoomError, CosmosStoreError) as exc:
+        if cleanup_created_chains is not None:
+            cleanup_created_chains()
         if isinstance(exc, StaleRoomError):
             return json_error("conflict", "Room state is stale.", 409)
         else:

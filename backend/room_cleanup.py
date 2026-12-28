@@ -9,7 +9,8 @@ from typing import Mapping, Protocol
 
 logger = logging.getLogger(__name__)
 
-BATCH_SIZE = 50
+BATCH_SIZE = 500
+MAX_BATCHES_PER_RUN = 10
 
 
 class RoomChangedError(Exception):
@@ -82,25 +83,35 @@ class CleanupSummary:
 
 
 def cleanup_once(repo: CleanupRepository, now: datetime | None = None,
-                 limits: CleanupLimits | None = None, batch_size: int = BATCH_SIZE) -> CleanupSummary:
-    """Delete up to batch_size expired rooms. Each room is deleted only if untouched since it was read."""
+                 limits: CleanupLimits | None = None, batch_size: int = BATCH_SIZE,
+                 max_batches: int = MAX_BATCHES_PER_RUN) -> CleanupSummary:
+    """Delete up to batch_size * max_batches expired rooms. Each room is deleted only if untouched since it was read."""
     now = now or datetime.now(timezone.utc)
     limits = limits or CleanupLimits()
 
     def cutoff(limit: timedelta) -> int:
         return int((now - limit).timestamp())
 
-    rows = repo.stale_rooms(cutoff(limits.lobby_idle), cutoff(limits.in_progress_idle),
-                            cutoff(limits.finished_retention), batch_size)
+    lobby_cutoff = cutoff(limits.lobby_idle)
+    in_progress_cutoff = cutoff(limits.in_progress_idle)
+    finished_cutoff = cutoff(limits.finished_retention)
     deleted = skipped = 0
-    for row in rows:
-        doc = {"_ts": row.get("_ts"), "state": {"status": row.get("status", "")}}
-        if not is_room_expired(doc, now, limits):
-            skipped += 1
-            continue
-        try:
-            repo.delete_room_and_chains(row["roomId"], row["_etag"])
-            deleted += 1
-        except RoomChangedError:
-            skipped += 1
+    for _ in range(max_batches):
+        rows = repo.stale_rooms(lobby_cutoff, in_progress_cutoff, finished_cutoff, batch_size)
+        if not rows:
+            break
+        batch_deleted = 0
+        for row in rows:
+            doc = {"_ts": row.get("_ts"), "state": {"status": row.get("status", "")}}
+            if not is_room_expired(doc, now, limits):
+                skipped += 1
+                continue
+            try:
+                repo.delete_room_and_chains(row["roomId"], row["_etag"])
+                deleted += 1
+                batch_deleted += 1
+            except RoomChangedError:
+                skipped += 1
+        if len(rows) < batch_size or batch_deleted == 0:
+            break
     return CleanupSummary(deleted=deleted, skipped=skipped)

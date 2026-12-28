@@ -90,6 +90,7 @@ class ChainRepository(Protocol):
     """Save creates a chain or replaces it only with the revision returned by a read."""
     def get_chain(self, session_code: str, chain_id: str) -> dict[str, Any] | None: ...
     def save_chain(self, chain_doc: dict[str, Any]) -> None: ...
+    def delete_chain(self, session_code: str, chain_id: str) -> None: ...
     def list_chains_for_session(self, session_code: str) -> list[dict[str, Any]]: ...
 
 class InMemoryChainRepository:
@@ -114,6 +115,10 @@ class InMemoryChainRepository:
                 raise StaleChainError("The chain changed during submission.")
             self._revision += 1
             self._store[key] = {**deepcopy(chain_doc), "_etag": str(self._revision)}
+
+    def delete_chain(self, session_code: str, chain_id: str) -> None:
+        with self._lock:
+            self._store.pop((session_code, chain_id), None)
 
     def list_chains_for_session(self, session_code: str) -> list[dict[str, Any]]:
         with self._lock:
@@ -156,6 +161,13 @@ class CosmosChainRepository:
         if not document.get("_etag") or document["_etag"] == "*":
             raise CosmosStoreError("Cosmos returned a chain without a valid ETag.")
         return document
+
+    def delete_chain(self, session_code: str, chain_id: str) -> None:
+        with cosmos_operation():
+            try:
+                self._container.delete_item(item=chain_id, partition_key=session_code)
+            except CosmosResourceNotFoundError:
+                pass
 
     def save_chain(self, chain_doc: dict[str, Any]) -> None:
         if (
