@@ -45,7 +45,7 @@ from room_store import (
 # enforcement requires an external store (e.g. Redis, APIM, or Front Door).
 _prompt_limiter = RateLimiter(max_events=5, window=30.0)
 _suggestion_limiter = RateLimiter(max_events=5, window=30.0)
-_starter_limiter = RateLimiter(max_events=3, window=60.0)
+_starter_limiter = RateLimiter(max_events=10, window=30.0)
 
 
 def _check_ai_rate_limit(req: func.HttpRequest, session_code: str, limiter: RateLimiter) -> func.HttpResponse | None:
