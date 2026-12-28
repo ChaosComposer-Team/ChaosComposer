@@ -334,7 +334,7 @@ def test_ai_start_uses_ready_made_prompts_when_ai_fails(ai, repos, caplog):
 
 @pytest.mark.parametrize("error, status", [(StaleRoomError("stale"), 409), (CosmosStoreError("offline"), 503)])
 def test_retry_after_a_failed_room_save_uses_one_consistent_set(ai, repos, monkeypatch, error, status):
-    """The first attempt leaves saved chains behind. The retry must neither fail nor mix with them."""
+    """A failed room save rolls back its uncommitted chains. The retry creates one clean set."""
     rooms, chains = repos
     code, tokens, version = ready_room()
     save = rooms.save_room
@@ -343,13 +343,14 @@ def test_retry_after_a_failed_room_save_uses_one_consistent_set(ai, repos, monke
         raise error
     monkeypatch.setattr(rooms, "save_room", fail)
     assert start(code, tokens[0], version, game_mode="ai_secret", challenge_theme="Space")[0] == status
-    assert len(chains.list_chains_for_session(code)) == 3
+    assert len(chains.list_chains_for_session(code)) == 0
     assert call(function_app.get_session, code, tokens[0])[1]["status"] == "lobby"
 
     monkeypatch.setattr(rooms, "save_room", save)
     ai.ideas = [(f"Second {word}", "creative") for word in ("ant", "bee", "cat", "dog", "elk")]
     assert start(code, tokens[0], version, game_mode="ai_secret", challenge_theme="Animals")[0] == 200
-    assert len(ai.calls[1][0]["avoid"]) == 3
+    assert len(ai.calls[1][0]["avoid"]) == 0
+    assert len(chains.list_chains_for_session(code)) == 3
     prompts = {call(function_app.get_assignment, code, token)[1]["assignment"]["prompt"] for token in tokens}
     assert prompts == {"Second ant", "Second bee", "Second cat"}
     # Repeating the committed start cannot change the challenges.
