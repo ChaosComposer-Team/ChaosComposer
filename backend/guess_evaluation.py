@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
-from ai_service import AIError, AIResponseError, get_ai_service
+from ai_service import AIError, AIFilteredError, AIResponseError, get_ai_service
 from models import APIModel, Identifier, PromptText
 
 SCORING_VERSION = "guess-v3"
@@ -343,12 +343,16 @@ def evaluate_chain_guesses(
     normal_prompt = normalize_text(original_prompt)
     if not isinstance(guesses, Mapping):
         raise GuessEvaluationInputError("Guesses must be a player-ID to text mapping.")
-    validated = []
+    validated: list[tuple[str, str, str | None]] = []
     for player_id, guess in guesses.items():
         if not isinstance(player_id, str) or not player_id.strip():
             raise GuessEvaluationInputError("Each guess must have a nonempty player ID.")
         text = _validate_text(guess)
-        validated.append((player_id, text, normalize_text(text)))
+        try:
+            normal_guess: str | None = normalize_text(text)
+        except GuessEvaluationInputError:
+            normal_guess = None
+        validated.append((player_id, text, normal_guess))
     try:
         cid = str(UUID(str(correlation_id))) if correlation_id is not None else str(uuid4())
         report = ChainEvaluation(
@@ -382,7 +386,10 @@ def evaluate_chain_guesses(
     try:
         for player_id, guess, normal_guess in validated:
             raw = None
-            if normal_guess == normal_prompt:
+            if normal_guess is None:
+                score, category, method, raw = 0.0, "unrelated", "embedding_cosine", 0.0
+                explanation = "Unrelated (0.0%) — this guess only contained punctuation or symbols with no words to compare."
+            elif normal_guess == normal_prompt:
                 score, category, method = 100.0, "exact_match", "exact_match"
                 explanation = "Exact match — your guess matches the original prompt word for word (ignoring case and punctuation)."
             elif song is None and same_wording(normal_prompt, normal_guess):
@@ -392,17 +399,28 @@ def evaluate_chain_guesses(
                 score, category, explanation = _song_score(*song, guess)
                 method = "song_match"
             else:
+                prompt_vector = embed(original_prompt)
                 try:
-                    raw = cosine_similarity(embed(original_prompt), embed(guess))
-                except ValueError:
-                    raise AIResponseError("The prompt and guess embedding dimensions must match.") from None
-                floor = report.thresholds.weakly_related
-                score = max(0.0, (raw - floor) / (1.0 - floor)) * 100.0
-                category, method = report.thresholds.classify(raw), "embedding_cosine"
-                explanation = _explain_similarity(
-                    original_prompt, guess, normal_prompt, normal_guess,
-                    score, category, ai_service, correlation_id=cid,
-                )
+                    guess_vector = embed(guess)
+                except AIFilteredError:
+                    logger.warning(
+                        "guess_evaluation filtered single guess correlation_id=%s",
+                        cid,
+                    )
+                    score, category, method, raw = 0.0, "unrelated", "embedding_cosine", 0.0
+                    explanation = "Unrelated (0.0%) — this guess could not be evaluated by the AI service."
+                else:
+                    try:
+                        raw = cosine_similarity(prompt_vector, guess_vector)
+                    except ValueError:
+                        raise AIResponseError("The prompt and guess embedding dimensions must match.") from None
+                    floor = report.thresholds.weakly_related
+                    score = max(0.0, (raw - floor) / (1.0 - floor)) * 100.0
+                    category, method = report.thresholds.classify(raw), "embedding_cosine"
+                    explanation = _explain_similarity(
+                        original_prompt, guess, normal_prompt, normal_guess,
+                        score, category, ai_service, correlation_id=cid,
+                    )
             results.append(GuessEvaluationResult(
                 player_id=player_id, guess=guess, score=score, classification=category,
                 evaluation_method=method, raw_similarity=raw, explanation=explanation,
