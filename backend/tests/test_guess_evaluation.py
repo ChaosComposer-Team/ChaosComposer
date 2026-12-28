@@ -191,7 +191,33 @@ def test_single_guess_and_lazy_shared_service(monkeypatch):
     ai = FakeAI({"Original": [1, 0], "Guess": [0.6, 0.8]})
     monkeypatch.setattr(evaluation, "get_ai_service", lambda: ai)
     report = evaluate_chain_guesses("Original", {"p": "Guess"})
-    assert report.results[0].rank == 1 and report.results[0].score == pytest.approx(60)
+    assert report.results[0].rank == 1
+    assert report.results[0].raw_similarity == pytest.approx(0.6)
+    assert report.results[0].score == pytest.approx((0.6 - 0.3) / 0.7 * 100)
+
+
+def test_unrelated_noise_floor_rescales_to_zero_while_preserving_raw_similarity():
+    ai = FakeAI({
+        "Prompt": [1.0, 0.0],
+        "Hong Kong": [0.228, math.sqrt(1 - 0.228 ** 2)],
+        "Alan walker in Hong Kong": [0.153, math.sqrt(1 - 0.153 ** 2)],
+        "Wiki": [0.093, math.sqrt(1 - 0.093 ** 2)],
+        "Borderline": [0.30, math.sqrt(1 - 0.30 ** 2)],
+        "Match": [1.0, 0.0],
+    })
+    report = evaluate_chain_guesses(
+        "Prompt",
+        {"a": "Hong Kong", "b": "Alan walker in Hong Kong", "c": "Wiki", "d": "Borderline"},
+        ai,
+    )
+    rows = {row.player_id: row for row in report.results}
+    assert rows["a"].raw_similarity == pytest.approx(0.228)
+    assert rows["b"].raw_similarity == pytest.approx(0.153)
+    assert rows["c"].raw_similarity == pytest.approx(0.093)
+    assert rows["a"].score == 0.0 and rows["a"].classification == "unrelated"
+    assert rows["b"].score == 0.0 and rows["b"].classification == "unrelated"
+    assert rows["c"].score == 0.0 and rows["c"].classification == "unrelated"
+    assert rows["d"].score == pytest.approx(0.0, abs=1e-12) and rows["d"].classification == "weakly_related"
 
 
 @pytest.mark.parametrize("error_type", [
@@ -306,4 +332,4 @@ def test_embedding_explanation_falls_back_to_plain_language_on_ai_error():
     assert "alien" in explanation.lower()
     assert "cosine" not in explanation.lower()
     assert "embedding" not in explanation.lower()
-    assert report.results[0].score == pytest.approx(60.0)
+    assert report.results[0].score == pytest.approx((0.6 - 0.3) / 0.7 * 100)

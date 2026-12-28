@@ -396,7 +396,8 @@ def evaluate_chain_guesses(
                     raw = cosine_similarity(embed(original_prompt), embed(guess))
                 except ValueError:
                     raise AIResponseError("The prompt and guess embedding dimensions must match.") from None
-                score = max(0.0, raw) * 100.0
+                floor = report.thresholds.weakly_related
+                score = max(0.0, (raw - floor) / (1.0 - floor)) * 100.0
                 category, method = report.thresholds.classify(raw), "embedding_cosine"
                 explanation = _explain_similarity(
                     original_prompt, guess, normal_prompt, normal_guess,
