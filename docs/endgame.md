@@ -8,6 +8,29 @@ and `reveal_skip`, the `reveal` schedule and the per-version `evolution` data ar
 described in [Musical evolution reveal](musical-evolution.md). It replaces older
 descriptions of this stage below.
 
+## Awards show and final results
+
+When the last vote closes, the whole room sees a full-screen awards show before the
+results page. It has four slides: numbers from the game, Fan Favourite, Master Guesser
+and the Best Track podium.
+
+- The server stores the current slide in the room as `endgame.show` (`slide`, `auto`,
+  `started_at`), so every browser shows the same one.
+- The host can press **Back** and **Next**, or **Autoplay**, which changes slide every
+  nine seconds. **Skip to results** closes the show for everyone, and **Replay awards**
+  on the results page starts it again.
+- Other players can skip to the results on their own screen.
+- The action is `POST /api/sessions/{code}/endgame/awards` with the usual command
+  fields, `slide` (0 to 4, where 4 closes the show) and `auto`. Only the host may use it.
+- A game that ends early has no show.
+
+A player who already knew a prompt sees it on the guessing screen, and
+`known_prompt_role` says whether they wrote it (`author`) or composed the first version
+from it (`composer`).
+
+The host can pause every timed stage. See
+[Pausing the timer](musical-evolution.md#pausing-the-timer).
+
 ## Commit 4 reliability and playback addendum
 
 Shared listening now receives a durable start time one second after stage entry,

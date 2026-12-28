@@ -6,7 +6,7 @@ Each track has 16 boolean steps plus a required notes array. For percussion
 bass, synth and piano, notes are authoritative; steps are the projection of
 note onsets, not sustained notes. Each note has integer MIDI pitch (0–127),
 start (0–15), and duration (1–16, ending within the bar). Multiple pitches
-can start together; duplicate pitch/start pairs are invalid. Max 128 notes
+can start together; duplicate pitch/start pairs are invalid. Max 512 notes
 per track; all eight instruments are supported.
 
 See backend/schemas/sample_pattern_v2.json and sample_pattern_v2_history.json

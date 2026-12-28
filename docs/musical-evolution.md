@@ -15,12 +15,14 @@ The reveal is the existing `prompt_reveal` stage. It has four parts:
 2. **One stage for each version**: the complete saved loop plays while the score
    shows what is new, removed or changed in length. Commentary names the player.
 3. **Finale**: the original prompt, the final loop with every note coloured by the
-   player who first wrote it, and the story of the chain.
+   player who first wrote it, and a numbered list of what each player did.
 4. **Voting**: the same history becomes a private explorer. Each player can
-   replay any version without affecting the room.
+   replay any version without affecting the room. The full story, as short points,
+   is on the final results page.
 
 Everyone sees the same stage. The host can press **Next** or **Skip to voting**.
-A player who joins late or refreshes lands on the current stage.
+A player who joins late or refreshes lands on the current stage. A pause by the
+host keeps the room on its current stage (see [Pausing the timer](#pausing-the-timer)).
 
 ## How the shared reveal works
 
@@ -31,11 +33,10 @@ server clock, so moving on needs no write, queue message or client request.
 | Stage | Length |
 | --- | --- |
 | Intro | 4 s |
-| Version | 2.2 s handover, then whole bars nearest to 6 s (5 s for 5–6 versions, 4 s for more) |
-| Last version | 2.2 s handover, then whole bars nearest to 8 s |
-| Finale | 2.2 s handover, then whole bars nearest to 16 s |
+| Version | 2.2 s handover, then the fewest whole bars that last at least 8 s |
+| Finale | 2.2 s handover, then the fewest whole bars that last at least 16 s |
 
-A four-version chain takes about 56 seconds. The stage deadline is the end of the
+A four-version chain takes about 65 to 70 seconds, depending on its tempos. The stage deadline is the end of the
 schedule. A pattern is one 4/4 bar, so playback always ends on a bar line.
 
 - Browsers estimate the server clock from `server_time` and start each version
@@ -136,6 +137,11 @@ python evolution_benchmark.py --live --cases dinosaur-tea      # real AI, five c
 | Tokens | None | 12,038 in, 3,084 out |
 | Time for each chain | Not meaningful | 7 to 10 s |
 
+Both columns were measured with `evolution-v1`, which wrote longer stories. The current
+`evolution-v2` asks for one short sentence for each point and a summary of a few words
+for each version. A small live check of it on two chains accepted 8 of 8 versions and both
+stories, with 5 calls.
+
 The simulated run tests the comparison, checks and storage. It says nothing about
 writing quality. Both result files are in `backend/evaluation`.
 
@@ -170,6 +176,20 @@ computer clock does not matter. The server alone ends a round. Stage durations
 did not change, apart from the reveal, which now follows its schedule. Screen readers
 get one warning in the final part instead of every second.
 
+### Pausing the timer
+
+The host has a **Pause** button next to every countdown. It is meant for demos.
+
+`POST /api/sessions/{code}/pause` with `{"paused": true}` or `{"paused": false}` needs
+the host's `X-Player-Token`. Other players get 403, and 409 means no timer is running.
+
+- `paused_at` in the room state is the moment of the pause. Deadlines, the shared
+  playback and the reveal schedule all stand still at that time (`backend/game/pause.py`).
+- Players can still submit. A round that everyone finishes during a pause moves on
+  after the host resumes. **Next**, **Skip** and **Advance Game** also end the pause.
+- Resuming moves the remaining times forward by the length of the pause.
+- The timer that closes expired rooms ignores paused rooms.
+
 ## Design decisions
 
 - **CSS animations, no animation library.** The browser's own animations cover the
@@ -188,6 +208,7 @@ get one warning in the final part instead of every second.
 | AI request, checks and fallback | `backend/tests/test_evolution_analysis.py` |
 | Schedule, privacy, jobs and host controls | `backend/tests/test_musical_reveal.py` |
 | Benchmark | `backend/tests/test_evolution_benchmark.py` |
+| Pause and awards show | `backend/tests/test_host_controls.py`, `frontend/src/game/Endgame.test.tsx` |
 | Reveal and explorer | `frontend/src/game/reveal/reveal.test.tsx` |
 | Countdown | `frontend/src/game/RoundTimer.test.tsx` |
 
