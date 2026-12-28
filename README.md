@@ -37,7 +37,7 @@ The envisioned full game brings together:
 - **Timed, server-coordinated rounds** with automatic chain rotation and live game-state updates.
 - **Persistent composition histories** preserving each contribution and its place in the musical journey.
 - **Cloud-backed audio contributions** using Azure Blob Storage for recordings, with playback and layering across successive musical versions.
-- **A final reveal** featuring side-by-side progression, playback of each stage and community voting.
+- **A final reveal** that [plays every version to the whole room](docs/musical-evolution.md), with commentary on each change and community voting.
 
 ## Cloud-native by design
 

@@ -79,23 +79,26 @@ except AIError as exc:
 - Always use a constant label. The format check blocks sentences but cannot
   recognise a single lowercase word typed by a player.
 - New features appear in the workbook without changes to it. Agreed labels are
-  `prompt_suggestions`, `secret_challenges` and `smoke_check`.
+  `prompt_suggestions`, `secret_challenges`, `musical_evolution` and `smoke_check`.
 - Never log prompts, guidance, AI responses, tokens, keys or player details.
 
 ### Queue jobs
 
-Queue processing is not implemented yet, so this format is a proposal for Earl.
-Log one line when a job attempt ends:
+The queue worker logs one line when a job attempt ends:
 
 ```text
-queue_job job_type=evaluation job_id=<uuid> outcome=succeeded attempt=1 queue_ms=1200 duration_ms=2500
+queue_job job_type=musical_evolution job_id=<uuid> outcome=succeeded attempt=1 queue_ms=1200 duration_ms=8500
 ```
 
-`outcome` is `succeeded`, `retry`, `duplicate` or `poison`. `attempt` is the
-message's dequeue count and `queue_ms` is the time from enqueue to start. The
-workbook panel fills in once these lines exist. Storage's `QueueMessageCount`
-metric is refreshed too slowly for live backlog and had no data points when
-checked, so use the logged wait time.
+- `outcome` is `succeeded`, `failed`, `retry`, `duplicate`, `poison` or `dropped`
+  (an unreadable message or a job that no longer exists).
+- `attempt` is the message's dequeue count, and `queue_ms` is the time from
+  enqueue to start.
+- `job_id` is the Functions invocation ID. The stored job ID contains the room
+  code, so it is not logged.
+
+Storage's `QueueMessageCount` metric is refreshed too slowly for live backlog and
+had no data points when checked, so use the logged wait time.
 
 ## Reproduce
 

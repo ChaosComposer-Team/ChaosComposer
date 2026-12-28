@@ -54,6 +54,9 @@ submission. All genuine submissions advance immediately; expired phases are
 reconciled by the server's timer using labelled fallbacks. The editor polls
 room state to detect round changes.
 
+The reveal, version explorer and shared countdown are described in
+[Musical evolution reveal](../docs/musical-evolution.md).
+
 Hosted frontend deployment uses the existing public `VITE_API_BASE_URL`
 configuration and the Azure Storage static website described in the
 [Azure setup runbook](../docs/azure-setup.md).

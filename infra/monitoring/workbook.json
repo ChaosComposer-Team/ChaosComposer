@@ -934,10 +934,10 @@
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "// Awaiting Earl's queue-triggered evaluation. Contract: docs/monitoring.md, \"Queue jobs\".\ntraces\n| where message startswith \"queue_job \"\n| parse-kv message as (job_type:string, outcome:string, attempt:long, queue_ms:real, duration_ms:real) with (pair_delimiter=' ', kv_delimiter='=')\n| summarize Jobs = sum(itemCount), Retries = sumif(itemCount, attempt > 1), Poisoned = sumif(itemCount, outcome == \"poison\"),\n    P95WaitMs = round(percentile(queue_ms, 95), 0), P95ProcessingMs = round(percentile(duration_ms, 95), 0)\n    by JobType = job_type, Outcome = outcome\n| order by Jobs desc\n",
+        "query": "// Background AI jobs. Log format: docs/monitoring.md, \"Queue jobs\".\ntraces\n| where message startswith \"queue_job \"\n| parse-kv message as (job_type:string, outcome:string, attempt:long, queue_ms:real, duration_ms:real) with (pair_delimiter=' ', kv_delimiter='=')\n| summarize Jobs = sum(itemCount), Retries = sumif(itemCount, attempt > 1), Poisoned = sumif(itemCount, outcome == \"poison\"),\n    P95WaitMs = round(percentile(queue_ms, 95), 0), P95ProcessingMs = round(percentile(duration_ms, 95), 0)\n    by JobType = job_type, Outcome = outcome\n| order by Jobs desc\n",
         "size": 0,
         "title": "Background evaluation jobs",
-        "noDataMessage": "Awaiting the queue-triggered evaluation feature. No queue_job telemetry exists yet.",
+        "noDataMessage": "No background AI jobs ran in this period.",
         "noDataMessageStyle": 1,
         "timeContextFromParameter": "TimeRange",
         "showExportToExcel": true,

@@ -76,6 +76,18 @@ Prompt suggestions and AI-hosted secret challenges are implemented in
 `backend/ai_prompts.py`. See [ai-prompts.md](ai-prompts.md) for the interface,
 fallback, privacy rules and moderation boundary.
 
+## Musical evolution commentary
+
+The queue worker writes commentary about each finished chain. See
+[Musical evolution reveal](musical-evolution.md) for the request, checks,
+fallback and evaluation. Its handler is registered with
+`register_ai_job_handler`, which also accepts an `on_failure` hook that runs when
+a job has failed for good.
+
+`generate_structured` accepts `timeout=` (1 to 60 seconds for each attempt) for
+background jobs with longer output. Keep the default for requests that a player
+waits for.
+
 ## Azure OpenAI setup
 
 The service uses Azure OpenAI v1 Chat Completions and Embeddings. The project

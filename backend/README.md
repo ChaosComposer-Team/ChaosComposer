@@ -105,6 +105,9 @@ For the frontend, run `cd frontend; npm ci` before `npm run build` or `npm test`
   OpenAPI schema from route metadata at runtime. Gameplay routes are implemented;
   use the authenticated room-scoped negotiate and subscribe routes for SignalR.
 
+The chain comparison, reveal schedule and AI commentary are described in
+[Musical evolution reveal](../docs/musical-evolution.md).
+
 The repository handles conditional updates for a single chain. Submission IDs
 are scoped to that chain. Keep the same ID, player, round and pattern when
 retrying after an ambiguous result. Room membership, phase and assignment
