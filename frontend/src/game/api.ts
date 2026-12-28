@@ -19,6 +19,9 @@ export interface SessionState {
   game_mode?: 'player_created' | 'ai_secret'
   challenge_theme?: string | null
   round_deadline: string | null
+  round_started_at?: string | null
+  /** The server clock when the response was sent. Only GET responses have it. */
+  server_time?: string | null
   players: { player_id: string; name: string; is_host: boolean; is_ready: boolean }[]
   prompted_player_ids: string[]
   submitted_player_ids: string[]

@@ -83,9 +83,11 @@ class AIJobContext:
     room_repo: Any
     chain_repo: Any
     ai_service: Any = None
+    attempt: int = 1
 
 
 AIJobHandler = Callable[[AIJobContext], dict[str, Any]]
+AIJobFailureHook = Callable[[AIJobContext], None]
 
 
 def _utc_now(now: datetime | None = None) -> datetime:
@@ -118,9 +120,19 @@ _REGISTERED_HANDLERS: dict[str, AIJobHandler] = {
 }
 
 
-def register_ai_job_handler(job_type: str, handler: AIJobHandler) -> None:
-    """Register a background handler for a job type (e.g. 'musical_evolution')."""
+_FAILURE_HOOKS: dict[str, AIJobFailureHook] = {}
+
+
+def register_ai_job_handler(
+    job_type: str, handler: AIJobHandler, *, on_failure: AIJobFailureHook | None = None,
+) -> None:
+    """Register a background handler for a job type (e.g. 'musical_evolution').
+
+    `on_failure` runs once a job has failed for good, including from the poison queue.
+    """
     _REGISTERED_HANDLERS[job_type] = handler
+    if on_failure is not None:
+        _FAILURE_HOOKS[job_type] = on_failure
 
 
 class AIJobService:
@@ -157,10 +169,11 @@ class AIJobService:
         payload: dict[str, Any] | None = None,
         *,
         now: datetime | None = None,
+        revision: str | None = None,
     ) -> dict[str, Any]:
         """Create a deduplicated job doc in Cosmos, then push its reference to the queue."""
         ts = _utc_now(now).isoformat()
-        job_id = build_job_id(match_id, chain_id, job_type)
+        job_id = build_job_id(match_id, chain_id, job_type, revision)
         record = AIJobRecord(
             id=job_id,
             roomId=room_id,
@@ -355,18 +368,7 @@ class AIJobService:
             )
             return "failed"
 
-        ctx = AIJobContext(
-            job_id=doc["id"],
-            room_id=doc["roomId"],
-            job_type=doc["job_type"],
-            match_id=doc["match_id"],
-            chain_id=doc["chain_id"],
-            payload=dict(doc.get("payload") or {}),
-            correlation_id=correlation_id or str(uuid4()),
-            room_repo=self._room_repo,
-            chain_repo=self._chain_repo,
-            ai_service=self._ai_service,
-        )
+        ctx = self._context(doc, correlation_id)
 
         try:
             result = handler(ctx)
@@ -425,6 +427,21 @@ class AIJobService:
             )
 
         return "completed"
+
+    def _context(self, doc: dict[str, Any], correlation_id: str | None = None) -> AIJobContext:
+        return AIJobContext(
+            job_id=doc["id"],
+            room_id=doc["roomId"],
+            job_type=doc["job_type"],
+            match_id=doc["match_id"],
+            chain_id=doc["chain_id"],
+            payload=dict(doc.get("payload") or {}),
+            correlation_id=correlation_id or str(uuid4()),
+            room_repo=self._room_repo,
+            chain_repo=self._chain_repo,
+            ai_service=self._ai_service,
+            attempt=max(1, int(doc.get("attempt_count", 1))),
+        )
 
     def handle_poison_message(
         self,
@@ -514,6 +531,12 @@ class AIJobService:
                 evaluation=None,
                 signalr_out=signalr_out,
             )
+        hook = _FAILURE_HOOKS.get(doc["job_type"])
+        if hook is not None:
+            try:
+                hook(self._context(doc))
+            except Exception as exc:
+                logger.warning("AI job failure hook did not complete (%s).", type(exc).__name__)
 
     def _update_chain_ai_record(
         self,

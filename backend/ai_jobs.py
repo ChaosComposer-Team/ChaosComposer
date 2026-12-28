@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+import json
+import re
 from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -73,12 +76,46 @@ class AIJobRecord(BaseModel):
     completed_at: str | None = None
 
 
-def build_job_id(match_id: str, chain_id: str, job_type: str) -> str:
-    """Return a deterministic, Cosmos-safe job ID for idempotent deduplication."""
-    for value in (match_id, chain_id, job_type):
+def build_job_id(match_id: str, chain_id: str, job_type: str, revision: str | None = None) -> str:
+    """Return a deterministic, Cosmos-safe job ID for idempotent deduplication.
+
+    `revision` identifies the exact input for jobs whose input or algorithm can change.
+    """
+    for value in (match_id, chain_id, job_type, revision or ""):
         if any(ch in value for ch in ("/", "\\", "?", "#")):
             raise ValueError(f"Invalid Cosmos ID character in {value!r}.")
-    return f"aijob:{match_id}:{chain_id}:{job_type}"
+    return f"aijob:{match_id}:{chain_id}:{job_type}" + (f":{revision}" if revision else "")
+
+
+_TELEMETRY_OUTCOMES = {
+    "completed": "succeeded", "failed": "failed", "retry": "retry", "poisoned": "poison",
+    "already_terminal": "duplicate", "contention": "duplicate",
+}
+
+
+def queue_job_line(message, invocation_id: str, outcome: str, started: datetime) -> str:
+    """One log line for each job attempt, as agreed in docs/monitoring.md.
+
+    `job_id` is the invocation ID, because the real job ID contains the room code.
+    """
+    try:
+        job_type = str(json.loads(message.get_body()).get("job_type"))
+    except (ValueError, AttributeError):
+        job_type = "invalid"
+    if not re.fullmatch(r"[a-z][a-z_]{0,39}", job_type):
+        job_type = "invalid"
+    now = datetime.now(timezone.utc)
+    inserted = getattr(message, "insertion_time", None)
+    if isinstance(inserted, datetime):
+        inserted = inserted if inserted.tzinfo else inserted.replace(tzinfo=timezone.utc)
+        waited = f"{max(0.0, (started - inserted).total_seconds() * 1000):.0f}"
+    else:
+        waited = "0"
+    return (
+        f"queue_job job_type={job_type} job_id={invocation_id} outcome={_TELEMETRY_OUTCOMES.get(outcome, 'dropped')} "
+        f"attempt={getattr(message, 'dequeue_count', None) or 1} queue_ms={waited} "
+        f"duration_ms={(now - started).total_seconds() * 1000:.0f}"
+    )
 
 
 class AIJobRepository(Protocol):

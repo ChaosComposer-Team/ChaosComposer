@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { GameApi } from './api'
 import type { PlayerSession } from './api'
 import { SequencerPlayer } from '../sequencer/audio'
@@ -8,10 +9,11 @@ import type { MusicalPattern } from '../sequencer/pattern'
 export type AudioPreferences = { enabled: boolean; volume: number; muted: boolean }
 
 export default function CompositionPlayer({ pattern, sharedStart, sharedEnd, serverNow = Date.now, matchId, audioPreferences, onAudioPreferences,
-  session, chainId, apiBaseUrl, label = 'Final composition' }: {
+  session, chainId, apiBaseUrl, label = 'Final composition', renderScore }: {
   pattern: MusicalPattern; sharedStart?: string | null; sharedEnd?: string | null; serverNow?: () => number; matchId?: string
   audioPreferences?: AudioPreferences; onAudioPreferences?: (preferences: AudioPreferences) => void
   label?: string; session?: PlayerSession; chainId?: string; apiBaseUrl?: string
+  renderScore?: (step: number | null) => ReactNode
 }) {
   const player = useRef<SequencerPlayer | null>(null)
   const resumeStep = useRef(0)
@@ -88,6 +90,8 @@ export default function CompositionPlayer({ pattern, sharedStart, sharedEnd, ser
     try {
       // This user gesture unlocks Web Audio; future shared starts can then play.
       if (occurrence) seenStart.current = occurrence
+      // Keep this choice even if the stage ends while the sounds are still loading.
+      updatePreferences({ enabled: true })
       const offset = replay ? 0 : resumeStep.current
       const timeline = sharedStart ? {
         startAtMs: replay ? serverNow() : Date.parse(sharedStart),
@@ -96,8 +100,13 @@ export default function CompositionPlayer({ pattern, sharedStart, sharedEnd, ser
       const started = timeline ? await player.current?.start(pattern, offset, pattern.recordings?.length ? readRecording : undefined, timeline)
         : pattern.recordings?.length ? await player.current?.start(pattern, offset, readRecording) : await player.current?.start(pattern, offset)
       if (operation.current !== current) return
-      if (started) { setPlaying(true); updatePreferences({ enabled: true }) }
-    } catch (cause) { if (operation.current === current) setError(cause instanceof Error ? cause.message : 'Audio could not start. Try Play again.') }
+      if (started) setPlaying(true)
+    } catch (cause) {
+      if (operation.current === current) {
+        updatePreferences({ enabled: false })
+        setError(cause instanceof Error ? cause.message : 'Audio could not start. Try Play again.')
+      }
+    }
     finally { if (operation.current === current) { starting.current = false; setLoadingFor(null) } }
   }
 
@@ -111,13 +120,13 @@ export default function CompositionPlayer({ pattern, sharedStart, sharedEnd, ser
       <div><h2>{label}</h2><span>{pattern.tempo} BPM · 16 steps · {pattern.tracks.length} instruments</span></div>
       <span className="ending-local">{sharedStart ? 'Shared listening · local controls' : 'Local playback'}</span>
     </div>
-    <div className="ending-pattern" role="img" aria-label={`Musical pattern with ${pattern.tracks.length} instrument rows`}>
+    {renderScore ? renderScore(step) : <div className="ending-pattern" role="img" aria-label={`Musical pattern with ${pattern.tracks.length} instrument rows`}>
       {pattern.tracks.map(track => <div className="ending-pattern-row" key={track.instrument}>
         <span>{INSTRUMENTS[track.instrument]}</span>
         <div>{track.steps.map((active, index) => <i key={index}
           className={`${active ? 'is-note' : ''} ${index === step ? 'is-playing' : ''}`} />)}</div>
       </div>)}
-    </div>
+    </div>}
     <progress max={16} value={step === null ? 0 : step + 1} aria-label="Audio progress" />
     <div className="ending-player-controls">
       <button className="arcade-primary" disabled={loading} onClick={() => playing ? pause() : void play()}>

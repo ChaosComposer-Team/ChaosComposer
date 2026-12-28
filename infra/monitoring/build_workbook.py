@@ -146,7 +146,7 @@ def build() -> dict:
         metric("data", storage, "Transaction", "SuccessE2ELatency", AVERAGE, "Storage latency"),
         metric("data", storage, "Capacity", "UsedCapacity", AVERAGE, "Storage capacity used"),
         kql("data", "queue_jobs", "Background evaluation jobs",
-            empty="Awaiting the queue-triggered evaluation feature. No queue_job telemetry exists yet."),
+            empty="No background AI jobs ran in this period."),
 
         kql("ai", "ai_summary", "AI use by feature"),
         kql("ai", "ai_tokens", "Tokens by feature", "barchart", 50),

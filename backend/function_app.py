@@ -64,8 +64,9 @@ from gameplay_service import (
 from endgame_service import EndgameCommand, execute_endgame
 from game.ending import ENDGAME_PHASES
 from ai_job_service import get_ai_job_service
+from evolution_service import schedule_musical_evolution
 from ai_job_store import ai_queue_configured
-from ai_jobs import DEFAULT_AI_POISON_QUEUE_NAME, DEFAULT_AI_QUEUE_NAME
+from ai_jobs import DEFAULT_AI_POISON_QUEUE_NAME, DEFAULT_AI_QUEUE_NAME, queue_job_line
 
 app = func.FunctionApp()
 logger = logging.getLogger(__name__)
@@ -259,6 +260,12 @@ def get_session(req: func.HttpRequest) -> func.HttpResponse:
         return response
     state = SessionState.model_validate_json(response.get_body())
     now = datetime.now(timezone.utc)
+
+    def respond(current):
+        # Countdowns use the server clock, not the clock of each player's computer.
+        body = current.model_copy(update={"server_time": datetime.now(timezone.utc)}).model_dump_json()
+        return func.HttpResponse(body, mimetype="application/json")
+
     expired = state.round_deadline is not None and state.round_deadline <= now
     if state.status == "transitioning" or (state.status in {"prompt_submission", "composing"} | {p.value for p in ENDGAME_PHASES} and expired):
         try:
@@ -268,15 +275,17 @@ def get_session(req: func.HttpRequest) -> func.HttpResponse:
             emit_signalr_messages(GameNotifications(), events)
             if ai_queue_configured() and events:
                 try:
-                    get_ai_job_service().schedule_closed_chain_evaluations(
+                    job_service = get_ai_job_service()
+                    job_service.schedule_closed_chain_evaluations(
                         state.session_code, room_repo, now=now, signalr_out=GameNotifications()
                     )
+                    schedule_musical_evolution(job_service, state.session_code, room_repo, get_chain_repository(), now=now)
                 except Exception as exc:
                     logger.warning("AI evaluation scheduling deferred (%s).", type(exc).__name__)
-            return func.HttpResponse(state.model_dump_json(), mimetype="application/json")
+            return respond(state)
         except (CosmosStoreError, ConflictError, NotFoundError):
             logger.warning("Deadline reconciliation deferred until next timer invocation.")
-    return response
+    return respond(state)
 
 
 @app.route(route='sessions/{session_code}/endgame', methods=['GET'], auth_level=func.AuthLevel.ANONYMOUS)
@@ -294,8 +303,8 @@ def get_endgame(req: func.HttpRequest) -> func.HttpResponse:
 
 @app.route(route='sessions/{session_code}/endgame/{action}', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
 @openapi(
-    summary='Submit guess, favourite or rating; control shared listening',
-    description='Actions: guess (text), favourite (target_player_id), rating (integer 1–5), advance (host listening completion), play (host shared start). Each request includes chain_id and expected_stage. Exact submission retries succeed; changed duplicates conflict. Missing voters expire on server deadlines.',
+    summary='Submit guess, favourite or rating; control shared listening and the musical reveal',
+    description='Actions: guess (text), favourite (target_player_id), rating (integer 1–5), advance (host listening completion), play (host shared start), reveal_next (host; reveal_index is the current reveal stage), reveal_skip (host; go to voting). Each request includes chain_id and expected_stage. Exact submission retries succeed; changed duplicates conflict. Missing voters expire on server deadlines.',
     route='/api/sessions/{session_code}/endgame/{action}', method='post', parameters=PLAYER_TOKEN,
     requests=EndgameCommand,
     responses={200: {'description': 'Updated stage-filtered EndgameState'},
@@ -792,6 +801,7 @@ def process_expired_games(timer: func.TimerRequest) -> None:
                 job_service.schedule_closed_chain_evaluations(
                     code, room_repo, now=now, signalr_out=GameNotifications()
                 )
+                schedule_musical_evolution(job_service, code, room_repo, chain_repo, now=now)
         except (CosmosStoreError, ConflictError, NotFoundError, ValueError, KeyError, TypeError) as exc:
             logger.warning("Deadline reconciliation deferred (%s).", type(exc).__name__)
     if job_service is not None:
@@ -810,12 +820,16 @@ def process_expired_games(timer: func.TimerRequest) -> None:
 )
 def process_ai_evaluation_job(msg: func.QueueMessage, context: func.Context) -> None:
     """Execute background AI evaluation jobs from Azure Queue Storage."""
-    outcome = get_ai_job_service().process_queue_message(
-        msg.get_body(),
-        correlation_id=context.invocation_id,
-        signalr_out=GameNotifications(),
-    )
-    logger.info("AI evaluation job processed (outcome=%s).", outcome)
+    started = datetime.now(timezone.utc)
+    outcome = "retry"
+    try:
+        outcome = get_ai_job_service().process_queue_message(
+            msg.get_body(),
+            correlation_id=context.invocation_id,
+            signalr_out=GameNotifications(),
+        )
+    finally:
+        logger.info(queue_job_line(msg, context.invocation_id, outcome, started))
 
 
 @app.queue_trigger(
@@ -823,10 +837,12 @@ def process_ai_evaluation_job(msg: func.QueueMessage, context: func.Context) -> 
     queue_name=DEFAULT_AI_POISON_QUEUE_NAME,
     connection="AzureWebJobsStorage",
 )
-def process_ai_evaluation_poison_job(msg: func.QueueMessage) -> None:
+def process_ai_evaluation_poison_job(msg: func.QueueMessage, context: func.Context) -> None:
     """Mark exhausted AI jobs unavailable so players never remain stuck on pending."""
+    started = datetime.now(timezone.utc)
     outcome = get_ai_job_service().handle_poison_message(
         msg.get_body(),
         signalr_out=GameNotifications(),
     )
+    logger.warning(queue_job_line(msg, context.invocation_id, "poisoned", started))
     logger.warning("AI evaluation poison message handled (outcome=%s).", outcome)

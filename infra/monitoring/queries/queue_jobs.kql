@@ -1,4 +1,4 @@
-// Awaiting Earl's queue-triggered evaluation. Contract: docs/monitoring.md, "Queue jobs".
+// Background AI jobs. Log format: docs/monitoring.md, "Queue jobs".
 traces
 | where message startswith "queue_job "
 | parse-kv message as (job_type:string, outcome:string, attempt:long, queue_ms:real, duration_ms:real) with (pair_delimiter=' ', kv_delimiter='=')

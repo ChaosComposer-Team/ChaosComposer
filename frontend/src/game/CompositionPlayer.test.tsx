@@ -46,7 +46,16 @@ it('stops when listening ends and ignores a stale asynchronous load completion',
   expect(engine.stop).toHaveBeenCalled()
   await act(async()=>resolve(true))
   expect(screen.queryByRole('button',{name:/Pause/})).toBeNull()
-  expect((screen.getByRole('button',{name:/Enable audio/}) as HTMLButtonElement).disabled).toBe(false)
+  // The player asked for sound, so the next stage must not ask again.
+  expect((screen.getByRole('button',{name:'▶ Play'}) as HTMLButtonElement).disabled).toBe(false)
+})
+
+it('forgets the sound choice when the browser cannot start audio',async()=>{
+  engine.start.mockRejectedValueOnce(new Error('Blocked'))
+  render(<CompositionPlayer pattern={pattern}/>)
+  fireEvent.click(screen.getByRole('button',{name:/Enable audio/}));await act(async()=>{})
+  expect(screen.getByText('Blocked')).toBeTruthy()
+  expect(screen.getByRole('button',{name:/Enable audio/})).toBeTruthy()
 })
 
 it('preserves enabled audio across chains and rejects prior-match occurrences',async()=>{

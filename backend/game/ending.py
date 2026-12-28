@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 
+from .reveal import build_reveal, current_stage, reveal_deadline, skip_stage
 from .state import GamePhase, GameState
 
 ENDGAME_PHASES = {
@@ -26,7 +27,40 @@ def enter_stage(game: GameState, phase: GamePhase, now: datetime) -> None:
         game.endgame["tracks"][active_chain_id(game)].setdefault(
             "playback_started_at", (now + timedelta(seconds=PLAYBACK_LEAD_SECONDS)).isoformat(),
         )
+    elif phase == GamePhase.PROMPT_REVEAL:
+        track = game.endgame["tracks"][active_chain_id(game)]
+        # Rooms that were already in the ending before this feature have no tempos.
+        # They keep the fixed duration above.
+        if track.get("tempos"):
+            track["reveal"] = build_reveal(track["tempos"], now)
+            game.round_deadline = reveal_deadline(track["reveal"])
     game.state_version += 1
+
+
+def active_reveal(game: GameState) -> dict | None:
+    if game.phase != GamePhase.PROMPT_REVEAL:
+        return None
+    return game.endgame["tracks"][active_chain_id(game)].get("reveal")
+
+
+def set_reveal_tempos(game: GameState, tempos: dict[str, list[float]]) -> None:
+    """Store the tempo of every version, which sets the length of each reveal stage."""
+    for chain_id, values in tempos.items():
+        game.endgame["tracks"][chain_id]["tempos"] = values
+
+
+def advance_reveal(game: GameState, stage_index: int, now: datetime) -> bool:
+    """Host "next". A repeated or late command names an old stage and changes nothing."""
+    reveal = active_reveal(game)
+    if reveal is None or current_stage(reveal, now) != stage_index:
+        return False
+    updated = skip_stage(reveal, now)
+    if updated is None:
+        return progress_ending(game, now, host_advance=True)
+    game.endgame["tracks"][active_chain_id(game)]["reveal"] = updated
+    game.round_deadline = reveal_deadline(updated)
+    game.state_version += 1
+    return True
 
 
 def begin_ending(game: GameState) -> None:

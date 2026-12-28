@@ -8,6 +8,8 @@ import PromptSubmission from '../game/PromptSubmission'
 import { clearPendingPrompt } from './session'
 import Endgame from '../game/Endgame'
 import { LoadingStatus } from '../game/PhaseStatus'
+import { RoundTimer } from '../game/RoundTimer'
+import { useServerClock } from '../game/useServerClock'
 import PlayerStatusSidebar from '../game/PlayerStatusSidebar'
 import { endingStages } from '../game/endgameTypes'
 
@@ -47,6 +49,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
   const [syncState, setSyncState] = useState<SyncState>('connecting')
   const [syncError, setSyncError] = useState('')
   const [liveUpdates, setLiveUpdates] = useState(false)
+  const clock = useServerClock()
   const endingActive = Boolean(room && endingStages.includes(room.status))
 
   const mutationInFlight = useRef(false)
@@ -82,8 +85,10 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
       current.request = controller
 
       try {
+        const sentAt = performance.now()
         const latest = await api.getRoom(session, controller.signal)
         if (disposed || controller.signal.aborted || invalidSessionRef.current) return
+        clock.observe(latest, sentAt)
         setRoom(previous => previous && previous.state_version > latest.state_version ? previous : latest)
         setSyncState('connected')
         setSyncError('')
@@ -141,7 +146,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
       window.clearInterval(interval)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [session, endingActive, chatBridge])
+  }, [session, endingActive, chatBridge, clock])
 
   function updateRoom(latest: LobbyState) {
     setRoom(previous => previous && previous.state_version > latest.state_version ? previous : latest)
@@ -296,6 +301,8 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
               Copy code
             </button>
           </div>
+          {room && !invalidSession && <RoundTimer startedAt={room.round_started_at} deadline={room.round_deadline} now={clock.now}
+            label="Time left in this round" />}
         </div>
 
         {copyFeedback && <p className="arcade-lobby-feedback" role="status">{copyFeedback}</p>}
@@ -438,7 +445,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
                   </div>
                 </>
               ) : room.status === 'prompt_submission' ? (
-                <PromptSubmission session={session} room={room} onState={updateRoom}
+                <PromptSubmission session={session} room={room} onState={updateRoom} now={clock.now}
                   onInvalidSession={() => handleRequestError(new LobbyApiError('Your session has expired.', 401))} />
               ) : (
                 <>

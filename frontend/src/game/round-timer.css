@@ -1,0 +1,39 @@
+.round-timer {
+  --timer-colour: var(--arcade-lime, #ddfa75);
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--timer-colour);
+  transition: color 400ms linear;
+}
+.round-timer.is-middle { --timer-colour: #ffc65c; }
+.round-timer:is(.is-low, .is-over) { --timer-colour: #ff7a6e; }
+.round-timer svg { width: 44px; height: 44px; transform: rotate(-90deg); }
+.round-timer circle { fill: none; stroke-width: 5; }
+.round-timer-track { stroke: #6d81ad4d; }
+/* A gap of 1.1 keeps the round cap hidden when nothing is left. */
+.round-timer-arc { stroke: var(--timer-colour); stroke-dasharray: var(--left) 1.1; transition: stroke-dasharray 200ms linear, stroke 400ms linear; }
+/* Fixed cells: not every font has tabular figures. */
+.round-timer i { display: inline-block; width: .64em; font-style: normal; text-align: center; }
+.round-timer i:nth-child(3) { width: .32em; }
+.round-timer [role=timer] { white-space: nowrap; font: 800 28px/1 var(--ui-font, system-ui); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.round-timer.is-low [role=timer] { animation: round-timer-beat 1s ease-in-out infinite; }
+.round-timer-warning { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Composing header. The first-round card covers the page, so the timer stays above it. */
+.round-status:has(.round-timer) { align-items: center; }
+.arcade-legacy .round-status > .round-timer, .round-status > .round-timer { z-index: 12; margin-left: auto; padding: 0; border: 0; background: none; color: var(--timer-colour); }
+@keyframes round-timer-beat { 50% { opacity: .82; } }
+@media (max-width: 480px) {
+  .round-timer { gap: 8px; }
+  .round-timer svg { width: 38px; height: 38px; }
+  .round-timer [role=timer] { font-size: 24px; }
+  /* Room and timer share the first line, and the progress comes below. */
+  .round-status > strong { flex: 1 0 45%; }
+  .round-status > span { order: 2; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .round-timer, .round-timer-arc { transition: none; }
+  .round-timer.is-low [role=timer] { animation: none; }
+}

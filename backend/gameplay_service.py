@@ -31,7 +31,7 @@ from game.lifecycle import (
     start_game,
     start_composing
 )
-from game.ending import ENDGAME_PHASES, guessed_player_ids, progress_ending, voted_player_ids
+from game.ending import ENDGAME_PHASES, guessed_player_ids, progress_ending, set_reveal_tempos, voted_player_ids
 from game.realtime import build_state_changed_message, emit_signalr_messages
 from game.state import GamePhase, GameState
 from models import (
@@ -274,6 +274,7 @@ def apply_game_state_to_room_doc(room_doc: dict[str, Any], game: GameState) -> d
     state_block["submitted_player_ids"] = sorted(game.submitted_player_ids)
     state_block["guessed_player_ids"] = guessed_player_ids(game)
     state_block["voted_player_ids"] = voted_player_ids(game)
+    state_block["round_started_at"] = started_iso
     state_block["round_deadline"] = deadline_iso
     state_block["ended_early"] = bool(game.endgame.get("ended_early"))
     state_block["abandon_reason"] = game.endgame.get("abandon_reason")
@@ -324,6 +325,7 @@ def build_session_state(room_doc: dict[str, Any], game: GameState) -> SessionSta
         submitted_player_ids=sorted(game.submitted_player_ids),
         guessed_player_ids=guessed_player_ids(game),
         voted_player_ids=voted_player_ids(game),
+        round_started_at=game.round_started_at,
         round_deadline=game.round_deadline,
         ended_early=bool(game.endgame.get("ended_early")),
         abandon_reason=game.endgame.get("abandon_reason"),
@@ -420,6 +422,7 @@ def _reconcile_patterns(game: GameState, room_doc: dict[str, Any], chain_repo: C
         game.phase = GamePhase.COMPOSING  # Resolve the interrupted round's assignments.
     previous = set(game.submitted_player_ids)
     persisted = set()
+    tempos = {}
     player_names = {
         (p.get("player_id") or p["id"]): p["name"]
         for p in (room_doc.get("state") or room_doc).get("players", [])
@@ -462,6 +465,7 @@ def _reconcile_patterns(game: GameState, room_doc: dict[str, Any], chain_repo: C
             if version["round"] != game.current_round or version["player_id"] != player_id:
                 raise ConflictError("Persisted version does not match the round assignment.")
             persisted.add(player_id)
+            tempos[chain_id] = [saved["pattern"]["tempo"] for saved in versions]
     if previous - persisted:
         raise ConflictError("A recorded pattern version is missing.")
     game.submitted_player_ids = persisted
@@ -475,6 +479,9 @@ def _reconcile_patterns(game: GameState, room_doc: dict[str, Any], chain_repo: C
             begin_round_transition(game)
             events.append(build_state_changed_message(game, "round_transitioning"))
         complete_round_transition(game)
+        if game.phase == GamePhase.LISTENING:
+            # The final round reads every chain, so the reveal timeline needs no extra reads.
+            set_reveal_tempos(game, tempos)
         reason = "listening_started" if game.phase == GamePhase.LISTENING else "round_advanced"
         events.append(build_state_changed_message(game, reason))
         return events

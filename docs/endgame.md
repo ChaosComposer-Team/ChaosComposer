@@ -1,5 +1,13 @@
 # Musical reveal and awards handover
 
+## Musical evolution reveal
+
+`prompt_reveal` is now a shared, timed reveal of every version, and its length
+follows the schedule instead of a fixed 20 seconds. The host actions `reveal_next`
+and `reveal_skip`, the `reveal` schedule and the per-version `evolution` data are
+described in [Musical evolution reveal](musical-evolution.md). It replaces older
+descriptions of this stage below.
+
 ## Commit 4 reliability and playback addendum
 
 Shared listening now receives a durable start time one second after stage entry,
@@ -55,7 +63,7 @@ as a fallback and deadline safety check. Older state versions are ignored.
 | Listening | Validated host action or 45-second server deadline |
 | Guessing | All eligible guesses or 90-second deadline |
 | Guess reveal | Eight seconds to read the guesses before revealing the prompt |
-| Prompt reveal | Twenty seconds to explore the prompt and history |
+| Prompt reveal | End of the [reveal schedule](musical-evolution.md#how-the-shared-reveal-works), or the host skips |
 | Voting | Every required favourite and rating received, or 90-second deadline |
 
 Deadlines start when the server enters the stage. A timer outage does not skip the
@@ -120,7 +128,9 @@ Returns `EndgameState` (see `frontend/src/game/endgameTypes.ts`):
 - `can_guess`, own accepted `my_guess`, `my_favourite`, `my_rating` and submission counts.
 - `playback_started_at`: optional host-start timestamp for local audio synchronization.
 - `guesses`: `{player_id, text}` only from guess reveal onwards.
-- `chain.original_prompt`, `prompt_creator_id`, automatic-prompt label and attributed `versions`: only from prompt reveal onwards.
+- `reveal`: stage times and contributors, only during prompt reveal.
+- Attributed `versions`: each one from the start of its own reveal stage onwards.
+- `chain.original_prompt`, `prompt_creator_id`, automatic-prompt label and `chain.evolution`: from the reveal finale onwards.
 - `favourite_targets`: eligible guess author IDs only during voting.
 - `results` and all fully revealed `chains`: only after all tracks complete.
 - `ai_evaluation: null`: deliberate future integration slot.
@@ -137,6 +147,8 @@ field is permitted. The player identity always comes from authentication.
 | `rating` | `rating` | Strict integer 1–5 (booleans, strings and fractional values rejected); voting only |
 | `play` | None | Host only; one persisted shared playback start during listening |
 | `advance` | None | Host only; complete the matching listening stage |
+| `reveal_next` | `reveal_index` | Host only; end the reveal stage with this index |
+| `reveal_skip` | None | Host only; go from the reveal to voting |
 
 Accepted submissions are immutable. Exact retries return the current safe state,
 including after stage/track advancement; changed duplicates return 409. A stale

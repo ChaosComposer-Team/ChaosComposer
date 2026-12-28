@@ -1,5 +1,5 @@
 import type { SessionState } from './api'
-import type { MusicalPattern } from '../sequencer/pattern'
+import type { Instrument, MusicalPattern } from '../sequencer/pattern'
 
 export type EndingStage = 'listening' | 'guessing' | 'guess_reveal' | 'prompt_reveal' | 'voting' | 'finished'
 export const endingStages: string[] = ['listening', 'guessing', 'guess_reveal', 'prompt_reveal', 'voting', 'finished']
@@ -9,15 +9,37 @@ export type EndgameCommand = {
   text?: string
   target_player_id?: string
   rating?: number
+  reveal_index?: number
 }
+export type MusicEvent = { instrument: Instrument; pitch: number | null; start: number; duration: number | null }
+// Measured by the server. Commentary is AI text only when source is "ai".
+export type VersionEvolution = {
+  status: 'first' | 'changed' | 'unchanged' | 'incomparable' | 'unavailable'
+  chips: { kind: 'added' | 'removed' | 'changed' | 'tempo' | 'neutral'; text: string }[]
+  facts: string[]
+  changes: { added: MusicEvent[]; removed: MusicEvent[]; resized: (MusicEvent & { previous_duration: number })[] } | null
+  commentary: string; musical_change: string; source: 'ai' | 'measured'
+}
+export type ChainStory = {
+  tagline: string | null; journey: string | null; turning_point_version: number | null; turning_point: string | null
+  survivor: string | null; feel: string | null; prompt_reflection: string | null; source: 'ai' | 'measured'
+  origins: { instrument: Instrument; pitch: number | null; start: number; version: number }[]; survivors: number | null
+}
+export type RevealStage = {
+  index: number; kind: 'intro' | 'version' | 'finale'; version: number | null
+  start_at: string; play_at: string | null; end_at: string
+  round: number | null; player_id: string | null; player_name: string | null
+}
+export type RevealTimeline = { revision: number; stage_index: number; stages: RevealStage[] }
 export type MusicVersion = {
   version_id: string; round: number; player_id: string; player_name: string
-  pattern: MusicalPattern; automatically_generated: boolean
+  pattern: MusicalPattern; automatically_generated: boolean; evolution?: VersionEvolution
 }
 export type RevealedChain = {
   chain_id: string; pattern: MusicalPattern
   original_prompt?: string; prompt_creator_id?: string; known_prompt?: string
   prompt_automatically_generated?: boolean; versions?: MusicVersion[]
+  evolution?: { status: 'ready' | 'pending' | 'fallback'; story: ChainStory }
 }
 export type Progress = { submitted: number; eligible: number }
 export type TrackRanking = {
@@ -56,6 +78,7 @@ export type EndgameState = {
   guess_progress?: Progress; voting_progress?: { favourites: Progress; ratings: Progress }
   guesses?: { player_id: string; text: string }[]; favourite_targets?: string[]
   playback_started_at?: string | null
+  reveal?: RevealTimeline
   ai_evaluation: ChainAIEvaluation | null
   ended_early?: boolean
   abandon_reason?: string | null
