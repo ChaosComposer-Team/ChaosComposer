@@ -55,25 +55,30 @@ it('lets the host confirm a kick and refreshes the roster', async () => {
   }
 })
 
-it('uses existing realtime refresh, ignores stale state and opens the editor when composing begins', async () => {
+it('uses existing realtime refresh, ignores stale state and opens the editor after the 2s hold when composing begins', async () => {
+  vi.useFakeTimers()
   const openEditor = vi.fn()
   const view = render(<LobbyRoom session={session} onExit={vi.fn()} onOpenEditor={openEditor} />)
-  expect(await screen.findByText('1 / 4 players submitted')).toBeTruthy()
+  await act(async () => {})
+  expect(screen.getByText('1 / 4 players submitted')).toBeTruthy()
   state = { ...state, state_version: 4, prompted_player_ids: ['p1', 'p2'] }
   await act(async () => { realtime.online(true); realtime.callback() })
-  expect(await screen.findByText('2 / 4 players submitted')).toBeTruthy()
+  expect(screen.getByText('2 / 4 players submitted')).toBeTruthy()
   state = { ...state, state_version: 3, prompted_player_ids: [] }
   await act(async () => realtime.callback())
   expect(screen.getByText('2 / 4 players submitted')).toBeTruthy()
   state = { ...state, state_version: 5, status: 'composing', current_round: 1 }
   await act(async () => realtime.callback())
-  await waitFor(() => expect(openEditor).toHaveBeenCalled())
+  expect(screen.getByText('All prompts submitted')).toBeTruthy()
+  expect(openEditor).not.toHaveBeenCalled()
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+  expect(openEditor).toHaveBeenCalledOnce()
   expect(realtime.connect).toHaveBeenCalledTimes(1)
   view.unmount()
   expect(realtime.stop).toHaveBeenCalledTimes(1)
 })
 
-it('polls while SignalR is unavailable and transitions after the final prompt', async () => {
+it('polls while SignalR is unavailable and transitions after the final prompt hold', async () => {
   vi.useFakeTimers()
   const openEditor = vi.fn()
   render(<LobbyRoom session={session} onExit={vi.fn()} onOpenEditor={openEditor} />)
@@ -81,16 +86,23 @@ it('polls while SignalR is unavailable and transitions after the final prompt', 
   expect(screen.getByText('Prompt submitted!')).toBeTruthy()
   state = { ...state, state_version: 4, status: 'composing', current_round: 1 }
   await act(async () => vi.advanceTimersByTimeAsync(5000))
+  expect(screen.getByText('All prompts submitted')).toBeTruthy()
+  expect(openEditor).not.toHaveBeenCalled()
+  await act(async () => vi.advanceTimersByTimeAsync(2000))
   expect(openEditor).toHaveBeenCalledOnce()
   expect(fetchMock).toHaveBeenCalledTimes(2)
 })
 
-it('restores an accepted prompt on app refresh and mounts the existing editor when composing begins', async () => {
+it('restores an accepted prompt on app refresh and mounts the existing editor after the hold when composing begins', async () => {
+  vi.useFakeTimers()
   saveLobbySession(session)
   render(<App />)
-  expect(await screen.findByText('Prompt submitted!')).toBeTruthy()
+  await act(async () => {})
+  expect(screen.getByText('Prompt submitted!')).toBeTruthy()
   state = { ...state, status: 'composing', current_round: 1, state_version: 4 }
   await act(async () => realtime.callback())
-  expect(await screen.findByRole('heading', { name: 'Music editor connected' })).toBeTruthy()
+  expect(screen.getByText('All prompts submitted')).toBeTruthy()
+  await act(async () => vi.advanceTimersByTimeAsync(2000))
+  expect(screen.getByRole('heading', { name: 'Music editor connected' })).toBeTruthy()
   expect(realtime.stop).toHaveBeenCalledOnce()
 })

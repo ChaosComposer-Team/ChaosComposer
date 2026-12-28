@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import BeatSequencer from '../sequencer/BeatSequencer'
 import { createPattern, parsePattern } from '../sequencer/pattern'
@@ -21,16 +21,42 @@ interface MusicEditorProps {
   onPlayAgain?: () => void
 }
 
+const ENDING_HOLD_MS = 2000
+
 // The lobby can mount this page directly with the credentials returned by create/join.
 export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onPlayAgain }: MusicEditorProps) {
   const [room, setRoom] = useState<SessionState | null>(null)
   const [assignment, setAssignment] = useState<Assignment | null>(null)
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
+  const [introActive, setIntroActive] = useState(false)
+  const [introRevealed, setIntroRevealed] = useState(false)
+  const [patternsCompleteHold, setPatternsCompleteHold] = useState(false)
+  const previousStatus = useRef<string | null>(null)
+  const holdTimer = useRef<number | null>(null)
   const clock = useServerClock()
   const gameNow = useGameClock(clock.now, room?.paused_at)
   const [now, setNow] = useState(clock.now)
   const loadedAssignment = useRef<{ session: PlayerSession; apiBaseUrl?: string; round: number } | null>(null)
+
+  useEffect(() => () => {
+    if (holdTimer.current !== null) window.clearTimeout(holdTimer.current)
+  }, [])
+
+  const handleIntroActiveChange = useCallback((active: boolean) => {
+    setIntroActive(active)
+    if (!active) setIntroRevealed(true)
+  }, [])
+
+  const transitionToEnding = useCallback(() => {
+    if (holdTimer.current !== null) return
+    setPatternsCompleteHold(true)
+    holdTimer.current = window.setTimeout(() => {
+      holdTimer.current = null
+      setPatternsCompleteHold(false)
+      onEnding?.()
+    }, ENDING_HOLD_MS)
+  }, [onEnding])
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(gameNow()), 250)
@@ -50,8 +76,14 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
         const state = await api.getSession(signal)
         if (controller.signal.aborted) return
         clock.observe(state, sentAt)
+        const wasComposing = previousStatus.current === 'composing'
+        previousStatus.current = state.status
         setRoom((previous) => !previous || state.state_version >= previous.state_version ? state : previous)
-        if (endingStages.includes(state.status)) { onEnding?.(); return }
+        if (endingStages.includes(state.status)) {
+          if (wasComposing) transitionToEnding()
+          else onEnding?.()
+          return
+        }
         // The assignment is fixed for this player within a round.
         if (state.status === 'composing' && state.current_round !== loadedRound &&
             !state.submitted_player_ids.includes(session.player_id)) {
@@ -78,11 +110,16 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
       controller.abort()
       clearTimeout(timer)
     }
-  }, [session, apiBaseUrl, refresh, onEnding, clock])
+  }, [session, apiBaseUrl, refresh, onEnding, clock, transitionToEnding])
 
   function updateRoom(next: SessionState) {
+    const wasComposing = previousStatus.current === 'composing'
+    previousStatus.current = next.status
     setRoom(previous => previous && previous.state_version > next.state_version ? previous : next)
-    if (endingStages.includes(next.status)) onEnding?.()
+    if (endingStages.includes(next.status)) {
+      if (wasComposing) transitionToEnding()
+      else onEnding?.()
+    }
   }
 
   const submitted = room?.submitted_player_ids.includes(session.player_id)
@@ -91,12 +128,32 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
   const secondsLeft = Number.isFinite(deadline) ? Math.max(0, Math.ceil((deadline - now) / 1000)) : null
   const timeUp = secondsLeft === 0
 
-  if (room && endingStages.includes(room.status)) return <Endgame session={session} apiBaseUrl={apiBaseUrl} onExit={onExit} onPlayAgain={onPlayAgain} />
+  if (room && endingStages.includes(room.status)) {
+    if (patternsCompleteHold) {
+      return (
+        <div className="music-editor">
+          <section className="round-complete-hold" role="status" aria-live="polite">
+            <p className="round-complete-kicker">All patterns submitted</p>
+            <h1>Every beat is locked in</h1>
+            <p>Setting the stage for the reveal…</p>
+            <div className="round-complete-bar" aria-hidden="true"><i /></div>
+          </section>
+        </div>
+      )
+    }
+    return <Endgame session={session} apiBaseUrl={apiBaseUrl} onExit={onExit} onPlayAgain={onPlayAgain} />
+  }
 
   const showSidebar = Boolean(room && room.status !== 'lobby')
+  const editorClass = [
+    'music-editor',
+    showSidebar ? 'gameplay-with-sidebar' : '',
+    introActive ? 'is-intro-active' : '',
+    introRevealed && !introActive ? 'has-revealed-intro' : '',
+  ].filter(Boolean).join(' ')
 
   return (
-    <div className={showSidebar ? 'music-editor gameplay-with-sidebar' : 'music-editor'}>
+    <div className={editorClass}>
       <div className={showSidebar ? 'gameplay-with-sidebar-main' : undefined}>
       <section className="round-status" aria-label="Game progress">
         <strong>Room {session.session_code}</strong>
@@ -134,7 +191,9 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
         key={`${session.session_code}:${session.player_id}:${currentAssignment.round}:${currentAssignment.chain_id}`}
         session={session} apiBaseUrl={apiBaseUrl} assignment={currentAssignment}
         challengeTheme={room?.challenge_theme?.trim() || null}
-        secondsLeft={secondsLeft} timeUp={timeUp} connectionError={Boolean(error)} onSubmitted={() => setRefresh((value) => value + 1)}
+        secondsLeft={secondsLeft} timeUp={timeUp} connectionError={Boolean(error)}
+        onIntroActiveChange={handleIntroActiveChange}
+        onSubmitted={() => setRefresh((value) => value + 1)}
       />}
       </div>
       {showSidebar && room && (
@@ -150,12 +209,13 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
   )
 }
 
-function RoundEditor({ session, apiBaseUrl, assignment, challengeTheme, secondsLeft, timeUp, connectionError, onSubmitted }: MusicEditorProps & {
+function RoundEditor({ session, apiBaseUrl, assignment, challengeTheme, secondsLeft, timeUp, connectionError, onIntroActiveChange, onSubmitted }: MusicEditorProps & {
   assignment: Assignment
   challengeTheme: string | null
   secondsLeft: number | null
   timeUp: boolean
   connectionError: boolean
+  onIntroActiveChange: (active: boolean) => void
   onSubmitted: () => void
 }) {
   const storageKey = `chaoscomposer.submission:${session.session_code}:${session.player_id}:${assignment.round}:${assignment.chain_id}`
@@ -184,10 +244,18 @@ function RoundEditor({ session, apiBaseUrl, assignment, challengeTheme, secondsL
   const promptCard = useRef<HTMLElement>(null)
   const dockCleanup = useRef<(() => void) | null>(null)
 
+  useEffect(() => {
+    onIntroActiveChange(intro !== 'ready')
+  }, [intro, onIntroActiveChange])
+
   useEffect(() => () => {
     request.current?.abort()
     dockCleanup.current?.()
   }, [])
+
+  useEffect(() => () => {
+    onIntroActiveChange(false)
+  }, [onIntroActiveChange])
 
   useEffect(() => {
     if (intro !== 'theme') return

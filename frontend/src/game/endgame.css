@@ -50,7 +50,8 @@
 .ending-player-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 20px; }
 .ending-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 16px; }
 .ending-muted { color: var(--arcade-muted); font-size: 14px; }
-.ending-participation { display: grid; gap: 20px; }
+.ending-participation { display: grid; gap: 20px; view-transition-name: ending-participation; }
+.ending-track-layout > :first-child { view-transition-name: ending-score; }
 .ending-kicker { display: block; font: 10px/1.8 var(--pixel-font); color: var(--arcade-lilac); margin-bottom: 12px; }
 .ending-panel form { display: grid; gap: 12px; }
 .ending-panel label { font-weight: 600; font-size: 15px; }
@@ -74,7 +75,7 @@
 .ending-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ending-identity strong { overflow-wrap: anywhere; }
 .ending-identity .arcade-player-avatar { width: 33px; height: 33px; flex: 0 0 33px; font-size: 15px; box-shadow: 2px 2px 0 #0006; }
-.ending-prompt { padding: 24px 30px; margin-bottom: 24px; animation: ending-prompt .5s ease-out; }
+.ending-prompt { padding: 24px 30px; margin-bottom: 24px; animation: ending-prompt .5s ease-out; view-transition-name: ending-prompt; }
 .ending-prompt p { color: var(--arcade-muted); font-size: 14px; margin: 12px 0 0; }
 .ending-voting .ending-prompt { padding: 12px 20px; }
 .ending-voting .ending-prompt h2 { font-size: clamp(18px, 2vw, 23px); margin: 6px 0; }
@@ -131,8 +132,16 @@
 .ending-player-controls input[type=range] { accent-color: var(--arcade-lime); max-width: 140px; }
 .ending-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; border: 2px solid var(--arcade-coral); background: #3a2639; padding: 16px; margin-bottom: 24px; }
 .ending-announcement { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
-.ending-stage-title { animation: ending-stage-enter 380ms cubic-bezier(.22, 1, .36, 1) both; }
-.ending-guessing .ending-panel { animation: ending-stage-enter 420ms cubic-bezier(.22, 1, .36, 1) 80ms both; }
+.ending-stage-title { animation: ending-stage-enter 380ms cubic-bezier(.22, 1, .36, 1) both; view-transition-name: ending-title; }
+.ending-guessing .ending-panel,
+.ending-voting .ending-panel { animation: ending-stage-enter 420ms cubic-bezier(.22, 1, .36, 1) 60ms both; }
+::view-transition-group(ending-prompt),
+::view-transition-group(ending-score),
+::view-transition-group(ending-title),
+::view-transition-group(ending-participation) {
+  animation-duration: 420ms;
+  animation-timing-function: cubic-bezier(.22, 1, .36, 1);
+}
 .ending-phase-curtain {
   position: fixed;
   inset: 0;
@@ -174,7 +183,7 @@
   100% { opacity: 0; transform: translateY(-8px) scale(1.01); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ending-stage-title, .ending-guessing .ending-panel { animation: ending-fade 200ms ease both; }
+  .ending-stage-title, .ending-guessing .ending-panel, .ending-voting .ending-panel { animation: ending-fade 200ms ease both; }
   .ending-phase-curtain, .ending-phase-curtain-card { animation: ending-curtain 3000ms ease both; transform: none !important; backdrop-filter: none; }
   @keyframes ending-fade { from { opacity: 0; } to { opacity: 1; } }
 }

@@ -276,10 +276,15 @@ export default function BeatSequencer({
         Add and play starter beat
       </button>}
       {onGenerateStarter && <section className="starter-controls" aria-label="AI starter composition">
-        <button disabled={locked || generating || importing} onClick={() => void generate()}>
-          {generating ? 'Generating…' : starter ? 'Regenerate starter' : 'Generate AI starter'}
+        <button className="starter-generate-btn" disabled={locked || generating || importing} onClick={() => void generate()}>
+          <span className="starter-btn-label">
+            <span aria-hidden="true" className="starter-btn-sizer">Generate AI starter</span>
+            <span aria-hidden="true" className="starter-btn-sizer">Regenerate starter</span>
+            <span aria-hidden="true" className="starter-btn-sizer">Generating…</span>
+            <span className="starter-btn-text">{generating ? 'Generating…' : starter ? 'Regenerate starter' : 'Generate AI starter'}</span>
+          </span>
         </button>
-        {!starter && <span>The generated starter replaces the current pattern.</span>}
+        {!starter && <span className="starter-hint">The generated starter replaces the current pattern.</span>}
         {starter && <div className="transport">
           <span>Starter ready. Your pattern changed while it was generating.</span>
           <button disabled={locked || generating || importing} onClick={() => applyStarter(starter)}>Replace with starter</button>

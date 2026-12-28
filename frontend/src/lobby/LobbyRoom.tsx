@@ -16,6 +16,7 @@ import { endingStages } from '../game/endgameTypes'
 const api = new LobbyApi()
 const REFRESH_INTERVAL_MS = 5000
 const REALTIME_SAFETY_SYNC_MS = 30000
+const PROMPTS_HOLD_MS = 2000
 
 type LobbyRoomProps = {
   session: PlayerSession
@@ -49,6 +50,9 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
   const [syncState, setSyncState] = useState<SyncState>('connecting')
   const [syncError, setSyncError] = useState('')
   const [liveUpdates, setLiveUpdates] = useState(false)
+  const [promptsCompleteHold, setPromptsCompleteHold] = useState(false)
+  const previousStatus = useRef<string | null>(null)
+  const holdTimer = useRef<number | null>(null)
   const clock = useServerClock()
   const gameNow = useGameClock(clock.now, room?.paused_at)
   const endingActive = Boolean(room && endingStages.includes(room.status))
@@ -176,10 +180,29 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
   const allReady = players.length >= 3 && players.every((player) => player.is_ready)
   const canStart = Boolean(isLobby && me?.is_host && allReady && syncState === 'connected' && !action)
 
+  useEffect(() => () => {
+    if (holdTimer.current !== null) window.clearTimeout(holdTimer.current)
+  }, [])
+
   useEffect(() => {
     if (!room || invalidSession) return
+    const prev = previousStatus.current
+    previousStatus.current = room.status
     if (room.status !== 'lobby' && room.status !== 'prompt_submission') clearPendingPrompt(session)
-    if (autoOpenEditor && (room.status === 'composing' || room.status === 'transitioning')) onOpenEditor()
+    if (autoOpenEditor && (room.status === 'composing' || room.status === 'transitioning')) {
+      if (prev === 'prompt_submission') {
+        if (holdTimer.current === null) {
+          setPromptsCompleteHold(true)
+          holdTimer.current = window.setTimeout(() => {
+            holdTimer.current = null
+            setPromptsCompleteHold(false)
+            onOpenEditor()
+          }, PROMPTS_HOLD_MS)
+        }
+      } else if (holdTimer.current === null) {
+        onOpenEditor()
+      }
+    }
   }, [room, session, onOpenEditor, invalidSession, autoOpenEditor])
 
   async function refresh() {
@@ -445,6 +468,13 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
                     </button>
                   </div>
                 </>
+              ) : promptsCompleteHold ? (
+                <section className="round-complete-hold" role="status" aria-live="polite">
+                  <p className="round-complete-kicker">All prompts submitted</p>
+                  <h2>Every prompt is in</h2>
+                  <p>Opening the music studio…</p>
+                  <div className="round-complete-bar" aria-hidden="true"><i /></div>
+                </section>
               ) : room.status === 'prompt_submission' ? (
                 <PromptSubmission session={session} room={room} onState={updateRoom} now={gameNow}
                   onInvalidSession={() => handleRequestError(new LobbyApiError('Your session has expired.', 401))} />
