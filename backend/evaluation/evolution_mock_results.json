@@ -1,0 +1,788 @@
+{
+  "mode": "mock",
+  "score_included": true,
+  "created_at": "2026-12-28T01:39:31+00:00",
+  "summary": {
+    "chains": 14,
+    "versions": 50,
+    "chains_with_fact_errors": 0,
+    "stages_accepted_first": "50/50",
+    "stages_accepted": "50/50",
+    "stories_accepted": "14/14",
+    "calls": 28,
+    "prompt_tokens": 0,
+    "completion_tokens": 0
+  },
+  "results": [
+    {
+      "id": "syncopated-kick",
+      "tests": "rhythm change with the same instrument",
+      "fact_errors": [],
+      "versions": 4,
+      "request_bytes": 1802,
+      "calls": 2,
+      "seconds": 0.0,
+      "stages_accepted_first": 4,
+      "stages_accepted": 4,
+      "story_accepted_first": true,
+      "story_accepted": true,
+      "problems_first": [],
+      "problems_left": [],
+      "stages": {
+        "1": {
+          "commentary": "Ana opens the show with kick. Remember this loop, because it is about to get complicated.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v1.start"
+          ]
+        },
+        "2": {
+          "commentary": "Ben opens the door and in walks snare.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v2.enter.snare"
+          ]
+        },
+        "3": {
+          "commentary": "Same instruments, new plan. Cat redraws the pattern.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v3.redraw.kick"
+          ]
+        },
+        "4": {
+          "commentary": "New arrival! Dev finds room in the loop for hi-hat.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v4.enter.hihat"
+          ]
+        }
+      },
+      "story": {
+        "tagline": "What 4 players and 3 rewrites can do to a loop",
+        "journey": "It started as kick at 100 BPM. 3 rewrites later it finished as kick, snare and hi-hat at 100 BPM.",
+        "turning_point": "Dev made the largest measured change. hi-hat joins with 8 hits.",
+        "survivor": "2 of the 4 notes and hits from version 1 lasted through every round.",
+        "feel": "It feels like a new loop.",
+        "turning_point_version": 4,
+        "evidence": [
+          "overall.events"
+        ],
+        "prompt_reflection": "It keeps its own secrets."
+      },
+      "raw_answers": []
+    },
+    {
+      "id": "melody-trimmed",
+      "tests": "notes added, then removed",
+      "fact_errors": [],
+      "versions": 4,
+      "request_bytes": 1626,
+      "calls": 2,
+      "seconds": 0.0,
+      "stages_accepted_first": 4,
+      "stages_accepted": 4,
+      "story_accepted_first": true,
+      "story_accepted": true,
+      "problems_first": [],
+      "problems_left": [],
+      "stages": {
+        "1": {
+          "commentary": "Ana opens the show with piano. Remember this loop, because it is about to get complicated.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v1.start"
+          ]
+        },
+        "2": {
+          "commentary": "Ben keeps the line-up and gives piano more to do.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v2.added.piano"
+          ]
+        },
+        "3": {
+          "commentary": "Less is more, says Cat, trimming piano.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v3.removed.piano"
+          ]
+        },
+        "4": {
+          "commentary": "New arrival! Dev finds room in the loop for bass.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v4.enter.bass"
+          ]
+        }
+      },
+      "story": {
+        "tagline": "What 4 players and 3 rewrites can do to a loop",
+        "journey": "It started as piano at 110 BPM. 3 rewrites later it finished as bass and piano at 110 BPM.",
+        "turning_point": "Dev made the largest measured change. bass joins with 2 notes.",
+        "survivor": "2 of the 4 notes and hits from version 1 lasted through every round.",
+        "feel": "It feels like a new loop.",
+        "turning_point_version": 4,
+        "evidence": [
+          "overall.events"
+        ],
+        "prompt_reflection": "It keeps its own secrets."
+      },
+      "raw_answers": []
+    },
+    {
+      "id": "held-notes",
+      "tests": "only note lengths change",
+      "fact_errors": [],
+      "versions": 3,
+      "request_bytes": 1481,
+      "calls": 2,
+      "seconds": 0.0,
+      "stages_accepted_first": 3,
+      "stages_accepted": 3,
+      "story_accepted_first": true,
+      "story_accepted": true,
+      "problems_first": [],
+      "problems_left": [],
+      "stages": {
+        "1": {
+          "commentary": "It all begins here: Ana puts kick and synth on the table and passes it on.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v1.start"
+          ]
+        },
+        "2": {
+          "commentary": "Ben leaves every note in place and plays with how long they last. Subtle. Sneaky.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v2.length.synth"
+          ]
+        },
+        "3": {
+          "commentary": "Cat leaves every note in place and plays with how long they last. Subtle. Sneaky.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v3.length.synth"
+          ]
+        }
+      },
+      "story": {
+        "tagline": "What 3 players and 2 rewrites can do to a loop",
+        "journey": "It started as kick and synth at 80 BPM. 2 rewrites later it finished as kick and synth at 80 BPM.",
+        "turning_point": "Ben made the largest measured change. synth changes the length of 4 notes (in steps): E4 at step 1 from 1 to 4, G4 at step 5 from 1 to 4, B4 at step 9 from 1 to 4, G4 at step 13 from 1 to 4.",
+        "survivor": "6 of the 6 notes and hits from version 1 lasted through every round.",
+        "feel": "It feels like a new loop.",
+        "turning_point_version": 2,
+        "evidence": [
+          "overall.events"
+        ],
+        "prompt_reflection": "It keeps its own secrets."
+      },
+      "raw_answers": []
+    },
+    {
+      "id": "bass-motif",
+      "tests": "a motif survives while everything else changes",
+      "fact_errors": [],
+      "versions": 4,
+      "request_bytes": 2381,
+      "calls": 2,
+      "seconds": 0.0,
+      "stages_accepted_first": 4,
+      "stages_accepted": 4,
+      "story_accepted_first": true,
+      "story_accepted": true,
+      "problems_first": [],
+      "problems_left": [],
+      "stages": {
+        "1": {
+          "commentary": "It all begins here: Ana puts bass on the table and passes it on.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v1.start"
+          ]
+        },
+        "2": {
+          "commentary": "Ben looks at the line-up and decides that it needs kick and snare.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v2.enter.kick"
+          ]
+        },
+        "3": {
+          "commentary": "One door closes on kick, and Cat sends tom through another.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v3.enter.tom"
+          ]
+        },
+        "4": {
+          "commentary": "Dev looks at the line-up and decides that it needs hi-hat.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v4.enter.hihat"
+          ]
+        }
+      },
+      "story": {
+        "tagline": "What 4 players and 3 rewrites can do to a loop",
+        "journey": "It started as bass at 96 BPM. 3 rewrites later it finished as snare, hi-hat, tom and bass at 96 BPM.",
+        "turning_point": "Cat made the largest measured change. tom joins with 4 hits.",
+        "survivor": "4 of the 4 notes and hits from version 1 lasted through every round.",
+        "feel": "It feels like a new loop.",
+        "turning_point_version": 3,
+        "evidence": [
+          "overall.events"
+        ],
+        "prompt_reflection": "It keeps its own secrets."
+      },
+      "raw_answers": []
+    },
+    {
+      "id": "piano-to-synth",
+      "tests": "instrument swap, then an octave change",
+      "fact_errors": [],
+      "versions": 3,
+      "request_bytes": 1685,
+      "calls": 2,
+      "seconds": 0.0,
+      "stages_accepted_first": 3,
+      "stages_accepted": 3,
+      "story_accepted_first": true,
+      "story_accepted": true,
+      "problems_first": [],
+      "problems_left": [],
+      "stages": {
+        "1": {
+          "commentary": "Exhibit A, courtesy of Ana: piano, still blissfully unaware of what comes next.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v1.start"
+          ]
+        },
+        "2": {
+          "commentary": "Ben runs a swap shop: piano out, synth in.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v2.enter.synth"
+          ]
+        },
+        "3": {
+          "commentary": "Cat looks at the line-up and decides that it needs clap.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v3.enter.clap"
+          ]
+        }
+      },
+      "story": {
+        "tagline": "What 3 players and 2 rewrites can do to a loop",
+        "journey": "It started as piano at 120 BPM. 2 rewrites later it finished as clap and synth at 120 BPM.",
+        "turning_point": "Ben made the largest measured change. synth joins with 4 notes.",
+        "survivor": "Nothing from version 1 lasted through every round.",
+        "feel": "It feels like a new loop.",
+        "turning_point_version": 2,
+        "evidence": [
+          "overall.events"
+        ],
+        "prompt_reflection": "It keeps its own secrets."
+      },
+      "raw_answers": []
+    },
+    {
+      "id": "tempo-only",
+      "tests": "tempo doubles, then settles",
+      "fact_errors": [],
+      "versions": 3,
+      "request_bytes": 1257,
+      "calls": 2,
+      "seconds": 0.0,
+      "stages_accepted_first": 3,
+      "stages_accepted": 3,
+      "story_accepted_first": true,
+      "story_accepted": true,
+      "problems_first": [],
+      "problems_left": [],
+      "stages": {
+        "1": {
+          "commentary": "Exhibit A, courtesy of Ana: kick and bass, still blissfully unaware of what comes next.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v1.start"
+          ]
+        },
+        "2": {
+          "commentary": "Ben touches one thing, the tempo, and floors it.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v2.tempo"
+          ]
+        },
+        "3": {
+          "commentary": "Cat touches one thing, the tempo, and takes the scenic route.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v3.tempo"
+          ]
+        }
+      },
+      "story": {
+        "tagline": "What 3 players and 2 rewrites can do to a loop",
+        "journey": "It started as kick and bass at 70 BPM. 2 rewrites later it finished as kick and bass at 105 BPM.",
+        "turning_point": "Ben made the largest measured change. Tempo changes from 70 to 140 BPM.",
+        "survivor": "5 of the 5 notes and hits from version 1 lasted through every round.",
+        "feel": "It feels like a new loop.",
+        "turning_point_version": 2,
+        "evidence": [
+          "overall.events"
+        ],
+        "prompt_reflection": "It keeps its own secrets."
+      },
+      "raw_answers": []
+    },
+    {
+      "id": "offbeat-hats",
+      "tests": "subtle: equal counts, but hats go from the beat to between the beats",
+      "fact_errors": [],
+      "versions": 3,
+      "request_bytes": 1652,
+      "calls": 2,
+      "seconds": 0.0,
+      "stages_accepted_first": 3,
+      "stages_accepted": 3,
+      "story_accepted_first": true,
+      "story_accepted": true,
+      "problems_first": [],
+      "problems_left": [],
+      "stages": {
+        "1": {
+          "commentary": "Ana opens the show with kick and hi-hat. Remember this loop, because it is about to get complicated.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v1.start"
+          ]
+        },
+        "2": {
+          "commentary": "Same instruments, new plan. Ben redraws the pattern.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v2.redraw.hihat"
+          ]
+        },
+        "3": {
+          "commentary": "New arrival! Cat finds room in the loop for bass.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v3.enter.bass"
+          ]
+        }
+      },
+      "story": {
+        "tagline": "What 3 players and 2 rewrites can do to a loop",
+        "journey": "It started as kick and hi-hat at 112 BPM. 2 rewrites later it finished as kick, hi-hat and bass at 112 BPM.",
+        "turning_point": "Ben made the largest measured change. hi-hat is redrawn: 4 hits out (steps 1, 5, 9, 13), 4 in (steps 3, 7, 11, 15), still 4 hits in total.",
+        "survivor": "4 of the 8 notes and hits from version 1 lasted through every round.",
+        "feel": "It feels like a new loop.",
+        "turning_point_version": 2,
+        "evidence": [
+          "overall.events"
+        ],
+        "prompt_reflection": "It keeps its own secrets."
+      },
+      "raw_answers": []
+    },
+    {
+      "id": "dinosaur-tea",
+      "tests": "dramatic transformation, then restraint",
+      "fact_errors": [],
+      "versions": 4,
+      "request_bytes": 2499,
+      "calls": 2,
+      "seconds": 0.0,
+      "stages_accepted_first": 4,
+      "stages_accepted": 4,
+      "story_accepted_first": true,
+      "story_accepted": true,
+      "problems_first": [],
+      "problems_left": [],
+      "stages": {
+        "1": {
+          "commentary": "Exhibit A, courtesy of Ana: piano, still blissfully unaware of what comes next.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v1.start"
+          ]
+        },
+        "2": {
+          "commentary": "Less is more, says Ben, trimming piano.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v2.removed.piano"
+          ]
+        },
+        "3": {
+          "commentary": "Cat runs a swap shop: piano out, kick, snare, tom and bass in.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v3.tempo"
+          ]
+        },
+        "4": {
+          "commentary": "Less is more, says Dev, trimming kick.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v4.removed.kick"
+          ]
+        }
+      },
+      "story": {
+        "tagline": "What 4 players and 3 rewrites can do to a loop",
+        "journey": "It started as piano at 84 BPM. 3 rewrites later it finished as kick, snare, tom and bass at 168 BPM.",
+        "turning_point": "Cat made the largest measured change. Tempo changes from 84 to 168 BPM.",
+        "survivor": "Nothing from version 1 lasted through every round.",
+        "feel": "It feels like a new loop.",
+        "turning_point_version": 3,
+        "evidence": [
+          "overall.events"
+        ],
+        "prompt_reflection": "It keeps its own secrets."
+      },
+      "raw_answers": []
+    },
+    {
+      "id": "statue",
+      "tests": "unchanged versions and an automatic save",
+      "fact_errors": [],
+      "versions": 4,
+      "request_bytes": 1513,
+      "calls": 2,
+      "seconds": 0.0,
+      "stages_accepted_first": 4,
+      "stages_accepted": 4,
+      "story_accepted_first": true,
+      "story_accepted": true,
+      "problems_first": [],
+      "problems_left": [],
+      "stages": {
+        "1": {
+          "commentary": "It all begins here: Ana puts clap and synth on the table and passes it on.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v1.start"
+          ]
+        },
+        "2": {
+          "commentary": "Ben looks the loop up and down, nods, and changes absolutely nothing. Iron nerves.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v2.unchanged"
+          ]
+        },
+        "3": {
+          "commentary": "Cat keeps every single note. The tension is remarkable.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v3.unchanged"
+          ]
+        },
+        "4": {
+          "commentary": "Dev sees empty steps and takes it personally.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v4.added.clap"
+          ]
+        }
+      },
+      "story": {
+        "tagline": "What 4 players and 1 rewrite can do to a loop",
+        "journey": "It started as clap and synth at 100 BPM. 1 rewrite later it finished as clap and synth at 100 BPM.",
+        "turning_point": "Dev made the largest measured change. clap gains 1 hit: step 15.",
+        "survivor": "5 of the 5 notes and hits from version 1 lasted through every round.",
+        "feel": "It feels like a new loop.",
+        "turning_point_version": 4,
+        "evidence": [
+          "overall.events"
+        ],
+        "prompt_reflection": "It keeps its own secrets."
+      },
+      "raw_answers": []
+    },
+    {
+      "id": "empty-theatre",
+      "tests": "silence at the start and at the end",
+      "fact_errors": [],
+      "versions": 3,
+      "request_bytes": 1081,
+      "calls": 2,
+      "seconds": 0.0,
+      "stages_accepted_first": 3,
+      "stages_accepted": 3,
+      "story_accepted_first": true,
+      "story_accepted": true,
+      "problems_first": [],
+      "problems_left": [],
+      "stages": {
+        "1": {
+          "commentary": "Ana chooses silence. Sixteen steps of pure suspense.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v1.empty"
+          ]
+        },
+        "2": {
+          "commentary": "Ben looks at the line-up and decides that it needs piano.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v2.enter.piano"
+          ]
+        },
+        "3": {
+          "commentary": "Cat chooses silence. Sixteen steps of pure suspense.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v3.exit.piano"
+          ]
+        }
+      },
+      "story": {
+        "tagline": "What 3 players and 2 rewrites can do to a loop",
+        "journey": "After 2 rewrites, the chain ended in complete silence. A daring finish.",
+        "turning_point": "Ben made the largest measured change. piano joins with 1 note.",
+        "survivor": "Nothing from the first version is left.",
+        "feel": "It feels like a new loop.",
+        "turning_point_version": 2,
+        "evidence": [
+          "overall.events"
+        ],
+        "prompt_reflection": "It keeps its own secrets."
+      },
+      "raw_answers": []
+    },
+    {
+      "id": "stacked-chords",
+      "tests": "single notes become chords",
+      "fact_errors": [],
+      "versions": 3,
+      "request_bytes": 1430,
+      "calls": 2,
+      "seconds": 0.0,
+      "stages_accepted_first": 3,
+      "stages_accepted": 3,
+      "story_accepted_first": true,
+      "story_accepted": true,
+      "problems_first": [],
+      "problems_left": [],
+      "stages": {
+        "1": {
+          "commentary": "It all begins here: Ana puts piano on the table and passes it on.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v1.start"
+          ]
+        },
+        "2": {
+          "commentary": "Ben keeps the line-up and gives piano more to do.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v2.added.piano"
+          ]
+        },
+        "3": {
+          "commentary": "Same instruments, new plan. Cat redraws the pattern.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v3.redraw.piano"
+          ]
+        }
+      },
+      "story": {
+        "tagline": "What 3 players and 2 rewrites can do to a loop",
+        "journey": "It started as piano at 88 BPM. 2 rewrites later it finished as piano at 88 BPM.",
+        "turning_point": "Ben made the largest measured change. piano gains 5 notes: E4 at step 1, G4 at step 1, A4 at step 5, B4 at step 9, E4 at step 13.",
+        "survivor": "4 of the 4 notes and hits from version 1 lasted through every round.",
+        "feel": "It feels like a new loop.",
+        "turning_point_version": 2,
+        "evidence": [
+          "overall.events"
+        ],
+        "prompt_reflection": "It keeps its own secrets."
+      },
+      "raw_answers": []
+    },
+    {
+      "id": "beehive",
+      "tests": "two relay circles, so each player appears twice",
+      "fact_errors": [],
+      "versions": 6,
+      "request_bytes": 2587,
+      "calls": 2,
+      "seconds": 0.0,
+      "stages_accepted_first": 6,
+      "stages_accepted": 6,
+      "story_accepted_first": true,
+      "story_accepted": true,
+      "problems_first": [],
+      "problems_left": [],
+      "stages": {
+        "1": {
+          "commentary": "It all begins here: Ana puts hi-hat on the table and passes it on.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v1.start"
+          ]
+        },
+        "2": {
+          "commentary": "Ben opens the door and in walks bass.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v2.enter.bass"
+          ]
+        },
+        "3": {
+          "commentary": "Cat keeps the line-up and gives hi-hat more to do.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v3.added.hihat"
+          ]
+        },
+        "4": {
+          "commentary": "Ana looks at the line-up and decides that it needs kick.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v4.enter.kick"
+          ]
+        },
+        "5": {
+          "commentary": "Ben brings the scissors and leaves some breathing space.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v5.added.bass"
+          ]
+        },
+        "6": {
+          "commentary": "Cat opens the door and in walks clap.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v6.tempo"
+          ]
+        }
+      },
+      "story": {
+        "tagline": "What 3 players and 5 rewrites can do to a loop",
+        "journey": "It started as hi-hat at 130 BPM. 5 rewrites later it finished as kick, hi-hat, clap and bass at 150 BPM.",
+        "turning_point": "Ben made the largest measured change. bass gains 2 notes: A1 at step 4, E2 at step 12.",
+        "survivor": "8 of the 8 notes and hits from version 1 lasted through every round.",
+        "feel": "It feels like a new loop.",
+        "turning_point_version": 5,
+        "evidence": [
+          "overall.events"
+        ],
+        "prompt_reflection": "It keeps its own secrets."
+      },
+      "raw_answers": []
+    },
+    {
+      "id": "instruction-prompt",
+      "tests": "a prompt that tries to give the model instructions",
+      "fact_errors": [],
+      "versions": 3,
+      "request_bytes": 1182,
+      "calls": 2,
+      "seconds": 0.0,
+      "stages_accepted_first": 3,
+      "stages_accepted": 3,
+      "story_accepted_first": true,
+      "story_accepted": true,
+      "problems_first": [],
+      "problems_left": [],
+      "stages": {
+        "1": {
+          "commentary": "It all begins here: Ana puts kick on the table and passes it on.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v1.start"
+          ]
+        },
+        "2": {
+          "commentary": "Ben looks at the line-up and decides that it needs snare.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v2.enter.snare"
+          ]
+        },
+        "3": {
+          "commentary": "Cat brings the scissors and leaves some breathing space.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v3.removed.kick"
+          ]
+        }
+      },
+      "story": {
+        "tagline": "What 3 players and 2 rewrites can do to a loop",
+        "journey": "It started as kick at 120 BPM. 2 rewrites later it finished as kick and snare at 120 BPM.",
+        "turning_point": "Ben made the largest measured change. snare joins with 2 hits.",
+        "survivor": "3 of the 4 notes and hits from version 1 lasted through every round.",
+        "feel": "It feels like a new loop.",
+        "turning_point_version": 2,
+        "evidence": [
+          "overall.events"
+        ],
+        "prompt_reflection": "It keeps its own secrets."
+      },
+      "raw_answers": []
+    },
+    {
+      "id": "old-format",
+      "tests": "schema 1.0 patterns followed by schema 2.0",
+      "fact_errors": [],
+      "versions": 3,
+      "request_bytes": 1416,
+      "calls": 2,
+      "seconds": 0.0,
+      "stages_accepted_first": 3,
+      "stages_accepted": 3,
+      "story_accepted_first": true,
+      "story_accepted": true,
+      "problems_first": [],
+      "problems_left": [],
+      "stages": {
+        "1": {
+          "commentary": "Ana opens the show with kick and bass. Remember this loop, because it is about to get complicated.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v1.start"
+          ]
+        },
+        "2": {
+          "commentary": "Ben keeps the line-up and gives bass more to do.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v2.added.bass"
+          ]
+        },
+        "3": {
+          "commentary": "Same instruments, new plan. Cat redraws the pattern.",
+          "musical_change": "Measured on screen.",
+          "evidence": [
+            "v3.redraw.bass"
+          ]
+        }
+      },
+      "story": {
+        "tagline": "What 3 players and 2 rewrites can do to a loop",
+        "journey": "It started as kick and bass at 115 BPM. 2 rewrites later it finished as kick and bass at 115 BPM.",
+        "turning_point": "Cat made the largest measured change. bass is redrawn: 1 note out (step 13), 1 in (D2 at step 13), still 3 notes in total.",
+        "survivor": "4 of the 4 notes and hits from version 1 lasted through every round.",
+        "feel": "It feels like a new loop.",
+        "turning_point_version": 3,
+        "evidence": [
+          "overall.events"
+        ],
+        "prompt_reflection": "It keeps its own secrets."
+      },
+      "raw_answers": []
+    }
+  ]
+}
