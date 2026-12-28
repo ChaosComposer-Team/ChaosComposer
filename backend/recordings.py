@@ -2,6 +2,7 @@
 import os
 import re
 from datetime import datetime, timezone
+from threading import Lock
 from uuid import uuid4
 
 import azure.functions as func
@@ -18,16 +19,30 @@ MAX_BYTES = 2 * 1024 * 1024
 RECORDING_ID = re.compile(r"[0-9a-f]{32}")
 AUDIO_TYPES = {"audio/webm", "audio/ogg", "audio/mp4"}
 
+_blob_clients: dict[tuple[str, str | None, bool], BlobServiceClient] = {}
+_blob_clients_lock = Lock()
+
+
+def _get_blob_service_client(endpoint: str) -> BlobServiceClient:
+    is_azure = bool(os.getenv("WEBSITE_SITE_NAME"))
+    client_id = os.getenv("AZURE_CLIENT_ID") if is_azure else None
+    key = (endpoint, client_id, is_azure)
+    with _blob_clients_lock:
+        client = _blob_clients.get(key)
+        if client is None:
+            credential = (ManagedIdentityCredential(client_id=client_id)
+                          if is_azure else AzureCliCredential())
+            client = BlobServiceClient(endpoint, credential=credential)
+            _blob_clients[key] = client
+        return client
+
 
 def blob_for(code, chain, recording_id):
     endpoint = os.getenv("RECORDINGS_BLOB_ENDPOINT", "")
     container = os.getenv("RECORDINGS_BLOB_CONTAINER", "")
     if not re.fullmatch(r"https://[a-z0-9]+\.blob\.core\.windows\.net/?", endpoint) or not container:
         raise CosmosStoreError("Recording storage is not configured")
-    credential = (ManagedIdentityCredential(client_id=os.getenv("AZURE_CLIENT_ID"))
-                  if os.getenv("WEBSITE_SITE_NAME") else AzureCliCredential())
-    client = BlobServiceClient(endpoint, credential=credential)
-    return client.get_blob_client(container, f"{code}/{chain}/{recording_id}")
+    return _get_blob_service_client(endpoint).get_blob_client(container, f"{code}/{chain}/{recording_id}")
 
 
 def authenticate_recording(req, code, room_repo):

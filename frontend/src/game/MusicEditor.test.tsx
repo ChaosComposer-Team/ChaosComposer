@@ -8,6 +8,9 @@ import type { Assignment, PatternSubmission, SessionState } from './api'
 const previewInstrument = vi.fn(async () => {})
 const startPlayback = vi.fn<(pattern: ReturnType<typeof createPattern>) => Promise<boolean>>(async () => true)
 vi.mock('./Endgame', () => ({ default: () => <h1>Shared musical ending</h1> }))
+vi.mock('../lobby/realtime', () => ({
+  connectLobbyRealtime: () => () => {},
+}))
 
 vi.mock('../sequencer/audio', () => ({
   SequencerPlayer: class {

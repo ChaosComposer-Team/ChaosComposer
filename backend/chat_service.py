@@ -46,27 +46,36 @@ class ChatMessage:
     sent_at: str
 
 
+MAX_TRACKED_KEYS = 5000
+
+
 class RateLimiter:
     """Sliding window per key. In memory, so it is per Function instance (a basic guard, not a global quota)."""
 
     def __init__(self, max_events: int = RATE_LIMIT_MESSAGES, window: float = RATE_LIMIT_WINDOW_SECONDS,
-                 clock: Callable[[], float] = time.monotonic):
-        self._max, self._window, self._clock = max_events, window, clock
+                 clock: Callable[[], float] = time.monotonic, max_keys: int = MAX_TRACKED_KEYS):
+        self._max, self._window, self._clock, self._max_keys = max_events, window, clock, max_keys
         self._events: dict[str, deque[float]] = {}
         self._lock = threading.Lock()
 
     def allow(self, key: str) -> bool:
         now = self._clock()
         with self._lock:
-            events = self._events.setdefault(key, deque())
+            events = self._events.get(key)
+            if events is None:
+                if len(self._events) >= self._max_keys:
+                    for stale in [k for k, v in self._events.items() if not v or now - v[-1] >= self._window]:
+                        del self._events[stale]
+                while len(self._events) >= self._max_keys:
+                    oldest_key = min(self._events, key=lambda k: self._events[k][-1] if self._events[k] else float("-inf"))
+                    del self._events[oldest_key]
+                events = deque()
+                self._events[key] = events
             while events and now - events[0] >= self._window:
                 events.popleft()
             if len(events) >= self._max:
                 return False
             events.append(now)
-            if len(self._events) > 5000:  # drop idle keys so memory stays bounded
-                for stale in [k for k, v in self._events.items() if not v or now - v[-1] >= self._window]:
-                    del self._events[stale]
             return True
 
 

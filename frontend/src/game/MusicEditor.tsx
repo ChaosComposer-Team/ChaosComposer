@@ -9,6 +9,7 @@ import Endgame from './Endgame'
 import { LoadingStatus } from './PhaseStatus'
 import { GameTimer } from './GameTimer'
 import { useGameClock, useServerClock } from './useServerClock'
+import { connectLobbyRealtime } from '../lobby/realtime'
 import PlayerStatusSidebar from './PlayerStatusSidebar'
 import { endingStages } from './endgameTypes'
 import './prompt-card.css'
@@ -67,8 +68,15 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
     const controller = new AbortController()
     const api = new GameApi(session, apiBaseUrl)
     let timer: ReturnType<typeof setTimeout>
+    let online = false
     const cached = loadedAssignment.current
     let loadedRound = cached?.session === session && cached.apiBaseUrl === apiBaseUrl ? cached.round : undefined
+    function scheduleSync() {
+      if (controller.signal.aborted) return
+      clearTimeout(timer)
+      const delay = online ? 15000 + Math.floor(Math.random() * 5000) : 2000
+      timer = setTimeout(() => void sync(), delay)
+    }
     async function sync() {
       try {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])
@@ -103,11 +111,20 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
         // Authentication and unimplemented endpoints need action before another attempt.
         if (cause instanceof GameApiError && [401, 403, 404, 501].includes(cause.status)) return
       }
-      if (!controller.signal.aborted) timer = setTimeout(() => void sync(), 2000)
+      scheduleSync()
     }
+    const stopRealtime = connectLobbyRealtime(session, {
+      onRoomChanged: () => void sync(),
+      onConnectedChange: value => {
+        online = value
+        scheduleSync()
+        if (value) void sync()
+      },
+    }, apiBaseUrl)
     void sync()
     return () => {
       controller.abort()
+      stopRealtime()
       clearTimeout(timer)
     }
   }, [session, apiBaseUrl, refresh, onEnding, clock, transitionToEnding])

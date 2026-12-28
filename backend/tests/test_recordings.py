@@ -26,3 +26,20 @@ def test_recording_refs_must_be_uploaded_by_player_or_inherited():
         blob.get_blob_properties.return_value.metadata["player"] = "other"
         with pytest.raises(ValueError, match="does not belong"):
             validate_recording_refs("ROOM", "chain", "player", 2, [own], repo)
+
+
+def test_blob_service_client_is_cached(monkeypatch):
+    import recordings
+
+    recordings._blob_clients.clear()
+    monkeypatch.setenv("RECORDINGS_BLOB_ENDPOINT", "https://exampleacct.blob.core.windows.net")
+    monkeypatch.setenv("RECORDINGS_BLOB_CONTAINER", "recordings")
+    monkeypatch.delenv("WEBSITE_SITE_NAME", raising=False)
+    fake_client = Mock()
+    with patch.object(recordings, "AzureCliCredential", return_value=Mock()) as cred_cls, \
+         patch.object(recordings, "BlobServiceClient", return_value=fake_client) as client_cls:
+        recordings.blob_for("K7QX9M", "c1", "a" * 32)
+        recordings.blob_for("K7QX9M", "c2", "b" * 32)
+        assert cred_cls.call_count == 1
+        assert client_cls.call_count == 1
+        assert fake_client.get_blob_client.call_count == 2

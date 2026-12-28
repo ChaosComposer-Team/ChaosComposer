@@ -798,7 +798,7 @@ def lobby_subscribe(req: func.HttpRequest) -> func.HttpResponse:
     )
 
 
-@app.timer_trigger(schedule="0 */10 * * * *", arg_name="timer", run_on_startup=False, use_monitor=False)
+@app.timer_trigger(schedule="0 */5 * * * *", arg_name="timer", run_on_startup=False, use_monitor=False)
 def cleanup_abandoned_rooms(timer: func.TimerRequest) -> None:
     """Delete abandoned rooms and their chains."""
     if not cleanup_enabled():
@@ -809,15 +809,23 @@ def cleanup_abandoned_rooms(timer: func.TimerRequest) -> None:
     except CosmosStoreError as exc:
         logger.warning("Room cleanup deferred (%s).", type(exc).__name__)
 
+
 @app.timer_trigger(schedule="*/15 * * * * *", arg_name="timer", run_on_startup=False, use_monitor=False)
 def process_expired_games(timer: func.TimerRequest) -> None:
-    """Recover expired phases even when all browsers have disconnected."""
+    """Recover expired phases concurrently within the timer budget."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    from time import monotonic
+
     now = datetime.now(timezone.utc)
+    deadline = monotonic() + 12.0
     room_repo = get_gameplay_room_repository()
     chain_repo = get_chain_repository()
     queue_active = ai_queue_configured()
     job_service = get_ai_job_service() if queue_active else None
-    for code in room_repo.expired_room_codes(now):
+
+    def handle_room(code: str) -> None:
+        if monotonic() >= deadline:
+            return
         try:
             _, events = reconcile_room(code, room_repo, chain_repo, expired_only=True, now=now)
             emit_signalr_messages(GameNotifications(), events)
@@ -828,7 +836,16 @@ def process_expired_games(timer: func.TimerRequest) -> None:
                 schedule_musical_evolution(job_service, code, room_repo, chain_repo, now=now)
         except (CosmosStoreError, ConflictError, NotFoundError, ValueError, KeyError, TypeError) as exc:
             logger.warning("Deadline reconciliation deferred (%s).", type(exc).__name__)
-    if job_service is not None:
+
+    codes = list(room_repo.expired_room_codes(now))
+    if codes:
+        with ThreadPoolExecutor(max_workers=min(8, len(codes))) as pool:
+            futures = [pool.submit(handle_room, code) for code in codes]
+            for future in as_completed(futures):
+                if monotonic() >= deadline:
+                    break
+                future.result()
+    if job_service is not None and monotonic() < deadline:
         try:
             recovered = job_service.recover_unqueued_jobs(now=now)
             if recovered:
