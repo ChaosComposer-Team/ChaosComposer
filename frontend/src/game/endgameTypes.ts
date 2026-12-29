@@ -73,7 +73,7 @@ export type MasterGuesserResult = {
 
 // How well each final loop fits its prompt, estimated by AI from the notes. Not related to guesses or votes.
 export type MatchAspect = {
-  aspect: 'pace' | 'rhythm' | 'melody' | 'harmony' | 'texture'; fit: number; wants: string; music_shows: string
+  aspect: 'pace' | 'rhythm' | 'melody' | 'harmony' | 'texture' | 'feel'; fit: number; wants: string; music_shows: string
 }
 export type MatchLimitation = 'silent' | 'few_notes' | 'recordings' | 'song' | 'open_prompt' | 'few_aspects'
 export type PromptMatch = { chain_id: string } & (

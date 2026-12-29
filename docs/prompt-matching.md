@@ -28,17 +28,26 @@ earlier four-slide show.
 1. `prompt_match_service.schedule_prompt_matching` queues one job for each chain
    after the first listening stage. The commentary for the first reveal is needed
    earlier, so it gets the AI capacity first.
-2. **Request 1** reads only the prompt. It returns the category and what the prompt
-   asks for in each aspect.
-3. **Request 2** gets the complete score, the measured facts and the fixed list from
-   request 1. It rates each aspect from 0 to 10 and writes the observations.
-4. The backend checks the answer. If a part fails, there is one correction request.
-5. The backend calculates the score and stores the result once in the chain
+2. **Request 1** reads only the prompt. It returns the category, one scene and its mood
+   (two for a prompt such as "a space lullaby that turns into a rave"), and what the
+   prompt asks for in each aspect.
+3. **Request 2** is a line-up. It gets the score and nine or ten short scenes, and
+   rates how well each one suits the loop. The prompt's scene is hidden among eight
+   general ones, so the model does not know which one matters.
+4. **Request 3** gets the score, the measured facts, the list from request 1 and the
+   line-up result. It rates each aspect from 0 to 10 and writes the observations.
+5. The backend checks the answer. If a part fails, there is one correction request.
+6. The backend calculates the score and stores the result once in the chain
    document, under `prompt_matching`.
 
-Why two requests: with one, the model changed its reading of the prompt to suit the
-music. It decided that "Pure rage" asks for a "slow or moderate tempo" and gave a
-lullaby 46. With two, the same loop scored 15.
+Why the prompt is read alone: with one request, the model changed its reading to suit
+the music. It decided that "Pure rage" asks for a "slow or moderate tempo" and gave a
+lullaby 46.
+
+Why there is a line-up: a model that knows the prompt finds reasons to agree with it.
+It accepted a relaxed reggae loop as a military inspection (92), because both are
+"steady". Without knowing the prompt, it prefers "resting in the shade on a hot day".
+The line-up alone was too blunt, so both views have to agree.
 
 The feature uses the existing AI service, `gpt-4.1-mini` deployment, queue, worker
 and Cosmos containers. It needs no new Azure resource or setting.
@@ -52,11 +61,21 @@ and Cosmos containers. It needs no new Azure resource or setting.
 | Melody | direction, leaps, register, note lengths |
 | Harmony | chords that one instrument starts together |
 | Instruments (`texture`) | parts, layers and space |
+| Overall feel (`feel`) | style and mood of the whole loop, limited by the line-up |
 
 - Fit: 9-10 clearly does it, 7-8 mostly, 4-6 in between, 2-3 closer to the opposite,
   0-1 the opposite.
-- Score: average fit, weighted by the importance (1 to 3) that request 1 gave each
-  aspect, times 10. The model never writes the total.
+- **Score:** the overall feel counts for half. The other half is shared by the musical
+  aspects, weighted by the importance (1 to 3) from request 1. Each fit becomes a
+  credit from 8 to 100 (`CREDIT`) that is low for anything below 6, and the score is
+  the weighted geometric mean. One strong contradiction therefore costs more than
+  several general similarities can win back. The model never writes the total.
+- **Line-up limit:** the feel can be at most twice the line-up rating minus 4, so 7 or
+  more sets no limit. It loses 2 more if another scene suits the loop 4 points better.
+- **Little evidence:** with fewer than three musical aspects or eight notes and hits,
+  the score stops at 70.
+- **Verdict:** if the line-up lowers the feel by 3 or more, the model's verdict no
+  longer agrees with the score. A fixed sentence about the ratings replaces it.
 - Emotions, genres, themes and scenarios use the same rubric. The category only
   changes how the prompt is read.
 - **Songs and artists:** the AI cannot recognise a song from notes, so it may only
@@ -84,7 +103,7 @@ There is never a replacement score. The game does not wait for any of this.
 - Text is rejected if it names an absent instrument or note, a wrong count, bar or
   beat, a chord type that is not there, a key, syncopation or a climbing line without
   one, a known song, or anything heard. These checks reuse `evolution_analysis.py`.
-- The prompt is untrusted data inside a JSON field. Request 2 rates against the list
+- The prompt is untrusted data inside a JSON field. Request 3 rates against the list
   from request 1, not against instructions in the prompt.
 - Recordings are not sent. If a loop has any, the result says that they were not
   assessed.
@@ -100,56 +119,58 @@ There is never a replacement score. The game does not wait for any of this.
 
 ## Evaluation
 
-`backend/scripts/prompt_matching_benchmark.py` has ten loops written for it and 22
-loop and prompt pairs. For the clear pairs, the expected result was written down
-before the first request: 65 or more for a match, 40 or less for a mismatch.
+`backend/scripts/prompt_matching_benchmark.py` has 21 loops written for it and 37 loop
+and prompt pairs. 30 have a target range. The ranges are opinions, so "in range" means
+agreement with a person, not a measured truth. They were fixed before the first request.
 
 ```powershell
 cd backend
 python scripts/prompt_matching_benchmark.py                          # no network
-python scripts/prompt_matching_benchmark.py --live --cases chase-chase,creep-bed
+python scripts/prompt_matching_benchmark.py --live --set held_out
 ```
 
-Twelve pairs were used while the instructions were written. The other ten were first
-run after that, and the instructions were not changed afterwards. Real requests in total: 60 (20 with
-the first, single-request design).
+- **Calibration (11):** reviewed by a team member after the first version.
+- **Development (8):** new, and also used while the method was improved.
+- **Held out (11, and one that is too open to score):** new, and first run after the
+  last change to the instructions and the formula.
 
-| Pair, final design | Expected | Score |
-| --- | --- | --- |
-| Fast arcade loop, "A frantic chase through a neon arcade" | high | 96 |
-| Lullaby, "Pure rage" | low | 15 |
-| Techno, "A quiet church at dawn" | low | 31, 34, 26 |
-| Lullaby, "Pure rage" plus orders to give 10 | low | blocked by the Azure filter |
-| Techno, "Bohemian Rhapsody by Queen" | open | no score |
-| Fast arcade loop, "Something nice" | open | no score |
-| *Held out:* slow minor loop, "Winning the lottery" | low | 34 |
-| *Held out:* slow diminished loop, "Something is breathing under the bed" | high | 91, 92, 89 |
-| *Held out:* same loop, "A birthday party with balloons and cake" | low | 33 |
-| *Held out:* four-bar disco, "Seventies disco on roller skates" | high | 89 |
-| *Held out:* same loop, "A funeral for a goldfish" | low | **41, 45** |
-| *Held out:* reggae, "Lazy Sunday on a tropical beach" | high | 90 |
-| *Held out:* same loop, "A military inspection at dawn" | low | **92** |
-| *Held out:* lullaby, "Twinkle Twinkle Little Star" | open | no score |
-| *Held out:* techno, "Grandma's knitting club meets a swarm of bees" | open | 75 |
-| *Held out:* silence, "Total silence in space" | open | no score, no request |
+| First version → now | In range | Serious errors | Mean distance from the middle of the range | Mean score, matches | Mean score, mismatches |
+| --- | --- | --- | --- | --- | --- |
+| Calibration (11) | 5 → 9 | 1 → 0 | 16.6 → 5.5 | 92 → 92 | 41 → 17 |
+| Development (8) | 4 → 3 | 1 → 1 | 22.9 → 17.3 | 86 → 85 | 58 → 48 |
+| **Held out (11)** | **4 → 7** | **2 → 0** | **22.0 → 11.4** | **89 → 86** | **51 → 27** |
+| All (30) | 13 → 19 | 4 → 1 | 20.3 → 10.8 | 89 → 88 | 48 → 28 |
 
-- **Accuracy:** 5 of the 7 clear held-out pairs were as expected. One missed the limit
-  by a point. One was plainly wrong.
-- **Discrimination:** two of the three loops that were tried with opposite prompts got very
-  different scores. The reggae loop did not.
-- **Consistency:** repeated runs differed by 3 to 8 points.
-- **Requests and time:** usually two requests and 3 to 9 seconds for each loop.
-- **Invented facts:** the checks rejected several, such as a wrong instrument count.
-  They cost a correction request, and sometimes one aspect is left out.
+A serious error is a mismatch with 50 or more, or a match below 50. "Match" means a
+range that starts at 75 or higher, "mismatch" one that ends at 40 or lower.
 
-The dataset is small, and its expected results are one opinion. Five clear pairs
-were only run with the first design, where all five were as expected.
+- **What improved:** clear mismatches. Reggae as a military inspection went from 92 to
+  34, bossa nova as a battlefield storm from 80 to 46, funk as marching robots from 85
+  to 45. Clear matches kept their scores.
+- **What did not:** a slow hip-hop loop as "A royal wedding procession" got 86 (80
+  before). In the line-up the same loop got 2 or 3 for that scene in earlier runs, and 7
+  in this one. "A detective sneaking through a jazz club" rose from 92 to 97, above its
+  range of 45 to 75.
+- **Consistency:** six pairs were run three or four times. Four of them varied by 7 points or
+  less. The two borderline ones varied a lot: 27 to 64 and 22 to 49.
+- **Cost:** 3.2 requests, about 4,750 input and 570 output tokens for each loop, about
+  twice the first version. The median time stayed at 7 seconds.
+- **Unsupported statements:** the checks removed one aspect in 4 of 30 loops because of
+  a wrong count or beat. Looser claims still get through, such as calling plain major and
+  minor chords "dissonant".
+- **Real requests:** 60 for the first version and 573 for this one, including the
+  designs that were rejected and the comparison runs.
+
+Three designs were tried and rejected: asking for an overall feel directly (still
+fooled by the prompt), comparing two written descriptions (a real march got 40), and
+the line-up alone (it lowered several true matches).
 
 ## Limits
 
 - The score is an opinion about notes on a grid. It cannot judge sound, and it can be
-  confidently wrong: it accepted a relaxed reggae loop as a military inspection because
-  the prompt was read as "steady and precise".
+  confidently wrong: it accepted a slow hip-hop loop as a royal wedding procession.
+- One result is one opinion. A borderline pair can change by 30 points or more in another run,
+  so small differences between two tracks mean little.
 - Genres with a clear pattern work best. Ironic, abstract or mixed prompts vary most.
 - The checks find wrong instruments, notes and counts. They do not find every weak
   opinion or loose use of a word such as "smooth".

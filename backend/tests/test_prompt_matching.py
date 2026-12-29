@@ -1,4 +1,5 @@
 """AI prompt matching: request, checks, score, jobs, privacy and awards. No network calls."""
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import json
@@ -10,8 +11,8 @@ from evolution_analysis import EvolutionCommentary, PromptReflection
 from musical_evolution import read_snapshot
 from prompt_match_service import JOB_TYPE_PROMPT_MATCHING, schedule_prompt_matching
 from prompt_matching import (
-    ASPECTS, MAX_REQUEST_BYTES, READING_SYSTEM, SYSTEM, PromptMatchAnswer, PromptReading, build_request, check_answer, check_reading,
-    chord_type, evaluate_match, limitations, match_score, measure, measured_verdict,
+    ASPECTS, LINEUP_SYSTEM, MAX_REQUEST_BYTES, MAX_UNCERTAIN_SCORE, MUSICAL_ASPECTS, READING_SYSTEM, SYSTEM, LineUp, PromptMatchAnswer, PromptReading, build_request, check_answer, check_reading,
+    chord_type, evaluate_match, feel_limit, limitations, line_up, match_score, measure, measured_verdict,
 )
 from test_musical_evolution import drum, legacy, notes, pattern
 from test_musical_reveal import COMMENTARY, Game
@@ -25,13 +26,13 @@ def snapshot(value=LOOP):
     return read_snapshot(value)
 
 
-def reading(category="scenario", open_prompt=False, **changed):
+def reading(category="scenario", open_prompt=False, ideas=None, **changed):
     """What the prompt asks for. `melody=None` means that the prompt says nothing about it."""
-    aspects = [{"aspect": name, "wants": "something lively", "opposite": "something sleepy", "importance": 2} for name in ASPECTS]
+    aspects = [{"aspect": name, "wants": "something lively", "opposite": "something sleepy", "importance": 2} for name in MUSICAL_ASPECTS]
     for item in aspects:
         change = changed.get(item["aspect"], {})
         item |= {"wants": None, "opposite": None} if change is None else change
-    return PromptReading.model_validate({"category": category, "open_prompt": open_prompt, "aspects": aspects})
+    return PromptReading.model_validate({"category": category, "open_prompt": open_prompt, "ideas": ideas or [{"scene": "a lively thing", "feel": "quick, bright"}], "aspects": aspects})
 
 
 def answer(aspects=None, *, verdict="The kick sprints and the bass jogs behind it.", shows="The kick lands on every beat.", fit=8, **changed):
@@ -43,13 +44,24 @@ def check(result, music=None, wishes=None):
     return check_answer(result, music or snapshot(), check_reading(wishes or reading()))
 
 
+def lineup(ideas, *fits, others=3, groove="Kicks drive every beat."):
+    """The answer to a line-up in which the prompt's ideas get `fits`."""
+    entries, positions = line_up(ideas)
+    values = [others] * len(entries)
+    for position, fit in zip(positions, fits):
+        values[position] = fit
+    return LineUp(groove=groove, fits=values)
+
+
 class FakeAI:
-    def __init__(self, *outputs, wishes=None):
-        self.outputs, self.wishes, self.requests = list(outputs), wishes or reading(), []
+    def __init__(self, *outputs, wishes=None, feel=None):
+        self.outputs, self.requests = list(outputs), []
+        self.wishes = wishes or reading()
+        self.feel = feel or lineup(check_reading(self.wishes).ideas, 8, 8)
 
     def generate_structured(self, prompt, schema, **options):
         self.requests.append((prompt, options))
-        output = self.wishes if schema is PromptReading else self.outputs.pop(0)
+        output = self.wishes if schema is PromptReading else self.feel if schema is LineUp else self.outputs.pop(0)
         if isinstance(output, Exception):
             raise output
         return output
@@ -87,7 +99,7 @@ def test_the_longest_and_densest_composition_with_the_longest_prompt_fits():
     tracks += [{"instrument": name, "steps": [True] * 64, "notes": [
         {"pitch": 100 + key, "start": start, "duration": 1} for start in range(64) for key in range(8)]} for name in ("bass", "synth", "piano")]
     dense = {"schema_version": "2.0", "tempo": 299.5, "step_count": 64, "tracks": tracks}
-    assert len(build_request(snapshot(dense), "é" * 500, check_reading(reading(**{name: {"wants": "x" * 90, "opposite": "y" * 90} for name in ASPECTS})).aspects).encode()) + len(SYSTEM.encode()) < MAX_REQUEST_BYTES
+    assert len(build_request(snapshot(dense), "é" * 500, check_reading(reading(**{name: {"wants": "x" * 90, "opposite": "y" * 90} for name in MUSICAL_ASPECTS})).aspects).encode()) + len(SYSTEM.encode()) < MAX_REQUEST_BYTES
 
 
 @pytest.mark.parametrize("pitches, expected", [
@@ -104,17 +116,57 @@ def test_old_patterns_make_no_claims_about_pitch_or_length():
 
 # --- Score ---------------------------------------------------------------------------
 
-def test_score_is_calculated_from_the_ratings_and_their_importance():
-    rate = lambda *pairs: match_score([{"fit": fit, "importance": importance} for fit, importance in pairs])  # noqa: E731
-    assert rate((10, 1), (10, 3)) == 100 and rate((0, 1), (0, 3)) == 0
-    assert rate((10, 3), (0, 1)) == 75 and rate((5, 2), (6, 2)) == 55
-    assert rate((9, 3)) is None and rate() is None
+def ratings(*fits, feel=None, importance=3):
+    aspects = [{"aspect": name, "fit": fit, "importance": importance} for name, fit in zip(ASPECTS, fits)]
+    return aspects + ([] if feel is None else [{"aspect": "feel", "fit": feel, "importance": 3}])
+
+
+def test_score_uses_the_whole_scale_and_grows_with_every_rating():
+    assert match_score(ratings(10, 10, 10, feel=10)) == 100 and match_score(ratings(0, 0, 0, feel=0)) == 8
+    for position in range(4):
+        scores = [match_score(ratings(*fits[:3], feel=fits[3])) for fit in range(11) for fits in [[6] * position + [fit] + [6] * (3 - position)]]
+        assert scores == sorted(set(scores))
+
+
+def test_neutral_ratings_are_not_half_a_match():
+    assert match_score(ratings(5, 5, 5, 5, 5, feel=5)) == 35
+
+
+def test_a_contradiction_counts_more_than_a_normal_average_would_show():
+    assert match_score(ratings(9, 9, 9, 9)) - match_score(ratings(9, 9, 9, 2)) > 30
+    # Shared details such as a steady beat cannot rescue a loop with the wrong feel.
+    assert match_score(ratings(8, 8, 8, 8, 8, feel=1)) < 35 < 75 < match_score(ratings(8, 8, 8, 8, 8, feel=8))
+
+
+def test_importance_decides_how_much_an_aspect_counts():
+    parts = lambda first, second: [{"aspect": "pace", "fit": 10, "importance": first}, {"aspect": "rhythm", "fit": 1, "importance": second}, {"aspect": "melody", "fit": 5, "importance": 1}]  # noqa: E731
+    assert match_score(parts(3, 1)) > match_score(parts(1, 3))
+
+
+def test_little_evidence_gives_no_score_or_a_careful_one():
+    assert match_score([]) is None and match_score(ratings(9, feel=9)) is None
+    assert match_score(ratings(10, 10, feel=10)) == MAX_UNCERTAIN_SCORE < match_score(ratings(10, 10, 10, feel=10))
+    assert match_score(ratings(2, 2, feel=2)) < 20  # The limit never lifts a low score.
+
+
+def test_a_few_notes_cannot_be_a_near_perfect_match():
+    few = snapshot(pattern(drum("kick", 1, 5, 9, 13)))
+    top = [{"aspect": name, "fit": 10, "importance": 3} for name in ASPECTS]
+    assert match_score(top, few) == MAX_UNCERTAIN_SCORE and match_score(top, snapshot()) == 100
+
+
+def test_the_accents_show_which_beats_are_struck():
+    facts = measure(snapshot(pattern(drum("kick", 9), drum("snare", 1, 5, 9, 13), notes("piano", (60, 5, 1), (64, 5, 1), (60, 7, 1)))))
+    assert facts["accents.kick"] == "kick on beat 3 1x; between beats 0x; never on beat 1 or 2 or 4."
+    assert facts["accents.snare"] == "snare on beat 1 1x, beat 2 1x, beat 3 1x, beat 4 1x; between beats 0x."
+    assert facts["accents.piano"] == "piano on beat 2 1x; between beats 1x; never on beat 1 or 3 or 4."
+    assert measure(snapshot(pattern(drum("kick", 2, 4))))["accents.kick"] == "kick on no beat; between beats 2x."
 
 
 @pytest.mark.parametrize("changed", [{"fit": 11}, {"fit": -1}, {"evidence": ["invented"]}, {"evidence": []}])
 def test_invalid_ratings_are_left_out(changed):
     result = check(answer(pace=changed))
-    assert [item["aspect"] for item in result.aspects] == ["rhythm", "melody", "harmony", "texture"] and result.problems
+    assert [item["aspect"] for item in result.aspects] == ["rhythm", "melody", "harmony", "texture", "feel"] and result.problems
 
 
 def test_one_unknown_reference_is_dropped():
@@ -123,8 +175,8 @@ def test_one_unknown_reference_is_dropped():
 
 
 def test_missing_and_repeated_ratings_are_problems():
-    result = check(answer(["pace", "pace", "rhythm", "melody", "texture"]))
-    assert [item["aspect"] for item in result.aspects] == ["rhythm", "melody", "texture"]
+    result = check(answer(["pace", "pace", "rhythm", "melody", "texture", "feel"]))
+    assert [item["aspect"] for item in result.aspects] == ["rhythm", "melody", "texture", "feel"]
     assert result.problems == ["pace: must appear exactly once", "harmony: must appear exactly once"]
 
 
@@ -137,7 +189,7 @@ def test_unusable_wishes_are_left_out(change):
 def test_nothing_rates_a_melody_or_harmony_that_does_not_exist():
     drums = snapshot(pattern(drum("kick", 1, 5, 9, 13), drum("snare", 5, 13), drum("hihat", 1, 3)))
     result = check(answer(verdict="The kick marches on alone."), drums)
-    assert [item["aspect"] for item in result.aspects] == ["pace", "rhythm", "texture"] and not result.problems
+    assert [item["aspect"] for item in result.aspects] == ["pace", "rhythm", "texture", "feel"] and not result.problems
 
 
 def test_limitations_come_from_the_data():
@@ -189,16 +241,22 @@ def test_one_false_sentence_does_not_cost_the_true_one():
 def test_the_prompt_is_read_before_the_music_is_known():
     ai = FakeAI(answer())
     result = evaluate_match(snapshot(), PROMPT, ai, correlation_id="c")
-    assert result.calls == 2 and match_score(result.aspects) == 80
-    (first, first_options), (second, second_options) = ai.requests
+    assert result.calls == 3 and match_score(result.aspects) == 79
+    (first, first_options), (blind, blind_options), (second, second_options) = ai.requests
     assert json.loads(first) == {"original_prompt": PROMPT} and first_options["system"] == READING_SYSTEM
     assert second_options["system"] == SYSTEM and json.loads(second)["asked_for"][0]["wants"] == "something lively"
-    assert all(options["feature"] == "prompt_matching" and options["temperature"] <= 0.3 for options in (first_options, second_options))
+    # Nor does the line-up say which scene is the prompt. Knowing it, the model talked itself into a match.
+    hidden = json.loads(blind)
+    assert blind_options["system"] == LINEUP_SYSTEM and set(hidden) == {"composition", "measurements", "scenes"}
+    assert PROMPT not in blind and "a lively thing: quick, bright" in hidden["scenes"] and len(hidden["scenes"]) == 9
+    assert json.loads(second)["blind_feel"] == 8 and json.loads(second)["asked_for"][-1]["aspect"] == "feel"
+    assert json.loads(second)["ideas"] == ["a lively thing"] and json.loads(second)["groove"] == "Kicks drive every beat."
+    assert all(options["feature"] == "prompt_matching" and options["temperature"] <= 0.3 for options in (first_options, blind_options, second_options))
 
 
 @pytest.mark.parametrize("wishes, expected", [
-    (reading("song", **dict.fromkeys(ASPECTS)), "song"), (reading("theme", True), "open_prompt"),
-    (reading("theme", **dict.fromkeys(ASPECTS[1:])), "few_aspects")])
+    (reading("song", **dict.fromkeys(MUSICAL_ASPECTS)), "song"), (reading("theme", True), "open_prompt"),
+    (reading("theme", **dict.fromkeys(MUSICAL_ASPECTS[1:])), "few_aspects")])
 def test_a_prompt_without_musical_direction_gets_no_score(wishes, expected):
     ai = FakeAI(wishes=wishes)
     result = evaluate_match(snapshot(), "Bohemian Rhapsody", ai)
@@ -209,14 +267,61 @@ def test_a_prompt_without_musical_direction_gets_no_score(wishes, expected):
 def test_a_rejected_part_is_corrected_once_and_answers_are_never_mixed():
     ai = FakeAI(answer(pace={"music_shows": "A guitar wails."}), answer(fit=3))
     result = evaluate_match(snapshot(), PROMPT, ai)
-    assert result.calls == 3 and {item["fit"] for item in result.aspects} == {3} and len(result.aspects) == 5
-    assert "guitar" in json.loads(ai.requests[2][0])["rejected_in_your_last_answer"][0]
+    assert result.calls == 4 and {item["fit"] for item in result.aspects} == {3} and len(result.aspects) == 6
+    assert "guitar" in json.loads(ai.requests[3][0])["rejected_in_your_last_answer"][0]
+
+
+TWO = [{"scene": "a lullaby", "feel": "soft"}, {"scene": "a rave", "feel": "wild"}]
+
+
+@pytest.mark.parametrize("ideas, blind, informed, expected", [
+    (TWO[:1], (9,), 9, 9), (TWO[:1], (7,), 9, 9), (TWO[:1], (6,), 9, 8), (TWO[:1], (4,), 9, 4), (TWO[:1], (1,), 9, 0),
+    (TWO[:1], (3,), 9, 2), (TWO[:1], (5,), 6, 6),
+    (TWO[:1], (9,), 2, 2),  # A good line-up never lifts a low rating.
+    (TWO, (9, 1), 9, 6), (TWO, (9, 9), 9, 9)])  # Both ideas count.
+def test_a_high_feel_needs_the_line_up_too(ideas, blind, informed, expected):
+    result = evaluate_match(snapshot(), PROMPT, FakeAI(answer(feel={"fit": informed}), wishes=reading(ideas=ideas), feel=lineup(ideas, *blind)))
+    feel = result.aspects[-1]
+    assert feel["fit"] == expected and feel["wants"] == "; then ".join(idea["feel"] for idea in ideas)
+    # If the rating was limited, its text comes from the line-up as well.
+    assert feel["music_shows"] == ("Kicks drive every beat." if expected < informed else "The kick lands on every beat.")
+
+
+def test_a_scene_that_suits_the_loop_far_better_counts_against_the_prompt():
+    assert [feel_limit({"fit": fit, "best_other": best}) for fit, best in ((4, 7), (4, 8), (6, 8), (8, 10), (1, 10))] == [4, 2, 8, 10, 0]
+
+
+def test_a_verdict_for_a_better_match_is_not_kept():
+    ideas = check_reading(reading()).ideas
+    for blind, kept in ((8, True), (6, True), (4, False)):
+        result = evaluate_match(snapshot(), PROMPT, FakeAI(answer(feel={"fit": 9}), feel=lineup(ideas, blind)))
+        assert bool(result.verdict) is kept
+
+
+def test_the_feel_is_never_lost_because_of_its_text_or_evidence():
+    for change in ({"evidence": ["groove"]}, {"evidence": []}, {"music_shows": "A guitar wails."}):
+        ai = FakeAI(answer(feel={"fit": 9} | change), feel=lineup(check_reading(reading()).ideas, 3))
+        result = evaluate_match(snapshot(), PROMPT, ai)
+        assert result.calls == 3 and result.aspects[-1]["fit"] == 2 and result.aspects[-1]["music_shows"] == "Kicks drive every beat."
+
+
+def test_the_prompt_has_no_fixed_place_in_the_line_up():
+    places = {tuple(line_up([{"scene": f"scene {number}", "feel": "calm"}])[1]) for number in range(40)}
+    assert len(places) > 5 and line_up(TWO) == line_up(TWO)
+
+
+def test_an_invalid_line_up_is_left_out_and_false_text_is_not_shown():
+    result = evaluate_match(snapshot(), PROMPT, FakeAI(answer(), feel=LineUp(groove="Fine.", fits=[8])))
+    assert result.aspects[-1]["fit"] == 8 and match_score(result.aspects) == 79
+    ideas = check_reading(reading()).ideas
+    result = evaluate_match(snapshot(), PROMPT, FakeAI(answer(), feel=lineup(ideas, 3, groove="A guitar wails.")))
+    assert result.aspects[-1]["fit"] == 2 and "guitar" not in result.aspects[-1]["music_shows"]
 
 
 def test_a_failed_or_worse_correction_keeps_the_good_parts_of_the_first_answer():
     for second in (AITimeoutError("x"), answer(shows="A guitar wails.")):
         result = evaluate_match(snapshot(), PROMPT, FakeAI(answer(pace={"music_shows": "A guitar wails."}), second))
-        assert result.calls == 3 and len(result.aspects) == 4
+        assert result.calls == 4 and len(result.aspects) == 5
 
 
 def test_a_rejected_verdict_is_replaced_by_the_ratings():
@@ -245,10 +350,12 @@ class MatchAI:
             return schema(prompt_reflection="It fits in spirit.")
         if schema is EvolutionCommentary:
             return COMMENTARY
-        text = json.loads(prompt)["original_prompt"]
+        text = json.loads(prompt).get("original_prompt")  # The line-up does not contain it.
         self.calls.append((schema.__name__, text))
         if schema is PromptReading:
             return reading()
+        if schema is LineUp:
+            return lineup(check_reading(reading()).ideas, 8)
         output = self.matches.get(text, self.default or rated(8))
         if isinstance(output, Exception):
             raise output
@@ -308,7 +415,7 @@ def test_each_chain_is_evaluated_once_however_many_players_ask():
     finish(played)
     results = [matching(played, pid) for pid in ("p1", "p2", "p3", "p4") for _ in range(3)]
     assert all(result == results[0] for result in results) and results[0]["status"] == "completed"
-    assert sorted(played.ai.calls) == [(schema, f"Prompt {n}") for schema in ("PromptMatchAnswer", "PromptReading") for n in range(1, 5)]
+    assert Counter(schema for schema, _ in played.ai.calls) == dict.fromkeys(("PromptReading", "LineUp", "PromptMatchAnswer"), 4)
 
 
 def test_a_lost_job_record_finds_the_saved_result():
@@ -322,7 +429,7 @@ def test_a_lost_job_record_finds_the_saved_result():
     played.rooms.save_room(room)
     assert schedule_prompt_matching(played.service, played.code, played.rooms, played.chains) == 4
     played.work()
-    assert len(played.ai.calls) == 8
+    assert len(played.ai.calls) == 12
 
 
 def test_no_stage_before_the_results_shows_an_evaluation():
@@ -347,7 +454,7 @@ def test_strongest_supported_match_wins_and_other_awards_do_not_change():
         each.work()
         finish(each)
     result = matching(played)
-    assert [(row["chain_id"], row["score"]) for row in result["chains"]] == [("chain_1", 60), ("chain_2", 90), ("chain_3", 90), ("chain_4", 20)]
+    assert [(row["chain_id"], row["score"]) for row in result["chains"]] == [("chain_1", 48), ("chain_2", 91), ("chain_3", 91), ("chain_4", 14)]
     assert result["winner_ids"] == ["chain_2", "chain_3"]
     assert set(result["chains"][0]["aspects"][0]) == {"aspect", "fit", "wants", "music_shows"}
     mine, theirs = played.call()[1]["results"], plain.call()[1]["results"]
@@ -361,7 +468,7 @@ def test_a_weak_best_match_does_not_win():
     played.work()
     finish(played)
     result = matching(played)
-    assert result["status"] == "completed" and result["winner_ids"] == [] and result["chains"][0]["score"] == 40
+    assert result["status"] == "completed" and result["winner_ids"] == [] and result["chains"][0]["score"] == 26
 
 
 @pytest.mark.parametrize("music, reason", [(pattern(), "silent"), (pattern(drum("kick", 1), notes("piano", (64, 9, 4))), "few_notes")])
@@ -375,7 +482,7 @@ def test_almost_empty_music_is_not_scored_and_needs_no_request(music, reason):
     played.work()
     finish(played)
     assert matching(played)["chains"][0] == {"chain_id": "chain_1", "status": "unscored", "limitations": [reason]}
-    assert "Prompt 1" not in {text for _, text in played.ai.calls} and len(played.ai.calls) == 6
+    assert "Prompt 1" not in {text for _, text in played.ai.calls} and len(played.ai.calls) == 9
 
 
 @pytest.mark.parametrize("error, attempts", [(AIFilteredError("x"), 1), (AIResponseError("x"), 1), (AITimeoutError("x"), 3)])
@@ -400,7 +507,7 @@ def test_an_answer_without_enough_valid_ratings_is_unavailable():
     played.work()
     finish(played)
     result = matching(played)
-    assert result["status"] == "unavailable" and result["winner_ids"] == [] and len(played.ai.calls) == 12
+    assert result["status"] == "unavailable" and result["winner_ids"] == [] and len(played.ai.calls) == 16
 
 
 def test_slow_results_are_pending_first_and_then_unavailable_without_a_winner():

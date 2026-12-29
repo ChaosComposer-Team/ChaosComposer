@@ -5,7 +5,7 @@ import { Avatar } from './reveal/Avatar'
 import './prompt-match.css'
 
 const ASPECTS: Record<MatchAspect['aspect'], string> = {
-  pace: 'Pace', rhythm: 'Rhythm', melody: 'Melody', harmony: 'Harmony', texture: 'Instruments',
+  pace: 'Pace', rhythm: 'Rhythm', melody: 'Melody', harmony: 'Harmony', texture: 'Instruments', feel: 'Overall feel',
 }
 const LIMITATIONS: Record<MatchLimitation, string> = {
   silent: 'The final loop is silent, so there is nothing to compare.',

@@ -18,7 +18,7 @@ from musical_evolution import chain_revision, read_snapshot
 from pattern_store import StaleChainError
 from prompt_matching import (
     FEATURE, MATCH_VERSION, MIN_AWARD_ASPECTS, MIN_AWARD_SCORE, MIN_EVENTS, CompositionTooLargeError, evaluate_match, limitations,
-    match_score, measured_verdict,
+    match_score, measured_verdict, musical,
 )
 
 JOB_TYPE_PROMPT_MATCHING = "prompt_matching"
@@ -141,7 +141,7 @@ def handle_prompt_matching(ctx: AIJobContext) -> dict[str, Any]:
         except AIError as exc:
             record = _unavailable(exc.code, ctx.correlation_id)
         else:
-            calls, score = result.calls, match_score(result.aspects)
+            calls, score = result.calls, match_score(result.aspects, snapshot)
             if score is None and result.problems:
                 record = _unavailable("invalid_output", ctx.correlation_id)
             else:
@@ -180,7 +180,7 @@ def _project(chain: dict | None, chain_id: str, waiting: bool) -> dict:
 
 def _supported(row: dict) -> bool:
     """A clear enough match, based on enough music, to win the award."""
-    return row["status"] == "ready" and row["score"] >= MIN_AWARD_SCORE and len(row["aspects"]) >= MIN_AWARD_ASPECTS
+    return row["status"] == "ready" and row["score"] >= MIN_AWARD_SCORE and len(musical(row["aspects"])) >= MIN_AWARD_ASPECTS
 
 
 def project_prompt_matching(game, chain_repo, now: datetime) -> dict | None:
