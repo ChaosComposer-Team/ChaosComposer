@@ -23,7 +23,11 @@ def test_every_simulated_game_completes():
 
 def test_every_endpoint_it_calls_exists_in_the_app():
     routes = set()
-    for function in function_app.app.get_functions():
+    # The SDK refuses to list the same app's functions twice, and other tests list them too.
+    function_app.app.functions_bindings = {}
+    functions = function_app.app.get_functions()
+    function_app.app.functions_bindings = {}
+    for function in functions:
         trigger = function.get_trigger().get_dict_repr()
         for method in trigger.get("methods") or []:
             routes.add((getattr(method, "value", method), re.sub(r"\{\w+\}", "{}", trigger["route"])))
