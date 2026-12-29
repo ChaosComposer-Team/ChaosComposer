@@ -26,6 +26,8 @@ class GameState:
     relay_circles: int = 1
     game_mode: str = "player_created"
     challenge_theme: str | None = None
+    # Length of every composition in this game. The host chooses it once, at the start.
+    bars: int = 1
 
     player_order: list[str] = field(default_factory=list)
     chain_ids: list[str] = field(default_factory=list)

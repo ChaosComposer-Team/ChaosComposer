@@ -465,7 +465,7 @@ def _previous_generated_prompts(session_code: str) -> list[str]:
 @app.route(route='sessions/{session_code}/start', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
 @openapi(
     summary='Start the game (host only)',
-    description='Require lobby, 3-6 players, all ready, valid relay_circles, and matching expected_state_version. Freeze player order and total_rounds=relay_circles * N; enter prompt_submission with current_round=0. With game_mode=ai_secret, generate one private prompt per chain (AI, or ready-made prompts if AI is unavailable) and enter composing round 1 directly; the response never contains them. Conditional persistence must reject concurrent or stale starts.',
+    description='Require lobby, 3-6 players, all ready, valid relay_circles, and matching expected_state_version. Freeze player order, the composition length (bars) and total_rounds=relay_circles * N; enter prompt_submission with current_round=0. With game_mode=ai_secret, generate one private prompt per chain (AI, or ready-made prompts if AI is unavailable) and enter composing round 1 directly; the response never contains them. Conditional persistence must reject concurrent or stale starts.',
     route='/api/sessions/{session_code}/start', method='post',
     parameters=PLAYER_TOKEN,
     requests=StartGameRequest,
@@ -606,7 +606,7 @@ def starter_composition(req: func.HttpRequest) -> func.HttpResponse:
     if assignment.kind != "prompt":
         return json_error("conflict", "AI starters are only available in the first composing round.", 409)
     try:
-        pattern = generate_starter(assignment.prompt, get_ai_service())
+        pattern = generate_starter(assignment.prompt, get_ai_service(), assignment.bars)
         return func.HttpResponse(pattern.model_dump_json(), mimetype="application/json",
                                  headers={"Cache-Control": "no-store"})
     except (AIError, ValueError):

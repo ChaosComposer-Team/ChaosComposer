@@ -3,8 +3,8 @@
 Works on the persisted pattern documents only. It does not depend on the editor,
 the sound library or any AI service. See docs/musical-evolution.md.
 
-Steps are described as 1-16 in text, because that is how players count them. The
-machine-readable events keep the stored zero-based `start`.
+Steps are described as 1-16 in text, because that is how players count them. Longer
+patterns also name the bar. The machine-readable events keep the stored zero-based `start`.
 """
 from __future__ import annotations
 
@@ -15,10 +15,11 @@ import json
 
 from pydantic import ValidationError
 
-from models import MELODIC_INSTRUMENTS, parse_musical_pattern
+from models import MELODIC_INSTRUMENTS, STEPS_PER_BAR, parse_musical_pattern
 
 ANALYSIS_VERSION = "evolution-v2"
-STEPS = 16
+# Longer lists of notes are summarised by bar in a multi-bar pattern.
+MAX_LISTED_EVENTS = 12
 PERCUSSION_ORDER = ("kick", "snare", "hihat", "clap", "tom")
 MELODIC_ORDER = ("bass", "synth", "piano")
 INSTRUMENT_ORDER = PERCUSSION_ORDER + MELODIC_ORDER
@@ -64,6 +65,11 @@ class Snapshot:
     tempo: float
     events: tuple[Event, ...]
     recordings: tuple[str, ...] = ()
+    steps: int = STEPS_PER_BAR
+
+    @property
+    def bars(self) -> int:
+        return self.steps // STEPS_PER_BAR
 
     def by_key(self) -> dict:
         return {event.key: event for event in self.events}
@@ -94,7 +100,7 @@ def read_snapshot(pattern) -> Snapshot | None:
     events.sort(key=lambda event: (order.get(event.instrument, 99), event.instrument, event.start, event.pitch or 0))
     return Snapshot(
         parsed.schema_version, float(parsed.tempo), tuple(dict.fromkeys(events)),
-        tuple(getattr(parsed, "recordings", ()) or ()),
+        tuple(getattr(parsed, "recordings", ()) or ()), parsed.step_count,
     )
 
 
@@ -102,21 +108,63 @@ def tempo_text(value: float) -> str:
     return f"{value:g}"
 
 
-def step_text(events) -> str:
-    steps = sorted({event.start + 1 for event in events})
-    label = "step" if len(steps) == 1 else "steps"
-    return f"{label} {', '.join(map(str, steps))}"
+def _join(values) -> str:
+    values = [str(value) for value in values]
+    return values[0] if len(values) == 1 else f"{', '.join(values[:-1])} and {values[-1]}"
 
 
-def rhythm_period(events) -> int | None:
+def bars_text(bars) -> str:
+    return f"{'bar' if len(bars) == 1 else 'bars'} {_join(bars)}"
+
+
+def place(start: int, bars: int) -> str:
+    """Where a note starts, as the editor numbers it."""
+    step = f"step {start % STEPS_PER_BAR + 1}"
+    return step if bars == 1 else f"bar {start // STEPS_PER_BAR + 1} {step}"
+
+
+def step_text(events, bars: int = 1) -> str:
+    by_bar: dict[int, list[int]] = {}
+    for start in sorted({event.start for event in events}):
+        by_bar.setdefault(start // STEPS_PER_BAR + 1, []).append(start % STEPS_PER_BAR + 1)
+    texts = [(bar, f"{'step' if len(steps) == 1 else 'steps'} {', '.join(map(str, steps))}") for bar, steps in by_bar.items()]
+    return "; ".join(text if bars == 1 else f"bar {bar} {text}" for bar, text in texts)
+
+
+def event_bars(events) -> list[int]:
+    return sorted({event.start // STEPS_PER_BAR + 1 for event in events})
+
+
+def rhythm_period(events, steps: int = STEPS_PER_BAR) -> int | None:
     """Smallest number of steps after which an instrument's rhythm repeats exactly."""
     starts = {event.start for event in events}
     if not starts:
         return None
-    for period in (1, 2, 4, 8):
-        if all((step in starts) == ((step + period) % STEPS in starts) for step in range(STEPS)):
+    for period in (1, 2, 4, 8, 16, 32):
+        if period < steps and steps % period == 0 and all(
+            (step in starts) == ((step + period) % steps in starts) for step in range(steps)
+        ):
             return period
     return None
+
+
+def form_text(snapshot: Snapshot) -> str:
+    """How much starts in each bar, and which bars are exactly the same."""
+    content = [
+        frozenset(
+            (event.instrument, event.pitch, event.start % STEPS_PER_BAR, event.duration)
+            for event in snapshot.events if event.start // STEPS_PER_BAR == bar
+        ) for bar in range(snapshot.bars)
+    ]
+    groups: dict[frozenset, list[int]] = {}
+    for number, bar in enumerate(content, 1):
+        groups.setdefault(bar, []).append(number)
+    text = f"Notes and hits starting in each bar: {', '.join(str(len(bar)) for bar in content)}."
+    repeated = [bars for bar, bars in groups.items() if bar and len(bars) > 1]
+    if repeated:
+        same = [f"bars {_join(bars)} are identical" for bars in repeated]
+        text += f" {'; '.join(same).capitalize()}."
+    return text
 
 
 def chord_starts(snapshot: Snapshot) -> dict[str, set[int]]:
@@ -196,8 +244,16 @@ def _noun(instrument: str, count: int) -> str:
 def _describe(instrument: str, events: list[Event], source: Snapshot) -> str:
     # The old format stores no pitch, so describe only the steps that it recorded.
     if instrument in MELODIC_INSTRUMENTS and source.schema_version == "2.0":
-        return ", ".join(f"{pitch_name(event.pitch)} at step {event.start + 1}" for event in events)
-    return step_text(events)
+        if source.bars > 1 and len(events) > MAX_LISTED_EVENTS:
+            return f"in {bars_text(event_bars(events))}"
+        return ", ".join(f"{pitch_name(event.pitch)} at {place(event.start, source.bars)}" for event in events)
+    return step_text(events, source.bars)
+
+
+def _period_text(period: int) -> str:
+    if period < STEPS_PER_BAR:
+        return plural(period, "step")
+    return "bar" if period == STEPS_PER_BAR else f"{period // STEPS_PER_BAR} bars"
 
 
 def _version_evidence(number: int, snapshot: Snapshot, measured: dict, before: Snapshot | None, diff: dict | None) -> list[dict]:
@@ -237,26 +293,33 @@ def _version_evidence(number: int, snapshot: Snapshot, measured: dict, before: S
         lengths = {new.key: (old.duration, new.duration) for old, new in diff["resized"]}
         for name, events in resized.items():
             text = ", ".join(
-                f"{pitch_name(event.pitch)} at step {event.start + 1} from {lengths[event.key][0]} to {lengths[event.key][1]}"
+                f"{pitch_name(event.pitch)} at {place(event.start, snapshot.bars)} from {lengths[event.key][0]} to {lengths[event.key][1]}"
                 for event in events
-            )
+            ) if snapshot.bars == 1 or len(events) <= MAX_LISTED_EVENTS else f"in {bars_text(event_bars(events))}"
             add(f"length.{name}", f"{INSTRUMENT_NAMES.get(name, name)} changes the length of {_noun(name, len(events))} (in steps): {text}.")
         old_measured = _measure(before)
         if old_measured["active_steps"] != measured["active_steps"]:
-            add("density", f"With all parts together, steps with something starting go from {old_measured['active_steps']} to {measured['active_steps']} out of 16.")
+            add("density", f"With all parts together, steps with something starting go from {old_measured['active_steps']} to {measured['active_steps']} out of {snapshot.steps}.")
         if old_measured["chords"] != measured["chords"]:
             add("chords", f"Places where one instrument starts several notes together go from {old_measured['chords']} to {measured['chords']}.")
         if diff["recordings_added"] or diff["recordings_removed"]:
             add("recordings", f"Attached recordings go from {len(before.recordings)} to {len(snapshot.recordings)}. Their content is not analysed.")
+        touched = event_bars(diff["added"] + diff["removed"] + [new for _, new in diff["resized"]])
+        if snapshot.bars > 1 and touched:
+            kept = [bar for bar in range(1, snapshot.bars + 1) if bar not in touched]
+            rest = f" {bars_text(kept).capitalize()} {'keeps' if len(kept) == 1 else 'keep'} exactly the same notes and hits." if kept else ""
+            add("bars", f"The changed notes and hits start in {bars_text(touched)}.{rest}")
         if not _is_changed(diff):
             add("unchanged", "Exactly the same music as the version before.")
     if not snapshot.events:
         add("empty", "There are no notes or hits in this version.")
+    elif snapshot.bars > 1 and (before is None or form_text(before) != form_text(snapshot)):
+        add("form", form_text(snapshot))
     for name in snapshot.instruments():
-        period = rhythm_period(snapshot.of(name))
-        previous = rhythm_period(before.of(name)) if before else None
+        period = rhythm_period(snapshot.of(name), snapshot.steps)
+        previous = rhythm_period(before.of(name), before.steps) if before else None
         if period and period != previous:
-            add(f"rhythm.{name}", f"{INSTRUMENT_NAMES.get(name, name)} rhythm repeats exactly every {plural(period, 'step')}.")
+            add(f"rhythm.{name}", f"{INSTRUMENT_NAMES.get(name, name)} rhythm repeats exactly every {_period_text(period)}.")
     return items
 
 

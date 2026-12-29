@@ -15,13 +15,16 @@ FINALE_SECONDS = 16.0
 VERSION_SECONDS = 8.0
 
 
-def _play_seconds(tempo: float, target: float) -> float:
-    """The fewest whole bars that last at least the target. A pattern is always one 4/4 bar."""
-    bar = 240 / tempo
-    return ceil(target / bar - 1e-6) * bar
+def _play_seconds(tempo: float, target: float, bars: int) -> float:
+    """The fewest complete plays of the pattern that last at least the target.
+
+    A slow four-bar version takes longer than the target, because it always plays to its end.
+    """
+    loop = 240 / tempo * bars
+    return ceil(target / loop - 1e-6) * loop
 
 
-def build_reveal(tempos: list[float], now: datetime) -> dict:
+def build_reveal(tempos: list[float], now: datetime, bars: int = 1) -> dict:
     stages = []
     at = now
 
@@ -37,8 +40,8 @@ def build_reveal(tempos: list[float], now: datetime) -> dict:
 
     add("intro", None, 0, INTRO_SECONDS)
     for number, tempo in enumerate(tempos, 1):
-        add("version", number, HANDOVER_SECONDS, _play_seconds(tempo, VERSION_SECONDS))
-    add("finale", len(tempos), HANDOVER_SECONDS, _play_seconds(tempos[-1], FINALE_SECONDS))
+        add("version", number, HANDOVER_SECONDS, _play_seconds(tempo, VERSION_SECONDS, bars))
+    add("finale", len(tempos), HANDOVER_SECONDS, _play_seconds(tempos[-1], FINALE_SECONDS, bars))
     return {"schema_version": 1, "revision": 1, "stages": stages}
 
 

@@ -36,7 +36,7 @@ def enter_stage(game: GameState, phase: GamePhase, now: datetime) -> None:
         # Rooms that were already in the ending before this feature have no tempos.
         # They keep the fixed duration above.
         if track.get("tempos"):
-            track["reveal"] = build_reveal(track["tempos"], now)
+            track["reveal"] = build_reveal(track["tempos"], now, game.bars)
             game.round_deadline = reveal_deadline(track["reveal"])
     game.state_version += 1
 
