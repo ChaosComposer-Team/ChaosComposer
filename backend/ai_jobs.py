@@ -93,10 +93,11 @@ _TELEMETRY_OUTCOMES = {
 }
 
 
-def queue_job_line(message, invocation_id: str, outcome: str, started: datetime) -> str:
+def queue_job_line(message, invocation_id: str, outcome: str, started: datetime, game: str = "none") -> str:
     """One log line for each job attempt, as agreed in docs/monitoring.md.
 
     `job_id` is the invocation ID, because the real job ID contains the room code.
+    `game` is the random ID from game_usage.
     """
     try:
         job_type = str(json.loads(message.get_body()).get("job_type"))
@@ -114,7 +115,7 @@ def queue_job_line(message, invocation_id: str, outcome: str, started: datetime)
     return (
         f"queue_job job_type={job_type} job_id={invocation_id} outcome={_TELEMETRY_OUTCOMES.get(outcome, 'dropped')} "
         f"attempt={getattr(message, 'dequeue_count', None) or 1} queue_ms={waited} "
-        f"duration_ms={(now - started).total_seconds() * 1000:.0f}"
+        f"duration_ms={(now - started).total_seconds() * 1000:.0f} game={game}"
     )
 
 

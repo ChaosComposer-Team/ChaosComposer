@@ -1,0 +1,71 @@
+// Shared by the cost_* queries: which game used what. Prices are list prices in US dollars before free
+// allowances, from the Azure Retail Prices API on 29 December 2026. See docs/monitoring.md, "Cost & Usage".
+let inputToken = 0.4e-6; let cachedToken = 0.1e-6; let outputToken = 1.6e-6; let embeddingToken = 0.02e-6; // Global Standard
+let gbSecond = 3.7e-5; let execution = 4e-7; let memoryGB = 2.0; // Functions Flex Consumption, on demand
+let requestUnit = 0.305e-6; // Cosmos DB serverless
+let idleLimit = 2h; // room_cleanup.CleanupLimits.in_progress_idle
+let calls = materialize(requests
+    | extend Room = toupper(extract(@"/sessions/([A-Za-z0-9]{4,8})([/?]|$)", 1, url))
+    | project timestamp, operation_Id, Function = name, Path = url, Ok = resultCode startswith "2", Room,
+        Count = itemCount, Seconds = max_of(duration, 1000.0) / 1000.0); // At least one second is billed.
+let events = materialize(traces
+    | where message startswith "game_event "
+    | parse-kv message as (event:string, game:string, players:long, mode:string, bars:long, rounds:long, outcome:string, duration_s:long) with (pair_delimiter=' ', kv_delimiter='=')
+    | project operation_Id, event, game, players, mode, bars, rounds, outcome, duration_s);
+let games = materialize(calls
+    | where Function == "start_session" and Ok
+    | project Room, Started = timestamp, operation_Id
+    | join kind=leftouter (events | where event == "started" | project-away event, outcome, duration_s) on operation_Id
+    | extend Game = iff(isnotempty(game), game, strcat("old-", substring(hash_sha256(strcat(Room, tostring(Started))), 0, 8)))
+    | project Room, Started, Game, Tracked = isnotempty(game), Players = players, Mode = mode, Bars = bars, Rounds = rounds
+    | sort by Room asc, Started asc
+    | extend From = iff(prev(Room) == Room, Started, datetime(2000-01-01)), Until = iff(next(Room) == Room, next(Started), datetime(2100-01-01)));
+// Queue jobs have no room in their URL. New ones log the game. For older ones, the job document's path names the room.
+let jobGames = traces
+    | where message startswith "queue_job "
+    | parse-kv message as (game:string) with (pair_delimiter=' ', kv_delimiter='=')
+    | where isnotempty(game) and game != "none"
+    | summarize JobGame = take_any(game) by operation_Id;
+let jobRooms = traces
+    | where message startswith "Request URL" and message contains "aijob%3A"
+    | extend JobRoom = toupper(extract(@"aijob%3A([A-Za-z0-9]{4,8})%3A", 1, message))
+    | where isnotempty(JobRoom)
+    | summarize JobRoom = take_any(JobRoom) by operation_Id;
+let aiUse = traces
+    | where message startswith "ai_request "
+    | parse-kv message as (deployment:string, prompt_tokens:long, completion_tokens:long, cached_tokens:long) with (pair_delimiter=' ', kv_delimiter='=')
+    | extend Input = coalesce(prompt_tokens, 0), Output = coalesce(completion_tokens, 0), Cached = coalesce(cached_tokens, 0)
+    | extend Cost = iff(deployment has "embeddings", Input * embeddingToken, (Input - Cached) * inputToken + Cached * cachedToken + Output * outputToken)
+    | summarize AiRequests = sum(itemCount), Tokens = sum((Input + Output) * itemCount), AiCost = sum(Cost * itemCount) by operation_Id;
+let dataUse = traces
+    | where message startswith "Response status:" and message has "x-ms-request-charge"
+    | summarize RU = sum(todouble(extract(@"'x-ms-request-charge': '([0-9.]+)'", 1, message)) * itemCount) by operation_Id;
+let work = materialize(calls
+    | join kind=leftouter jobGames on operation_Id
+    | join kind=leftouter jobRooms on operation_Id
+    | join kind=leftouter aiUse on operation_Id
+    | join kind=leftouter dataUse on operation_Id
+    | extend Room = iff(isempty(Room), JobRoom, Room), AiRequests = coalesce(AiRequests, 0), Tokens = coalesce(Tokens, 0), AiCost = coalesce(AiCost, 0.0), RU = coalesce(RU, 0.0)
+    | extend GBs = Seconds * memoryGB * Count
+    | extend FunctionCost = GBs * gbSecond + Count * execution, DataCost = RU * requestUnit
+    | project timestamp, operation_Id, Function, Path, Ok, Room, JobGame, Count, AiRequests, Tokens, AiCost, RU, GBs, FunctionCost, DataCost);
+let owners = materialize(union
+    (work | where isnotempty(JobGame) | project operation_Id, Game = JobGame),
+    (work | where isempty(JobGame) and isnotempty(Room)
+        | join kind=inner (games | project Room, From, Until, Game) on Room
+        | where timestamp >= From and timestamp < Until
+        | project operation_Id, Game));
+let used = materialize(work | join kind=leftouter owners on operation_Id | project-away operation_Id1);
+// The awards can only be opened after a completed game, so for older games they are the proof.
+let results = materialize(games
+    | join kind=leftouter (events | where event == "ended" | project Game = game, outcome, duration_s) on Game
+    | join kind=leftouter (used | where isnotempty(Game)
+        | summarize LastSeen = max(timestamp), AwardsAt = minif(timestamp, Ok and Path has "/endgame/awards"),
+            EndedAt = minif(timestamp, Ok and Function == "end_session_game"), Prompts = countif(Ok and Function == "submit_prompt"),
+            Submissions = countif(Ok and Function == "submit_pattern"), AiRequests = sum(AiRequests), Tokens = sum(Tokens),
+            AiCost = sum(AiCost), OtherCost = sum(FunctionCost + DataCost) by Game) on Game
+    | extend Status = case(outcome == "completed", "Completed", outcome == "cancelled", "Cancelled", outcome == "abandoned", "Abandoned",
+        isnotnull(EndedAt), "Cancelled", isnotnull(AwardsAt), "Completed", LastSeen > now() - idleLimit, "In progress", Tracked, "Expired", "Unknown"),
+        Mode = case(isnotempty(Mode), Mode, Prompts > 0, "player_created", Submissions > 0, "ai_secret", "unknown"),
+        Minutes = round(coalesce(todouble(duration_s), datetime_diff("second", coalesce(EndedAt, AwardsAt), Started) * 1.0) / 60, 1)
+    | project Game, Started, Status, Players, Mode, Bars, Rounds, Minutes, AiRequests, Tokens, AiCost, OtherCost, Cost = AiCost + OtherCost, Tracked);

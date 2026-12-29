@@ -1,0 +1,9 @@
+// The values come from Microsoft's billing API through workbook parameters. Without billing access they stay empty.
+let total = todouble("CreditTotal"); let left = todouble("CreditLeft"); let expiry = todatetime("CreditExpiry");
+let full = unicode_codepoints_to_string(9608); let blank = unicode_codepoints_to_string(9617); // Bar characters
+print Share = round(100.0 * left / total, 1), Days = datetime_diff("day", expiry, now())
+| extend Known = isnotnull(Share)
+| project Status = case(not(Known), "Not available", Share <= 10 or Days <= 14, "Critical", Share <= 25 or Days <= 60, "Low", "OK"),
+    ['Credit left'] = iff(Known, strcat(strrep(full, toint(Share / 5)), strrep(blank, 20 - toint(Share / 5)), " ", Share, "%"), "Your account cannot read this subscription's billing"),
+    ['Left ($)'] = left, ['Used ($)'] = round(total - left, 2), ['Total ($)'] = total, Expires = format_datetime(expiry, "yyyy-MM-dd"), ['Days left'] = Days,
+    ['Checked (UTC)'] = format_datetime(now(), "yyyy-MM-dd HH:mm")

@@ -1,0 +1,6 @@
+// Estimated cost for each day at list prices.
+// include shared/games.kql
+used
+| summarize ['Games: AI'] = sumif(AiCost, isnotempty(Game)), ['Games: Functions and data'] = sumif(FunctionCost + DataCost, isnotempty(Game)),
+    ['Not part of a game'] = sumif(AiCost + FunctionCost + DataCost, isempty(Game)) by bin(timestamp, 1d)
+| order by timestamp asc

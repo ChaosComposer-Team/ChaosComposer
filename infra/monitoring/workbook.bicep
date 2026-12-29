@@ -19,6 +19,8 @@ var resourceIds = {
   __COSMOS_ID__: resourceId('Microsoft.DocumentDB/databaseAccounts', cosmosAccountName)
   __SIGNALR_ID__: resourceId('Microsoft.SignalRService/SignalR', signalrName)
   __STORAGE_ID__: resourceId('Microsoft.Storage/storageAccounts', storageAccountName)
+  __SUBSCRIPTION_ID__: subscription().id
+  __RESOURCE_GROUP_ID__: resourceGroup().id
   __OPENAI_ID__: resourceId('Microsoft.CognitiveServices/accounts', openAIName)
 }
 

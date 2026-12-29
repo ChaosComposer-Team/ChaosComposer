@@ -134,6 +134,14 @@
             "linkLabel": "Usage and cost",
             "subTarget": "usage",
             "style": "link"
+          },
+          {
+            "id": "9d16d0ef-431d-536c-adc5-0f0d22a2ad9e",
+            "cellValue": "Tab",
+            "linkTarget": "parameter",
+            "linkLabel": "Cost & Usage",
+            "subTarget": "cost",
+            "style": "link"
           }
         ]
       }
@@ -1378,6 +1386,402 @@
         "parameterName": "Tab",
         "comparison": "isEqualTo",
         "value": "usage"
+      }
+    },
+    {
+      "type": 9,
+      "name": "cost_parameters",
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "style": "pills",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "parameters": [
+          {
+            "id": "b7e398ca-1e3b-540d-aa5d-af7e38bfea61",
+            "version": "KqlParameterItem/1.0",
+            "name": "CostRange",
+            "label": "Cost period",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 2592000000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 86400000
+                },
+                {
+                  "durationMs": 259200000
+                },
+                {
+                  "durationMs": 604800000
+                },
+                {
+                  "durationMs": 1209600000
+                },
+                {
+                  "durationMs": 2592000000
+                },
+                {
+                  "durationMs": 5184000000
+                }
+              ],
+              "allowCustom": true
+            }
+          },
+          {
+            "id": "3b6fc9ea-eae5-5cfc-b232-84c3aa53b155",
+            "version": "KqlParameterItem/1.0",
+            "name": "GameStatus",
+            "label": "Game status",
+            "type": 2,
+            "isRequired": true,
+            "value": "all",
+            "jsonData": "[{\"value\": \"all\", \"label\": \"All\"}, {\"value\": \"Completed\", \"label\": \"Completed\"}, {\"value\": \"In progress\", \"label\": \"In progress\"}, {\"value\": \"Cancelled\", \"label\": \"Cancelled\"}, {\"value\": \"Abandoned\", \"label\": \"Abandoned\"}, {\"value\": \"Expired\", \"label\": \"Expired\"}, {\"value\": \"Unknown\", \"label\": \"Unknown\"}]"
+          },
+          {
+            "id": "c917bdc0-0cc4-57b2-9fd2-c67577307729",
+            "version": "KqlParameterItem/1.0",
+            "name": "GameMode",
+            "label": "Mode",
+            "type": 2,
+            "isRequired": true,
+            "value": "all",
+            "jsonData": "[{\"value\": \"all\", \"label\": \"All\"}, {\"value\": \"player_created\", \"label\": \"Player prompts\"}, {\"value\": \"ai_secret\", \"label\": \"AI prompts\"}, {\"value\": \"unknown\", \"label\": \"Unknown\"}]"
+          },
+          {
+            "id": "6fd8ff5b-08f6-528d-b4e1-b1da07591479",
+            "version": "KqlParameterItem/1.0",
+            "name": "BillingProfile",
+            "type": 1,
+            "isHiddenWhenLocked": true,
+            "query": "{\"version\": \"ARMEndpoint/1.0\", \"data\": null, \"headers\": [], \"method\": \"GET\", \"path\": \"__SUBSCRIPTION_ID__/providers/Microsoft.Billing/billingProperty/default\", \"urlParams\": [{\"key\": \"api-version\", \"value\": \"2024-04-01\"}], \"batchDisabled\": false, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"\", \"columns\": [{\"path\": \"$.properties.billingProfileId\", \"columnid\": \"value\"}]}}]}",
+            "queryType": 12
+          },
+          {
+            "id": "37f4756c-a252-52e7-9bd4-5b9e667a81f7",
+            "version": "KqlParameterItem/1.0",
+            "name": "CreditTotal",
+            "type": 1,
+            "isHiddenWhenLocked": true,
+            "query": "{\"version\": \"ARMEndpoint/1.0\", \"data\": null, \"headers\": [], \"method\": \"GET\", \"path\": \"{BillingProfile}/providers/Microsoft.Consumption/lots\", \"urlParams\": [{\"key\": \"api-version\", \"value\": \"2023-05-01\"}], \"batchDisabled\": false, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"\", \"columns\": [{\"path\": \"$.value[0].properties.originalAmount.value\", \"columnid\": \"value\"}]}}]}",
+            "queryType": 12
+          },
+          {
+            "id": "8c9cbb97-9935-5578-81d8-7077e7b89ee9",
+            "version": "KqlParameterItem/1.0",
+            "name": "CreditExpiry",
+            "type": 1,
+            "isHiddenWhenLocked": true,
+            "query": "{\"version\": \"ARMEndpoint/1.0\", \"data\": null, \"headers\": [], \"method\": \"GET\", \"path\": \"{BillingProfile}/providers/Microsoft.Consumption/lots\", \"urlParams\": [{\"key\": \"api-version\", \"value\": \"2023-05-01\"}], \"batchDisabled\": false, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"\", \"columns\": [{\"path\": \"$.value[0].properties.expirationDate\", \"columnid\": \"value\"}]}}]}",
+            "queryType": 12
+          },
+          {
+            "id": "93e40976-e2e2-5039-bb1c-e7c23300dbc5",
+            "version": "KqlParameterItem/1.0",
+            "name": "CreditLeft",
+            "type": 1,
+            "isHiddenWhenLocked": true,
+            "query": "{\"version\": \"ARMEndpoint/1.0\", \"data\": null, \"headers\": [], \"method\": \"GET\", \"path\": \"{BillingProfile}/providers/Microsoft.Consumption/credits/balanceSummary\", \"urlParams\": [{\"key\": \"api-version\", \"value\": \"2023-05-01\"}], \"batchDisabled\": false, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"\", \"columns\": [{\"path\": \"$.properties.balanceSummary.estimatedBalance.value\", \"columnid\": \"value\"}]}}]}",
+            "queryType": 12
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "cost"
+      }
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "**Two kinds of numbers.** *Billed* comes from Azure Cost Management and can be a day or more late. *Estimated* is calculated from the game's own telemetry at list prices. All in US dollars, before tax. Student credit pays the bill, so none of it is out-of-pocket spending."
+      },
+      "name": "cost_note",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "cost"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// The values come from Microsoft's billing API through workbook parameters. Without billing access they stay empty.\nlet total = todouble(\"{CreditTotal}\"); let left = todouble(\"{CreditLeft}\"); let expiry = todatetime(\"{CreditExpiry}\");\nlet full = unicode_codepoints_to_string(9608); let blank = unicode_codepoints_to_string(9617); // Bar characters\nprint Share = round(100.0 * left / total, 1), Days = datetime_diff(\"day\", expiry, now())\n| extend Known = isnotnull(Share)\n| project Status = case(not(Known), \"Not available\", Share <= 10 or Days <= 14, \"Critical\", Share <= 25 or Days <= 60, \"Low\", \"OK\"),\n    ['Credit left'] = iff(Known, strcat(strrep(full, toint(Share / 5)), strrep(blank, 20 - toint(Share / 5)), \" \", Share, \"%\"), \"Your account cannot read this subscription's billing\"),\n    ['Left ($)'] = left, ['Used ($)'] = round(total - left, 2), ['Total ($)'] = total, Expires = format_datetime(expiry, \"yyyy-MM-dd\"), ['Days left'] = Days,\n    ['Checked (UTC)'] = format_datetime(now(), \"yyyy-MM-dd HH:mm\")\n",
+        "size": 0,
+        "title": "Azure for Students credit",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "CostRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "table",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Status",
+              "formatter": 18,
+              "formatOptions": {
+                "thresholdsOptions": "icons",
+                "thresholdsGrid": [
+                  {
+                    "operator": "==",
+                    "thresholdValue": "OK",
+                    "representation": "success",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "==",
+                    "thresholdValue": "Low",
+                    "representation": "2",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "==",
+                    "thresholdValue": "Critical",
+                    "representation": "4",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "Default",
+                    "thresholdValue": null,
+                    "representation": "unknown",
+                    "text": "{0}{1}"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "customWidth": "100",
+      "name": "cost_credit",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "cost"
+      }
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "Credit as reported by Microsoft for the whole subscription, including charges that are not on an invoice yet. Only people with access to its billing see it. Otherwise ask the owner, who can also check the [Azure Sponsorships portal](https://www.microsoftazuresponsorships.com/Balance)."
+      },
+      "name": "credit_note",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "cost"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "size": 0,
+        "title": "Billed: whole subscription by resource group",
+        "visualization": "table",
+        "noDataMessageStyle": 1,
+        "noDataMessage": "Not available. Your account needs Cost Management access. If there were too many requests, refresh in a minute.",
+        "query": "{\"version\": \"ARMEndpoint/1.0\", \"data\": \"{\\\"type\\\": \\\"ActualCost\\\", \\\"timeframe\\\": \\\"Custom\\\", \\\"timePeriod\\\": {\\\"from\\\": \\\"{CostRange:startISO}\\\", \\\"to\\\": \\\"{CostRange:endISO}\\\"}, \\\"dataset\\\": {\\\"granularity\\\": \\\"None\\\", \\\"aggregation\\\": {\\\"totalCostUSD\\\": {\\\"name\\\": \\\"CostUSD\\\", \\\"function\\\": \\\"Sum\\\"}, \\\"totalCost\\\": {\\\"name\\\": \\\"Cost\\\", \\\"function\\\": \\\"Sum\\\"}}, \\\"grouping\\\": [{\\\"type\\\": \\\"Dimension\\\", \\\"name\\\": \\\"ResourceGroupName\\\"}]}}\", \"headers\": [], \"method\": \"POST\", \"path\": \"__SUBSCRIPTION_ID__/providers/Microsoft.CostManagement/query\", \"urlParams\": [{\"key\": \"api-version\", \"value\": \"2023-11-01\"}], \"batchDisabled\": false, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.properties.rows\", \"columns\": [{\"path\": \"$[2]\", \"columnid\": \"Resource group\"}, {\"path\": \"$[0]\", \"columnid\": \"Billed ($)\"}, {\"path\": \"$[1]\", \"columnid\": \"Billed (local)\"}, {\"path\": \"$[3]\", \"columnid\": \"Currency\"}]}}]}",
+        "queryType": 12,
+        "gridSettings": {
+          "sortBy": [
+            {
+              "itemKey": "Billed ($)",
+              "sortOrder": 2
+            }
+          ]
+        },
+        "sortBy": [
+          {
+            "itemKey": "Billed ($)",
+            "sortOrder": 2
+          }
+        ]
+      },
+      "customWidth": "50",
+      "name": "billed_groups",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "cost"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "size": 0,
+        "title": "Billed: ChaosComposer by service (Foundry Models is Azure OpenAI)",
+        "visualization": "table",
+        "noDataMessageStyle": 1,
+        "noDataMessage": "Not available. Your account needs Cost Management access. If there were too many requests, refresh in a minute.",
+        "query": "{\"version\": \"ARMEndpoint/1.0\", \"data\": \"{\\\"type\\\": \\\"ActualCost\\\", \\\"timeframe\\\": \\\"Custom\\\", \\\"timePeriod\\\": {\\\"from\\\": \\\"{CostRange:startISO}\\\", \\\"to\\\": \\\"{CostRange:endISO}\\\"}, \\\"dataset\\\": {\\\"granularity\\\": \\\"None\\\", \\\"aggregation\\\": {\\\"totalCostUSD\\\": {\\\"name\\\": \\\"CostUSD\\\", \\\"function\\\": \\\"Sum\\\"}, \\\"totalCost\\\": {\\\"name\\\": \\\"Cost\\\", \\\"function\\\": \\\"Sum\\\"}}, \\\"grouping\\\": [{\\\"type\\\": \\\"Dimension\\\", \\\"name\\\": \\\"ServiceName\\\"}]}}\", \"headers\": [], \"method\": \"POST\", \"path\": \"__RESOURCE_GROUP_ID__/providers/Microsoft.CostManagement/query\", \"urlParams\": [{\"key\": \"api-version\", \"value\": \"2023-11-01\"}], \"batchDisabled\": false, \"transformers\": [{\"type\": \"jsonpath\", \"settings\": {\"tablePath\": \"$.properties.rows\", \"columns\": [{\"path\": \"$[2]\", \"columnid\": \"Service\"}, {\"path\": \"$[0]\", \"columnid\": \"Billed ($)\"}, {\"path\": \"$[1]\", \"columnid\": \"Billed (local)\"}, {\"path\": \"$[3]\", \"columnid\": \"Currency\"}]}}]}",
+        "queryType": 12,
+        "gridSettings": {
+          "sortBy": [
+            {
+              "itemKey": "Billed ($)",
+              "sortOrder": 2
+            }
+          ]
+        },
+        "sortBy": [
+          {
+            "itemKey": "Billed ($)",
+            "sortOrder": 2
+          }
+        ]
+      },
+      "customWidth": "50",
+      "name": "billed_services",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "cost"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// Estimated cost by service, with the service names that Cost Management uses.\n// Shared by the cost_* queries: which game used what. Prices are list prices in US dollars before free\n// allowances, from the Azure Retail Prices API on 29 December 2026. See docs/monitoring.md, \"Cost & Usage\".\nlet inputToken = 0.4e-6; let cachedToken = 0.1e-6; let outputToken = 1.6e-6; let embeddingToken = 0.02e-6; // Global Standard\nlet gbSecond = 3.7e-5; let execution = 4e-7; let memoryGB = 2.0; // Functions Flex Consumption, on demand\nlet requestUnit = 0.305e-6; // Cosmos DB serverless\nlet idleLimit = 2h; // room_cleanup.CleanupLimits.in_progress_idle\nlet calls = materialize(requests\n    | extend Room = toupper(extract(@\"/sessions/([A-Za-z0-9]{4,8})([/?]|$)\", 1, url))\n    | project timestamp, operation_Id, Function = name, Path = url, Ok = resultCode startswith \"2\", Room,\n        Count = itemCount, Seconds = max_of(duration, 1000.0) / 1000.0); // At least one second is billed.\nlet events = materialize(traces\n    | where message startswith \"game_event \"\n    | parse-kv message as (event:string, game:string, players:long, mode:string, bars:long, rounds:long, outcome:string, duration_s:long) with (pair_delimiter=' ', kv_delimiter='=')\n    | project operation_Id, event, game, players, mode, bars, rounds, outcome, duration_s);\nlet games = materialize(calls\n    | where Function == \"start_session\" and Ok\n    | project Room, Started = timestamp, operation_Id\n    | join kind=leftouter (events | where event == \"started\" | project-away event, outcome, duration_s) on operation_Id\n    | extend Game = iff(isnotempty(game), game, strcat(\"old-\", substring(hash_sha256(strcat(Room, tostring(Started))), 0, 8)))\n    | project Room, Started, Game, Tracked = isnotempty(game), Players = players, Mode = mode, Bars = bars, Rounds = rounds\n    | sort by Room asc, Started asc\n    | extend From = iff(prev(Room) == Room, Started, datetime(2000-01-01)), Until = iff(next(Room) == Room, next(Started), datetime(2100-01-01)));\n// Queue jobs have no room in their URL. New ones log the game. For older ones, the job document's path names the room.\nlet jobGames = traces\n    | where message startswith \"queue_job \"\n    | parse-kv message as (game:string) with (pair_delimiter=' ', kv_delimiter='=')\n    | where isnotempty(game) and game != \"none\"\n    | summarize JobGame = take_any(game) by operation_Id;\nlet jobRooms = traces\n    | where message startswith \"Request URL\" and message contains \"aijob%3A\"\n    | extend JobRoom = toupper(extract(@\"aijob%3A([A-Za-z0-9]{4,8})%3A\", 1, message))\n    | where isnotempty(JobRoom)\n    | summarize JobRoom = take_any(JobRoom) by operation_Id;\nlet aiUse = traces\n    | where message startswith \"ai_request \"\n    | parse-kv message as (deployment:string, prompt_tokens:long, completion_tokens:long, cached_tokens:long) with (pair_delimiter=' ', kv_delimiter='=')\n    | extend Input = coalesce(prompt_tokens, 0), Output = coalesce(completion_tokens, 0), Cached = coalesce(cached_tokens, 0)\n    | extend Cost = iff(deployment has \"embeddings\", Input * embeddingToken, (Input - Cached) * inputToken + Cached * cachedToken + Output * outputToken)\n    | summarize AiRequests = sum(itemCount), Tokens = sum((Input + Output) * itemCount), AiCost = sum(Cost * itemCount) by operation_Id;\nlet dataUse = traces\n    | where message startswith \"Response status:\" and message has \"x-ms-request-charge\"\n    | summarize RU = sum(todouble(extract(@\"'x-ms-request-charge': '([0-9.]+)'\", 1, message)) * itemCount) by operation_Id;\nlet work = materialize(calls\n    | join kind=leftouter jobGames on operation_Id\n    | join kind=leftouter jobRooms on operation_Id\n    | join kind=leftouter aiUse on operation_Id\n    | join kind=leftouter dataUse on operation_Id\n    | extend Room = iff(isempty(Room), JobRoom, Room), AiRequests = coalesce(AiRequests, 0), Tokens = coalesce(Tokens, 0), AiCost = coalesce(AiCost, 0.0), RU = coalesce(RU, 0.0)\n    | extend GBs = Seconds * memoryGB * Count\n    | extend FunctionCost = GBs * gbSecond + Count * execution, DataCost = RU * requestUnit\n    | project timestamp, operation_Id, Function, Path, Ok, Room, JobGame, Count, AiRequests, Tokens, AiCost, RU, GBs, FunctionCost, DataCost);\nlet owners = materialize(union\n    (work | where isnotempty(JobGame) | project operation_Id, Game = JobGame),\n    (work | where isempty(JobGame) and isnotempty(Room)\n        | join kind=inner (games | project Room, From, Until, Game) on Room\n        | where timestamp >= From and timestamp < Until\n        | project operation_Id, Game));\nlet used = materialize(work | join kind=leftouter owners on operation_Id | project-away operation_Id1);\n// The awards can only be opened after a completed game, so for older games they are the proof.\nlet results = materialize(games\n    | join kind=leftouter (events | where event == \"ended\" | project Game = game, outcome, duration_s) on Game\n    | join kind=leftouter (used | where isnotempty(Game)\n        | summarize LastSeen = max(timestamp), AwardsAt = minif(timestamp, Ok and Path has \"/endgame/awards\"),\n            EndedAt = minif(timestamp, Ok and Function == \"end_session_game\"), Prompts = countif(Ok and Function == \"submit_prompt\"),\n            Submissions = countif(Ok and Function == \"submit_pattern\"), AiRequests = sum(AiRequests), Tokens = sum(Tokens),\n            AiCost = sum(AiCost), OtherCost = sum(FunctionCost + DataCost) by Game) on Game\n    | extend Status = case(outcome == \"completed\", \"Completed\", outcome == \"cancelled\", \"Cancelled\", outcome == \"abandoned\", \"Abandoned\",\n        isnotnull(EndedAt), \"Cancelled\", isnotnull(AwardsAt), \"Completed\", LastSeen > now() - idleLimit, \"In progress\", Tracked, \"Expired\", \"Unknown\"),\n        Mode = case(isnotempty(Mode), Mode, Prompts > 0, \"player_created\", Submissions > 0, \"ai_secret\", \"unknown\"),\n        Minutes = round(coalesce(todouble(duration_s), datetime_diff(\"second\", coalesce(EndedAt, AwardsAt), Started) * 1.0) / 60, 1)\n    | project Game, Started, Status, Players, Mode, Bars, Rounds, Minutes, AiRequests, Tokens, AiCost, OtherCost, Cost = AiCost + OtherCost, Tracked);\nlet logs = union requests, traces, exceptions, customMetrics, performanceCounters\n    | summarize GB = sum(_BilledSize) / 1e9 by Month = startofmonth(timestamp);\nlet months = used\n    | summarize GBs = sum(GBs), Runs = sum(Count) by Month = startofmonth(timestamp)\n    | summarize Bill = sum(max_of(GBs - 100000, 0.0) * gbSecond + max_of(Runs - 250000, 0) * execution), GBs = sum(GBs);\nunion\n    (used | summarize Games = sumif(FunctionCost, isnotempty(Game)), Shared = sumif(FunctionCost, isempty(Game))\n        | extend Service = \"Functions\", Estimate = toscalar(months | project Bill), Use = strcat(toscalar(months | project round(GBs)), \" GB-s\"), Basis = \"Less 100,000 GB-s and 250,000 runs free each month\"),\n    (used | summarize Games = sumif(AiCost, isnotempty(Game)), Shared = sumif(AiCost, isempty(Game)), Use = strcat(sum(Tokens), \" tokens\")\n        | extend Service = \"Foundry Models\", Estimate = Games + Shared, Basis = \"Azure OpenAI. Excludes local tests and benchmarks\"),\n    (used | summarize Games = sumif(DataCost, isnotempty(Game)), Shared = sumif(DataCost, isempty(Game)), Use = strcat(round(sum(RU)), \" RU\")\n        | extend Service = \"Azure Cosmos DB\", Estimate = Games + Shared, Basis = \"Request units. Excludes stored data\"),\n    (logs | summarize Estimate = sum(max_of(GB - 5.0, 0.0)) * 2.99, Use = strcat(round(sum(GB), 2), \" GB of logs\")\n        | extend Service = \"Azure Monitor\", Games = real(null), Shared = real(null), Basis = \"5 GB free each month\"),\n    (print Service = \"SignalR\", Games = 0.0, Shared = 0.0, Estimate = 0.0, Use = \"Free tier\", Basis = \"No charge\"),\n    (print Service = \"Storage\", Games = real(null), Shared = real(null), Estimate = real(null), Use = \"Not measured per game\", Basis = \"Queues and blobs, mostly the Functions host\")\n| project Service, ['Games ($)'] = round(Games, 4), ['Not part of a game ($)'] = round(Shared, 4), ['Estimated bill ($)'] = round(Estimate, 4), Use, Basis\n",
+        "size": 0,
+        "title": "Estimated: ChaosComposer by service",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "CostRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "table"
+      },
+      "customWidth": "65",
+      "name": "cost_services",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "cost"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "{\"version\": \"Merge/1.0\", \"merges\": [{\"id\": \"487ae7af-57d4-52f3-abed-f341576183ce\", \"mergeType\": \"fullouter\", \"leftTable\": \"cost_services\", \"rightTable\": \"billed_services\", \"leftColumn\": \"Service\", \"rightColumn\": \"Service\"}], \"projectRename\": [{\"originalName\": \"[billed_services].Service\", \"mergedName\": \"Service\", \"fromId\": \"487ae7af-57d4-52f3-abed-f341576183ce\"}, {\"originalName\": \"[billed_services].Billed ($)\", \"mergedName\": \"Billed by Azure ($)\", \"fromId\": \"487ae7af-57d4-52f3-abed-f341576183ce\"}, {\"originalName\": \"[cost_services].Estimated bill ($)\", \"mergedName\": \"Estimated bill ($)\", \"fromId\": \"487ae7af-57d4-52f3-abed-f341576183ce\"}]}",
+        "size": 0,
+        "title": "Billed and estimated",
+        "queryType": 7,
+        "visualization": "table"
+      },
+      "customWidth": "35",
+      "name": "cost_compared",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "cost"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// Completion and cost efficiency. Averages say how many games they are based on.\n// Shared by the cost_* queries: which game used what. Prices are list prices in US dollars before free\n// allowances, from the Azure Retail Prices API on 29 December 2026. See docs/monitoring.md, \"Cost & Usage\".\nlet inputToken = 0.4e-6; let cachedToken = 0.1e-6; let outputToken = 1.6e-6; let embeddingToken = 0.02e-6; // Global Standard\nlet gbSecond = 3.7e-5; let execution = 4e-7; let memoryGB = 2.0; // Functions Flex Consumption, on demand\nlet requestUnit = 0.305e-6; // Cosmos DB serverless\nlet idleLimit = 2h; // room_cleanup.CleanupLimits.in_progress_idle\nlet calls = materialize(requests\n    | extend Room = toupper(extract(@\"/sessions/([A-Za-z0-9]{4,8})([/?]|$)\", 1, url))\n    | project timestamp, operation_Id, Function = name, Path = url, Ok = resultCode startswith \"2\", Room,\n        Count = itemCount, Seconds = max_of(duration, 1000.0) / 1000.0); // At least one second is billed.\nlet events = materialize(traces\n    | where message startswith \"game_event \"\n    | parse-kv message as (event:string, game:string, players:long, mode:string, bars:long, rounds:long, outcome:string, duration_s:long) with (pair_delimiter=' ', kv_delimiter='=')\n    | project operation_Id, event, game, players, mode, bars, rounds, outcome, duration_s);\nlet games = materialize(calls\n    | where Function == \"start_session\" and Ok\n    | project Room, Started = timestamp, operation_Id\n    | join kind=leftouter (events | where event == \"started\" | project-away event, outcome, duration_s) on operation_Id\n    | extend Game = iff(isnotempty(game), game, strcat(\"old-\", substring(hash_sha256(strcat(Room, tostring(Started))), 0, 8)))\n    | project Room, Started, Game, Tracked = isnotempty(game), Players = players, Mode = mode, Bars = bars, Rounds = rounds\n    | sort by Room asc, Started asc\n    | extend From = iff(prev(Room) == Room, Started, datetime(2000-01-01)), Until = iff(next(Room) == Room, next(Started), datetime(2100-01-01)));\n// Queue jobs have no room in their URL. New ones log the game. For older ones, the job document's path names the room.\nlet jobGames = traces\n    | where message startswith \"queue_job \"\n    | parse-kv message as (game:string) with (pair_delimiter=' ', kv_delimiter='=')\n    | where isnotempty(game) and game != \"none\"\n    | summarize JobGame = take_any(game) by operation_Id;\nlet jobRooms = traces\n    | where message startswith \"Request URL\" and message contains \"aijob%3A\"\n    | extend JobRoom = toupper(extract(@\"aijob%3A([A-Za-z0-9]{4,8})%3A\", 1, message))\n    | where isnotempty(JobRoom)\n    | summarize JobRoom = take_any(JobRoom) by operation_Id;\nlet aiUse = traces\n    | where message startswith \"ai_request \"\n    | parse-kv message as (deployment:string, prompt_tokens:long, completion_tokens:long, cached_tokens:long) with (pair_delimiter=' ', kv_delimiter='=')\n    | extend Input = coalesce(prompt_tokens, 0), Output = coalesce(completion_tokens, 0), Cached = coalesce(cached_tokens, 0)\n    | extend Cost = iff(deployment has \"embeddings\", Input * embeddingToken, (Input - Cached) * inputToken + Cached * cachedToken + Output * outputToken)\n    | summarize AiRequests = sum(itemCount), Tokens = sum((Input + Output) * itemCount), AiCost = sum(Cost * itemCount) by operation_Id;\nlet dataUse = traces\n    | where message startswith \"Response status:\" and message has \"x-ms-request-charge\"\n    | summarize RU = sum(todouble(extract(@\"'x-ms-request-charge': '([0-9.]+)'\", 1, message)) * itemCount) by operation_Id;\nlet work = materialize(calls\n    | join kind=leftouter jobGames on operation_Id\n    | join kind=leftouter jobRooms on operation_Id\n    | join kind=leftouter aiUse on operation_Id\n    | join kind=leftouter dataUse on operation_Id\n    | extend Room = iff(isempty(Room), JobRoom, Room), AiRequests = coalesce(AiRequests, 0), Tokens = coalesce(Tokens, 0), AiCost = coalesce(AiCost, 0.0), RU = coalesce(RU, 0.0)\n    | extend GBs = Seconds * memoryGB * Count\n    | extend FunctionCost = GBs * gbSecond + Count * execution, DataCost = RU * requestUnit\n    | project timestamp, operation_Id, Function, Path, Ok, Room, JobGame, Count, AiRequests, Tokens, AiCost, RU, GBs, FunctionCost, DataCost);\nlet owners = materialize(union\n    (work | where isnotempty(JobGame) | project operation_Id, Game = JobGame),\n    (work | where isempty(JobGame) and isnotempty(Room)\n        | join kind=inner (games | project Room, From, Until, Game) on Room\n        | where timestamp >= From and timestamp < Until\n        | project operation_Id, Game));\nlet used = materialize(work | join kind=leftouter owners on operation_Id | project-away operation_Id1);\n// The awards can only be opened after a completed game, so for older games they are the proof.\nlet results = materialize(games\n    | join kind=leftouter (events | where event == \"ended\" | project Game = game, outcome, duration_s) on Game\n    | join kind=leftouter (used | where isnotempty(Game)\n        | summarize LastSeen = max(timestamp), AwardsAt = minif(timestamp, Ok and Path has \"/endgame/awards\"),\n            EndedAt = minif(timestamp, Ok and Function == \"end_session_game\"), Prompts = countif(Ok and Function == \"submit_prompt\"),\n            Submissions = countif(Ok and Function == \"submit_pattern\"), AiRequests = sum(AiRequests), Tokens = sum(Tokens),\n            AiCost = sum(AiCost), OtherCost = sum(FunctionCost + DataCost) by Game) on Game\n    | extend Status = case(outcome == \"completed\", \"Completed\", outcome == \"cancelled\", \"Cancelled\", outcome == \"abandoned\", \"Abandoned\",\n        isnotnull(EndedAt), \"Cancelled\", isnotnull(AwardsAt), \"Completed\", LastSeen > now() - idleLimit, \"In progress\", Tracked, \"Expired\", \"Unknown\"),\n        Mode = case(isnotempty(Mode), Mode, Prompts > 0, \"player_created\", Submissions > 0, \"ai_secret\", \"unknown\"),\n        Minutes = round(coalesce(todouble(duration_s), datetime_diff(\"second\", coalesce(EndedAt, AwardsAt), Started) * 1.0) / 60, 1)\n    | project Game, Started, Status, Players, Mode, Bars, Rounds, Minutes, AiRequests, Tokens, AiCost, OtherCost, Cost = AiCost + OtherCost, Tracked);\nlet rooms = toscalar(calls | where Function == \"create_session\" and Ok | summarize sum(Count));\nlet shared = toscalar(used | where isempty(Game) | summarize sum(AiCost + FunctionCost + DataCost));\nresults\n| summarize Started = count(), Completed = countif(Status == \"Completed\"), Running = countif(Status == \"In progress\"), Unknown = countif(Status == \"Unknown\"),\n    Stopped = countif(Status in (\"Cancelled\", \"Abandoned\", \"Expired\")), Cost = sum(Cost), Ai = sum(AiCost),\n    DoneCost = sumif(Cost, Status == \"Completed\"), DoneAi = sumif(AiCost, Status == \"Completed\"),\n    Known = countif(Status == \"Completed\" and isnotnull(Players)), KnownCost = sumif(Cost, Status == \"Completed\" and isnotnull(Players)), Seats = sumif(Players, Status == \"Completed\")\n| extend Ended = Completed + Stopped\n| extend Rows = pack_array(\n    pack(\"o\", 1, \"m\", \"Rooms created\", \"v\", tostring(coalesce(rooms, 0)), \"b\", \"Includes rooms that never started a game\"),\n    pack(\"o\", 2, \"m\", \"Games started\", \"v\", tostring(Started), \"b\", strcat(Running, \" in progress, \", Unknown, \" with an unknown ending\")),\n    pack(\"o\", 3, \"m\", \"Games completed\", \"v\", tostring(Completed), \"b\", strcat(Stopped, \" cancelled, abandoned or expired\")),\n    pack(\"o\", 4, \"m\", \"Completion rate\", \"v\", iff(Ended == 0, \"No data\", strcat(round(100.0 * Completed / Ended, 0), \"%\")), \"b\", strcat(\"Of \", Ended, \" games with a known ending\")),\n    pack(\"o\", 5, \"m\", \"Average cost of a completed game\", \"v\", iff(Completed == 0, \"No data\", strcat(\"$\", round(DoneCost / Completed, 4))), \"b\", strcat(Completed, \" games\")),\n    pack(\"o\", 6, \"m\", \"of which AI\", \"v\", iff(Completed == 0, \"No data\", strcat(\"$\", round(DoneAi / Completed, 4))), \"b\", strcat(Completed, \" games\")),\n    pack(\"o\", 7, \"m\", \"Average cost per player\", \"v\", iff(Known == 0, \"No data\", strcat(\"$\", round(KnownCost / Seats, 4))), \"b\", strcat(Known, \" completed games with a known number of players\")),\n    pack(\"o\", 8, \"m\", \"AI share of game cost\", \"v\", iff(Cost == 0, \"No data\", strcat(round(100.0 * Ai / Cost, 0), \"%\")), \"b\", strcat(Started, \" started games\")),\n    pack(\"o\", 9, \"m\", \"Total for games\", \"v\", strcat(\"$\", round(Cost, 4)), \"b\", \"Estimated at list prices\"),\n    pack(\"o\", 10, \"m\", \"Not part of a game\", \"v\", strcat(\"$\", round(coalesce(shared, 0.0), 4)), \"b\", \"Timers, health checks and rooms without a game\"))\n| mv-expand Row = Rows\n| extend o = toint(Row.o)\n| order by o asc\n| project Measure = tostring(Row.m), Value = tostring(Row.v), Basis = tostring(Row.b)\n",
+        "size": 0,
+        "title": "Games and cost efficiency",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "CostRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "table"
+      },
+      "customWidth": "50",
+      "name": "cost_summary",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "cost"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// Estimated cost for each day at list prices.\n// Shared by the cost_* queries: which game used what. Prices are list prices in US dollars before free\n// allowances, from the Azure Retail Prices API on 29 December 2026. See docs/monitoring.md, \"Cost & Usage\".\nlet inputToken = 0.4e-6; let cachedToken = 0.1e-6; let outputToken = 1.6e-6; let embeddingToken = 0.02e-6; // Global Standard\nlet gbSecond = 3.7e-5; let execution = 4e-7; let memoryGB = 2.0; // Functions Flex Consumption, on demand\nlet requestUnit = 0.305e-6; // Cosmos DB serverless\nlet idleLimit = 2h; // room_cleanup.CleanupLimits.in_progress_idle\nlet calls = materialize(requests\n    | extend Room = toupper(extract(@\"/sessions/([A-Za-z0-9]{4,8})([/?]|$)\", 1, url))\n    | project timestamp, operation_Id, Function = name, Path = url, Ok = resultCode startswith \"2\", Room,\n        Count = itemCount, Seconds = max_of(duration, 1000.0) / 1000.0); // At least one second is billed.\nlet events = materialize(traces\n    | where message startswith \"game_event \"\n    | parse-kv message as (event:string, game:string, players:long, mode:string, bars:long, rounds:long, outcome:string, duration_s:long) with (pair_delimiter=' ', kv_delimiter='=')\n    | project operation_Id, event, game, players, mode, bars, rounds, outcome, duration_s);\nlet games = materialize(calls\n    | where Function == \"start_session\" and Ok\n    | project Room, Started = timestamp, operation_Id\n    | join kind=leftouter (events | where event == \"started\" | project-away event, outcome, duration_s) on operation_Id\n    | extend Game = iff(isnotempty(game), game, strcat(\"old-\", substring(hash_sha256(strcat(Room, tostring(Started))), 0, 8)))\n    | project Room, Started, Game, Tracked = isnotempty(game), Players = players, Mode = mode, Bars = bars, Rounds = rounds\n    | sort by Room asc, Started asc\n    | extend From = iff(prev(Room) == Room, Started, datetime(2000-01-01)), Until = iff(next(Room) == Room, next(Started), datetime(2100-01-01)));\n// Queue jobs have no room in their URL. New ones log the game. For older ones, the job document's path names the room.\nlet jobGames = traces\n    | where message startswith \"queue_job \"\n    | parse-kv message as (game:string) with (pair_delimiter=' ', kv_delimiter='=')\n    | where isnotempty(game) and game != \"none\"\n    | summarize JobGame = take_any(game) by operation_Id;\nlet jobRooms = traces\n    | where message startswith \"Request URL\" and message contains \"aijob%3A\"\n    | extend JobRoom = toupper(extract(@\"aijob%3A([A-Za-z0-9]{4,8})%3A\", 1, message))\n    | where isnotempty(JobRoom)\n    | summarize JobRoom = take_any(JobRoom) by operation_Id;\nlet aiUse = traces\n    | where message startswith \"ai_request \"\n    | parse-kv message as (deployment:string, prompt_tokens:long, completion_tokens:long, cached_tokens:long) with (pair_delimiter=' ', kv_delimiter='=')\n    | extend Input = coalesce(prompt_tokens, 0), Output = coalesce(completion_tokens, 0), Cached = coalesce(cached_tokens, 0)\n    | extend Cost = iff(deployment has \"embeddings\", Input * embeddingToken, (Input - Cached) * inputToken + Cached * cachedToken + Output * outputToken)\n    | summarize AiRequests = sum(itemCount), Tokens = sum((Input + Output) * itemCount), AiCost = sum(Cost * itemCount) by operation_Id;\nlet dataUse = traces\n    | where message startswith \"Response status:\" and message has \"x-ms-request-charge\"\n    | summarize RU = sum(todouble(extract(@\"'x-ms-request-charge': '([0-9.]+)'\", 1, message)) * itemCount) by operation_Id;\nlet work = materialize(calls\n    | join kind=leftouter jobGames on operation_Id\n    | join kind=leftouter jobRooms on operation_Id\n    | join kind=leftouter aiUse on operation_Id\n    | join kind=leftouter dataUse on operation_Id\n    | extend Room = iff(isempty(Room), JobRoom, Room), AiRequests = coalesce(AiRequests, 0), Tokens = coalesce(Tokens, 0), AiCost = coalesce(AiCost, 0.0), RU = coalesce(RU, 0.0)\n    | extend GBs = Seconds * memoryGB * Count\n    | extend FunctionCost = GBs * gbSecond + Count * execution, DataCost = RU * requestUnit\n    | project timestamp, operation_Id, Function, Path, Ok, Room, JobGame, Count, AiRequests, Tokens, AiCost, RU, GBs, FunctionCost, DataCost);\nlet owners = materialize(union\n    (work | where isnotempty(JobGame) | project operation_Id, Game = JobGame),\n    (work | where isempty(JobGame) and isnotempty(Room)\n        | join kind=inner (games | project Room, From, Until, Game) on Room\n        | where timestamp >= From and timestamp < Until\n        | project operation_Id, Game));\nlet used = materialize(work | join kind=leftouter owners on operation_Id | project-away operation_Id1);\n// The awards can only be opened after a completed game, so for older games they are the proof.\nlet results = materialize(games\n    | join kind=leftouter (events | where event == \"ended\" | project Game = game, outcome, duration_s) on Game\n    | join kind=leftouter (used | where isnotempty(Game)\n        | summarize LastSeen = max(timestamp), AwardsAt = minif(timestamp, Ok and Path has \"/endgame/awards\"),\n            EndedAt = minif(timestamp, Ok and Function == \"end_session_game\"), Prompts = countif(Ok and Function == \"submit_prompt\"),\n            Submissions = countif(Ok and Function == \"submit_pattern\"), AiRequests = sum(AiRequests), Tokens = sum(Tokens),\n            AiCost = sum(AiCost), OtherCost = sum(FunctionCost + DataCost) by Game) on Game\n    | extend Status = case(outcome == \"completed\", \"Completed\", outcome == \"cancelled\", \"Cancelled\", outcome == \"abandoned\", \"Abandoned\",\n        isnotnull(EndedAt), \"Cancelled\", isnotnull(AwardsAt), \"Completed\", LastSeen > now() - idleLimit, \"In progress\", Tracked, \"Expired\", \"Unknown\"),\n        Mode = case(isnotempty(Mode), Mode, Prompts > 0, \"player_created\", Submissions > 0, \"ai_secret\", \"unknown\"),\n        Minutes = round(coalesce(todouble(duration_s), datetime_diff(\"second\", coalesce(EndedAt, AwardsAt), Started) * 1.0) / 60, 1)\n    | project Game, Started, Status, Players, Mode, Bars, Rounds, Minutes, AiRequests, Tokens, AiCost, OtherCost, Cost = AiCost + OtherCost, Tracked);\nused\n| summarize ['Games: AI'] = sumif(AiCost, isnotempty(Game)), ['Games: Functions and data'] = sumif(FunctionCost + DataCost, isnotempty(Game)),\n    ['Not part of a game'] = sumif(AiCost + FunctionCost + DataCost, isempty(Game)) by bin(timestamp, 1d)\n| order by timestamp asc\n",
+        "size": 0,
+        "title": "Estimated cost per day ($)",
+        "noDataMessage": "No matching telemetry in this time range.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "CostRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "barchart"
+      },
+      "customWidth": "50",
+      "name": "cost_trend",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "cost"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// One row for each started game, newest first.\n// Shared by the cost_* queries: which game used what. Prices are list prices in US dollars before free\n// allowances, from the Azure Retail Prices API on 29 December 2026. See docs/monitoring.md, \"Cost & Usage\".\nlet inputToken = 0.4e-6; let cachedToken = 0.1e-6; let outputToken = 1.6e-6; let embeddingToken = 0.02e-6; // Global Standard\nlet gbSecond = 3.7e-5; let execution = 4e-7; let memoryGB = 2.0; // Functions Flex Consumption, on demand\nlet requestUnit = 0.305e-6; // Cosmos DB serverless\nlet idleLimit = 2h; // room_cleanup.CleanupLimits.in_progress_idle\nlet calls = materialize(requests\n    | extend Room = toupper(extract(@\"/sessions/([A-Za-z0-9]{4,8})([/?]|$)\", 1, url))\n    | project timestamp, operation_Id, Function = name, Path = url, Ok = resultCode startswith \"2\", Room,\n        Count = itemCount, Seconds = max_of(duration, 1000.0) / 1000.0); // At least one second is billed.\nlet events = materialize(traces\n    | where message startswith \"game_event \"\n    | parse-kv message as (event:string, game:string, players:long, mode:string, bars:long, rounds:long, outcome:string, duration_s:long) with (pair_delimiter=' ', kv_delimiter='=')\n    | project operation_Id, event, game, players, mode, bars, rounds, outcome, duration_s);\nlet games = materialize(calls\n    | where Function == \"start_session\" and Ok\n    | project Room, Started = timestamp, operation_Id\n    | join kind=leftouter (events | where event == \"started\" | project-away event, outcome, duration_s) on operation_Id\n    | extend Game = iff(isnotempty(game), game, strcat(\"old-\", substring(hash_sha256(strcat(Room, tostring(Started))), 0, 8)))\n    | project Room, Started, Game, Tracked = isnotempty(game), Players = players, Mode = mode, Bars = bars, Rounds = rounds\n    | sort by Room asc, Started asc\n    | extend From = iff(prev(Room) == Room, Started, datetime(2000-01-01)), Until = iff(next(Room) == Room, next(Started), datetime(2100-01-01)));\n// Queue jobs have no room in their URL. New ones log the game. For older ones, the job document's path names the room.\nlet jobGames = traces\n    | where message startswith \"queue_job \"\n    | parse-kv message as (game:string) with (pair_delimiter=' ', kv_delimiter='=')\n    | where isnotempty(game) and game != \"none\"\n    | summarize JobGame = take_any(game) by operation_Id;\nlet jobRooms = traces\n    | where message startswith \"Request URL\" and message contains \"aijob%3A\"\n    | extend JobRoom = toupper(extract(@\"aijob%3A([A-Za-z0-9]{4,8})%3A\", 1, message))\n    | where isnotempty(JobRoom)\n    | summarize JobRoom = take_any(JobRoom) by operation_Id;\nlet aiUse = traces\n    | where message startswith \"ai_request \"\n    | parse-kv message as (deployment:string, prompt_tokens:long, completion_tokens:long, cached_tokens:long) with (pair_delimiter=' ', kv_delimiter='=')\n    | extend Input = coalesce(prompt_tokens, 0), Output = coalesce(completion_tokens, 0), Cached = coalesce(cached_tokens, 0)\n    | extend Cost = iff(deployment has \"embeddings\", Input * embeddingToken, (Input - Cached) * inputToken + Cached * cachedToken + Output * outputToken)\n    | summarize AiRequests = sum(itemCount), Tokens = sum((Input + Output) * itemCount), AiCost = sum(Cost * itemCount) by operation_Id;\nlet dataUse = traces\n    | where message startswith \"Response status:\" and message has \"x-ms-request-charge\"\n    | summarize RU = sum(todouble(extract(@\"'x-ms-request-charge': '([0-9.]+)'\", 1, message)) * itemCount) by operation_Id;\nlet work = materialize(calls\n    | join kind=leftouter jobGames on operation_Id\n    | join kind=leftouter jobRooms on operation_Id\n    | join kind=leftouter aiUse on operation_Id\n    | join kind=leftouter dataUse on operation_Id\n    | extend Room = iff(isempty(Room), JobRoom, Room), AiRequests = coalesce(AiRequests, 0), Tokens = coalesce(Tokens, 0), AiCost = coalesce(AiCost, 0.0), RU = coalesce(RU, 0.0)\n    | extend GBs = Seconds * memoryGB * Count\n    | extend FunctionCost = GBs * gbSecond + Count * execution, DataCost = RU * requestUnit\n    | project timestamp, operation_Id, Function, Path, Ok, Room, JobGame, Count, AiRequests, Tokens, AiCost, RU, GBs, FunctionCost, DataCost);\nlet owners = materialize(union\n    (work | where isnotempty(JobGame) | project operation_Id, Game = JobGame),\n    (work | where isempty(JobGame) and isnotempty(Room)\n        | join kind=inner (games | project Room, From, Until, Game) on Room\n        | where timestamp >= From and timestamp < Until\n        | project operation_Id, Game));\nlet used = materialize(work | join kind=leftouter owners on operation_Id | project-away operation_Id1);\n// The awards can only be opened after a completed game, so for older games they are the proof.\nlet results = materialize(games\n    | join kind=leftouter (events | where event == \"ended\" | project Game = game, outcome, duration_s) on Game\n    | join kind=leftouter (used | where isnotempty(Game)\n        | summarize LastSeen = max(timestamp), AwardsAt = minif(timestamp, Ok and Path has \"/endgame/awards\"),\n            EndedAt = minif(timestamp, Ok and Function == \"end_session_game\"), Prompts = countif(Ok and Function == \"submit_prompt\"),\n            Submissions = countif(Ok and Function == \"submit_pattern\"), AiRequests = sum(AiRequests), Tokens = sum(Tokens),\n            AiCost = sum(AiCost), OtherCost = sum(FunctionCost + DataCost) by Game) on Game\n    | extend Status = case(outcome == \"completed\", \"Completed\", outcome == \"cancelled\", \"Cancelled\", outcome == \"abandoned\", \"Abandoned\",\n        isnotnull(EndedAt), \"Cancelled\", isnotnull(AwardsAt), \"Completed\", LastSeen > now() - idleLimit, \"In progress\", Tracked, \"Expired\", \"Unknown\"),\n        Mode = case(isnotempty(Mode), Mode, Prompts > 0, \"player_created\", Submissions > 0, \"ai_secret\", \"unknown\"),\n        Minutes = round(coalesce(todouble(duration_s), datetime_diff(\"second\", coalesce(EndedAt, AwardsAt), Started) * 1.0) / 60, 1)\n    | project Game, Started, Status, Players, Mode, Bars, Rounds, Minutes, AiRequests, Tokens, AiCost, OtherCost, Cost = AiCost + OtherCost, Tracked);\nlet status = \"{GameStatus}\"; let mode = \"{GameMode}\";\nresults\n| where (status == \"all\" or Status == status) and (mode == \"all\" or Mode == mode)\n| order by Started desc\n| project Game, Started, Status, Players, Mode, Bars, Rounds, Minutes, ['AI requests'] = AiRequests,\n    ['AI ($)'] = round(AiCost, 4), ['Functions and data ($)'] = round(OtherCost, 4), ['Total ($)'] = round(Cost, 4),\n    Details = iff(Tracked, \"Complete\", \"Partial: before game tracking\")\n",
+        "size": 0,
+        "title": "Games",
+        "noDataMessage": "No game started in this period.",
+        "noDataMessageStyle": 1,
+        "timeContextFromParameter": "CostRange",
+        "showExportToExcel": true,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "crossComponentResources": [
+          "__APP_INSIGHTS_ID__"
+        ],
+        "visualization": "table"
+      },
+      "customWidth": "100",
+      "name": "cost_games",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "cost"
+      }
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "**Per game.** AI, Cosmos DB request units and Functions time of the requests and queue jobs of that game, from its room until the next game there. Functions time is rounded up to a second for each run and ignores that runs can share an instance, so it is an upper estimate. SignalR and logs are within free allowances. Storage and the game timer are not divided between games. Games from before game tracking show only what the logs still contain. *Expired* means no ending and no activity for two hours."
+      },
+      "name": "games_note",
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "cost"
       }
     }
   ],

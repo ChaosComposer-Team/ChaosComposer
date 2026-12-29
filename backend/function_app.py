@@ -87,6 +87,7 @@ from ai_job_service import get_ai_job_service
 from evolution_service import schedule_musical_evolution
 from ai_job_store import ai_queue_configured
 from ai_jobs import DEFAULT_AI_POISON_QUEUE_NAME, DEFAULT_AI_QUEUE_NAME, queue_job_line
+from game_usage import current_game, reset_current_game
 
 app = func.FunctionApp()
 logger = logging.getLogger(__name__)
@@ -892,6 +893,7 @@ def process_ai_evaluation_job(msg: func.QueueMessage, context: func.Context) -> 
     """Execute background AI evaluation jobs from Azure Queue Storage."""
     started = datetime.now(timezone.utc)
     outcome = "retry"
+    reset_current_game()
     try:
         outcome = get_ai_job_service().process_queue_message(
             msg.get_body(),
@@ -899,7 +901,7 @@ def process_ai_evaluation_job(msg: func.QueueMessage, context: func.Context) -> 
             signalr_out=GameNotifications(),
         )
     finally:
-        logger.info(queue_job_line(msg, context.invocation_id, outcome, started))
+        logger.info(queue_job_line(msg, context.invocation_id, outcome, started, current_game()))
 
 
 @app.queue_trigger(
@@ -910,9 +912,10 @@ def process_ai_evaluation_job(msg: func.QueueMessage, context: func.Context) -> 
 def process_ai_evaluation_poison_job(msg: func.QueueMessage, context: func.Context) -> None:
     """Mark exhausted AI jobs unavailable so players never remain stuck on pending."""
     started = datetime.now(timezone.utc)
+    reset_current_game()
     outcome = get_ai_job_service().handle_poison_message(
         msg.get_body(),
         signalr_out=GameNotifications(),
     )
-    logger.warning(queue_job_line(msg, context.invocation_id, "poisoned", started))
+    logger.warning(queue_job_line(msg, context.invocation_id, "poisoned", started, current_game()))
     logger.warning("AI evaluation poison message handled (outcome=%s).", outcome)

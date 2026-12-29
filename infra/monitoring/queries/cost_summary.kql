@@ -1,0 +1,25 @@
+// Completion and cost efficiency. Averages say how many games they are based on.
+// include shared/games.kql
+let rooms = toscalar(calls | where Function == "create_session" and Ok | summarize sum(Count));
+let shared = toscalar(used | where isempty(Game) | summarize sum(AiCost + FunctionCost + DataCost));
+results
+| summarize Started = count(), Completed = countif(Status == "Completed"), Running = countif(Status == "In progress"), Unknown = countif(Status == "Unknown"),
+    Stopped = countif(Status in ("Cancelled", "Abandoned", "Expired")), Cost = sum(Cost), Ai = sum(AiCost),
+    DoneCost = sumif(Cost, Status == "Completed"), DoneAi = sumif(AiCost, Status == "Completed"),
+    Known = countif(Status == "Completed" and isnotnull(Players)), KnownCost = sumif(Cost, Status == "Completed" and isnotnull(Players)), Seats = sumif(Players, Status == "Completed")
+| extend Ended = Completed + Stopped
+| extend Rows = pack_array(
+    pack("o", 1, "m", "Rooms created", "v", tostring(coalesce(rooms, 0)), "b", "Includes rooms that never started a game"),
+    pack("o", 2, "m", "Games started", "v", tostring(Started), "b", strcat(Running, " in progress, ", Unknown, " with an unknown ending")),
+    pack("o", 3, "m", "Games completed", "v", tostring(Completed), "b", strcat(Stopped, " cancelled, abandoned or expired")),
+    pack("o", 4, "m", "Completion rate", "v", iff(Ended == 0, "No data", strcat(round(100.0 * Completed / Ended, 0), "%")), "b", strcat("Of ", Ended, " games with a known ending")),
+    pack("o", 5, "m", "Average cost of a completed game", "v", iff(Completed == 0, "No data", strcat("$", round(DoneCost / Completed, 4))), "b", strcat(Completed, " games")),
+    pack("o", 6, "m", "of which AI", "v", iff(Completed == 0, "No data", strcat("$", round(DoneAi / Completed, 4))), "b", strcat(Completed, " games")),
+    pack("o", 7, "m", "Average cost per player", "v", iff(Known == 0, "No data", strcat("$", round(KnownCost / Seats, 4))), "b", strcat(Known, " completed games with a known number of players")),
+    pack("o", 8, "m", "AI share of game cost", "v", iff(Cost == 0, "No data", strcat(round(100.0 * Ai / Cost, 0), "%")), "b", strcat(Started, " started games")),
+    pack("o", 9, "m", "Total for games", "v", strcat("$", round(Cost, 4)), "b", "Estimated at list prices"),
+    pack("o", 10, "m", "Not part of a game", "v", strcat("$", round(coalesce(shared, 0.0), 4)), "b", "Timers, health checks and rooms without a game"))
+| mv-expand Row = Rows
+| extend o = toint(Row.o)
+| order by o asc
+| project Measure = tostring(Row.m), Value = tostring(Row.v), Basis = tostring(Row.b)

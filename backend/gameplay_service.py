@@ -17,6 +17,7 @@ import azure.functions as func
 from pydantic import ValidationError
 from ai_service import AIError, AIFilteredError
 from prompt_moderation import moderate_prompt, validate_prompt
+import game_usage
 
 from ai_prompts import suggest_prompts
 from game.lifecycle import (
@@ -168,11 +169,13 @@ class CosmosRoomRepository:
             return None
         if not document.get("_etag") or document["_etag"] == "*":
             raise CosmosStoreError("Cosmos returned a room document without a valid ETag.")
+        game_usage.note_room(document)
         return document
     def save_room(self, room_doc: dict[str, Any]) -> None:
         etag = room_doc.get("_etag")
         if not etag or etag == "*":
             raise CosmosStoreError("Conditional room replacement requires a valid ETag.")
+        ended = game_usage.game_ended(room_doc)
         body = {
             k: v
             for k, v in room_doc.items()
@@ -189,6 +192,8 @@ class CosmosRoomRepository:
                 )
             except CosmosAccessConditionFailedError:
                 raise StaleRoomError("Room state changed concurrently.") from None
+        if ended:
+            game_usage.logger.info(ended)
 
     def expired_room_codes(self, now: datetime) -> list[str]:
         # The default Cosmos indexing policy covers type, status and deadline.
@@ -826,9 +831,11 @@ def execute_start_game(
         event_name = "prompt_submission_started"
 
     updated_room_doc = apply_game_state_to_room_doc(room_doc, game_state)
+    started = game_usage.game_started(updated_room_doc)
 
     try:
         room_repo.save_room(updated_room_doc)
+        game_usage.logger.info(started)
     except (StaleRoomError, CosmosStoreError) as exc:
         if cleanup_created_chains is not None:
             cleanup_created_chains()
