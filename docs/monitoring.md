@@ -454,8 +454,8 @@ managed identity access; and keeping private data out of telemetry.
 | `feature` label | Pending deployment of this branch. Existing records show `unspecified`. |
 | Room code redaction | Pending deployment of this branch. Tested with the real SDK logging policy, and its output with the real query engine. |
 | Queue jobs | Measured since 28 December 2026. |
-| Cost & Usage | **Not deployed.** Every query and billing request in it was answered correctly by Azure on 29 December 2026. Costs, statuses and double counting were checked with made-up games in the real query engine. Its appearance in the portal, and the panel that joins two others, have not been checked. |
-| Game ID, `game_event`, cached tokens | Unit tested. Not deployed, so no real game has them yet. |
+| Cost & Usage | Deployed on 29 December 2026, with every earlier tab kept. Every query and billing request in it was answered correctly by Azure. Costs, statuses and double counting were checked with made-up games in the real query engine. Its appearance in the portal, and the panel that joins two others, have not been checked. |
+| Game ID, `game_event`, cached tokens | Deployed. Two live three-player games on 29 December 2026 had complete rows: $0.044 with prompt matching (27 AI requests) and $0.032 without (20). Both were played by a script in under a minute, so real games cost more. |
 | Cosmos DB normalised RU and throttled percentage, Azure OpenAI time to response | Defined by Azure but returned no data points here, so they are not used. |
 | Function App and plan CPU | Unavailable: reported 0 or no data. |
 | Workbook | Deployed. Every query and metric in it ran without errors. Its appearance in the portal has not been checked. |

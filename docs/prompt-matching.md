@@ -21,6 +21,11 @@ The host can switch **Musical Chain Prompt Matching** off in the lobby. It is on
 - Musical evolution, Master Guesser, votes, ratings and the other awards do not depend on it.
 - "Play again" keeps the setting. Rooms from before it count as on.
 
+Checked on Azure on 29 December 2026 with three browsers: the other players saw a change
+within 0.4 seconds over SignalR. One game with it on had five award slides and three scores.
+The next game in the same room, with it off, had four slides, no matching jobs and no trace
+of the feature, while musical evolution and Master Guesser still worked.
+
 ## What players see
 
 - **Awards show:** one more slide between Master Guesser and Best Track, with the
