@@ -12,12 +12,15 @@
   margin: 0 0 12px;
   color: var(--arcade-lilac);
   font: 10px/1.8 var(--pixel-font);
-  letter-spacing: normal;
+  letter-spacing: 0.02em;
 }
 
 .prompt-card .prompt-card-quote {
   margin: 12px 0;
+  max-height: 28vh;
+  overflow-y: auto;
   color: var(--arcade-lime);
   font: 400 clamp(23px, 3vw, 36px)/1.6 var(--pixel-font);
+  letter-spacing: -0.02em;
   overflow-wrap: anywhere;
 }

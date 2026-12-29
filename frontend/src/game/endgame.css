@@ -31,7 +31,8 @@
 .ending-listening-actions { margin-top: 24px; }
 .ending-track-layout > *, .ending-awards > * { min-width: 0; }
 .ending-player, .ending-panel { background: linear-gradient(135deg, #1d2c4c, #211c38); border: 2px solid var(--arcade-outline); box-shadow: 6px 6px 0 var(--arcade-shadow); padding: clamp(18px, 2.3vw, 28px); }
-.ending-player-top { display: flex; gap: 16px; align-items: center; margin-bottom: 24px; }
+.ending-player-top { display: flex; gap: 16px; align-items: center; margin-bottom: 24px; min-width: 0; }
+.ending-player-top > div:last-child { min-width: 0; }
 .ending-player-top h2 { font-size: 20px; margin-bottom: 3px; overflow-wrap: anywhere; }
 .ending-player-top div > span { font-size: 13px; color: var(--arcade-muted); }
 .ending-disc { display: grid; place-items: center; width: 58px; height: 58px; flex-shrink: 0; background: #0d152a; border: 5px solid var(--arcade-lilac); box-shadow: 3px 3px 0 #050c1b; font-size: 29px; color: var(--arcade-lime); }
@@ -99,7 +100,7 @@
 .ending-best > h2 { color: var(--arcade-lime); }
 .ending-award.is-fans > h2 { color: var(--arcade-coral); }
 .ending-award.is-master > h2 { color: var(--arcade-lilac); }
-.ending-award-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.ending-award-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
 .ending-award-pair > * { min-width: 0; }
 .ending-podium { display: flex; align-items: stretch; gap: 12px; }
 .ending-podium-place { flex: 1 1 0; min-width: 0; display: grid; justify-items: center; align-content: start; gap: 10px; padding: 18px 12px; border: 2px solid var(--arcade-lilac); background: #2a2746; color: var(--arcade-ink); text-align: center; overflow-wrap: anywhere; transition: background-color 160ms ease; }
@@ -108,12 +109,12 @@
 .ending-podium-place:hover:enabled { background: #40405f; }
 .ending-place { font: 14px var(--pixel-font); color: var(--arcade-lime); }
 .ending-podium-place .arcade-player-avatar { width: 52px; height: 52px; font-size: 20px; }
-.ending-podium-creator { font-size: clamp(22px, 2vw, 32px); line-height: 1.15; }
-.ending-podium-prompt { font-size: 15px; line-height: 1.4; }
+.ending-podium-creator { font-size: clamp(22px, 2vw, 32px); line-height: 1.15; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.ending-podium-prompt { font-size: 15px; line-height: 1.4; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .ending-podium-rating { font-size: 17px; font-weight: 800; color: var(--arcade-lime); }
 .ending-rank { font-weight: 800; color: var(--arcade-lilac); }
 .ending-award ol { list-style: none; margin: 0; padding: 0; }
-.ending-award li { display: grid; grid-template-columns: 30px auto minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; padding: 9px 0; border-top: 1px solid #41638e77; font-size: 16px; overflow-wrap: anywhere; }
+.ending-award li { display: grid; grid-template-columns: 30px auto minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; padding: 9px 0; border-top: 1px solid #41638e77; font-size: 16px; overflow-wrap: anywhere; min-width: 0; }
 .ending-award li .arcade-player-avatar { width: 30px; height: 30px; font-size: 12px; box-shadow: none; }
 .ending-award li.is-winner { font-size: 21px; }
 .ending-award li.is-winner .arcade-player-avatar { width: 40px; height: 40px; font-size: 16px; }

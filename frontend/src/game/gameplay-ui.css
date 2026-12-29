@@ -50,11 +50,11 @@
   font-weight: 800;
   cursor: pointer;
   box-shadow: 3px 3px 0 var(--arcade-shadow, #020916);
-  transition: transform 80ms ease;
+  transition: transform 100ms ease-out, background-color 150ms ease;
 }
 
 .gameplay-btn:active:enabled {
-  transform: translate(1px, 1px);
+  transform: scale(0.97) translate(1px, 1px);
   box-shadow: 2px 2px 0 var(--arcade-shadow, #020916);
 }
 
@@ -145,6 +145,7 @@
 }
 
 .player-status-row {
+  min-width: 0;
   background: var(--arcade-bg, #091426);
   border: 1px solid var(--arcade-outline, #41638e);
   padding: 10px;
@@ -156,6 +157,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .player-status-avatar {
@@ -171,6 +173,8 @@
 }
 
 .player-status-name {
+  flex: 1;
+  min-width: 0;
   font-size: 13px;
   font-weight: 700;
   color: var(--arcade-ink, #f6f7ff);
@@ -249,4 +253,12 @@
     width: auto;
     flex: 1 1 auto;
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gameplay-btn { transition: none; }
+  .gameplay-btn:active:enabled { transform: none; }
+}
+@media (prefers-contrast: more) {
+  .gameplay-confirm-dialog, .player-status-sidebar, .player-status-row { border-color: #a1bbdf; }
 }

@@ -115,7 +115,7 @@
 .score-row.is-melodic { align-items: stretch; margin-top: 4px; }
 .score-name { display: flex; justify-content: space-between; align-items: stretch; gap: 6px; min-width: 0; font-size: 13px; color: var(--arcade-muted); }
 .score-ruler { font-size: 11px; color: var(--arcade-muted); animation: none; }
-.score-ruler > div { display: grid; grid-template-columns: repeat(4, 1fr); }
+.score-ruler > div { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .score-ruler > div > span { padding-left: 5px; border-left: 2px solid #6d81ad; line-height: 1.2; }
 .score-grid { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); }
 .score-cell { position: relative; height: 26px; border: 2px solid #0b1530; background: #22335a; }
@@ -182,7 +182,7 @@
 @keyframes reveal-fade-out { from { background: var(--arcade-coral); opacity: 1; } }
 
 @media (max-width: 1180px) {
-  .reveal-columns { grid-template-columns: 1fr; }
+  .reveal-columns { grid-template-columns: minmax(0, 1fr); }
   .reveal.is-version .reveal-host { order: -1; }
 }
 @media (max-width: 620px) {
