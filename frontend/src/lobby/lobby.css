@@ -1236,7 +1236,7 @@
   box-shadow: 5px 5px 0 var(--arcade-shadow);
   cursor: pointer;
 }
-.arcade-lobby-ready-button:hover:enabled { background: #ecffaf; }
+.arcade-lobby-ready-button:hover:enabled:not(.is-ready) { background: #ecffaf; }
 .arcade-lobby-ready-button.is-ready { background: #213f54; color: #e2f9bb; border-color: var(--arcade-lime); }
 .arcade-lobby-ready-button:disabled { opacity: .65; cursor: wait; }
 .arcade-lobby-hint { color: #c8d7eb; font-size: 15px; line-height: 1.45; margin: 15px 0 0; }
