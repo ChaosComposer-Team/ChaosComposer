@@ -572,7 +572,6 @@
   color: var(--studio-ink);
 }
 
-.studio .beat-grid th.sharp-key { background: var(--studio-raised); }
 .studio .beat-grid thead th:nth-child(4n + 2) { color: var(--arcade-lime); }
 
 .studio .step {

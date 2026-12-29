@@ -7,7 +7,8 @@ import type { AudioPreferences } from '../CompositionPlayer'
 import type { ChainStory, EndgameState, MusicVersion, RevealStage } from '../endgameTypes'
 import { ChainExplorer } from './ChainExplorer'
 import { RevealTheatre } from './RevealTheatre'
-import { describeScore, pitchName, scoreRows } from './score'
+import { pitchName } from '../../sequencer/pitch'
+import { describeScore, scoreRows } from './score'
 import { barPosition, stageAt, stepOf } from './timeline'
 
 const engine = vi.hoisted(() => ({ start: vi.fn(async () => true), stop: vi.fn(), volume: vi.fn() }))

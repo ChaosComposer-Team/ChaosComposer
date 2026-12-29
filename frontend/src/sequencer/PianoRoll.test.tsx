@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { useState } from 'react'
 import PianoRoll from './PianoRoll'
 import { createPattern, MAX_NOTES, setNotes, toggleStep, upgradePattern } from './pattern'
+import type { MusicalPattern } from './pattern'
 
 afterEach(cleanup)
 it('adds a chord, adjusts a selected duration and removes one note', () => {
@@ -133,4 +134,121 @@ it('accepts more than 128 notes and says when an instrument is full', () => {
   expect(screen.getByRole('status').textContent).toContain('Piano is full (512 notes)')
   fireEvent.click(screen.getByLabelText('C4, step 2'))
   expect(screen.getByLabelText('C4, step 2').getAttribute('aria-pressed')).toBe('false')
+})
+
+/** Notes for all three melodic instruments, over several octaves. */
+function layered(): MusicalPattern {
+  let pattern = setNotes(createPattern(), 'piano', [
+    { pitch: 60, start: 0, duration: 4 }, { pitch: 64, start: 0, duration: 4 }, { pitch: 84, start: 8, duration: 2 }])
+  pattern = setNotes(pattern, 'bass', [{ pitch: 36, start: 0, duration: 8 }])
+  return setNotes(pattern, 'synth', [])
+}
+
+function renderEditor(initial = layered()) {
+  const saved = { pattern: initial }
+  const preview = vi.fn()
+  function Editor() {
+    const [pattern, setPattern] = useState(initial)
+    return <PianoRoll pattern={pattern} locked={false} activeStep={null} onPreview={preview}
+      onChange={next => { saved.pattern = next; setPattern(next) }} />
+  }
+  render(<Editor />)
+  return { saved, preview }
+}
+const card = (name: RegExp) => screen.getByRole<HTMLInputElement>('radio', { name })
+const octaveSegment = (octave: number) => screen.getByRole<HTMLInputElement>('radio', { name: new RegExp(`^Octave ${octave},`) })
+const octaveSelect = () => screen.getByLabelText<HTMLSelectElement>('Octave')
+const editing = () => document.querySelector('.editing-label')!.textContent
+
+it('shows the notes and octaves of every instrument and updates them after an edit', () => {
+  renderEditor()
+  expect(card(/^Piano/).getAttribute('aria-label')).toBe('Piano, 3 notes in 2 octaves')
+  expect(card(/^Bass/).getAttribute('aria-label')).toBe('Bass, 1 note in 1 octave')
+  expect(card(/^Synth/).getAttribute('aria-label')).toBe('Synth, No notes yet')
+  expect(card(/^Piano/).checked).toBe(true)
+  expect(editing()).toBe('Editing Piano | Octave 4')
+  expect(screen.getByText('All tracks play together')).toBeTruthy()
+
+  fireEvent.click(screen.getByLabelText('D4, step 5'))
+  expect(card(/^Piano/).getAttribute('aria-label')).toBe('Piano, 4 notes in 2 octaves')
+  fireEvent.click(octaveSegment(6))
+  fireEvent.click(screen.getByLabelText('C6, step 9'))
+  expect(card(/^Piano/).getAttribute('aria-label')).toBe('Piano, 3 notes in 1 octave')
+})
+
+it('keeps every note when the instrument or octave view changes', () => {
+  const { saved } = renderEditor()
+  const before = structuredClone(saved.pattern)
+  fireEvent.click(card(/^Bass/))
+  expect(editing()).toBe('Editing Bass | Octave 2')
+  expect(screen.getByLabelText('C2, step 1').getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(octaveSegment(5))
+  fireEvent.click(card(/^Piano/))
+  fireEvent.click(screen.getByRole('button', { name: 'Octave up' }))
+  expect(saved.pattern).toEqual(before)
+
+  // An edit in one view leaves the other instruments and octaves alone.
+  fireEvent.click(screen.getByLabelText('G5, step 3'))
+  const notes = (name: string) => saved.pattern.tracks.find(track => track.instrument === name)!.notes
+  expect(notes('piano')).toHaveLength(4)
+  expect(notes('bass')).toEqual([{ pitch: 36, start: 0, duration: 8 }])
+  // Each instrument returns to the octave it was left in.
+  fireEvent.click(card(/^Bass/))
+  expect(editing()).toBe('Editing Bass | Octave 5')
+})
+
+it('keeps the dropdown, arrows and segments on the same octave and marks octaves with notes', () => {
+  renderEditor()
+  fireEvent.click(screen.getByRole('button', { name: 'Octave up' }))
+  expect(octaveSelect().value).toBe('5')
+  expect(octaveSegment(5).checked).toBe(true)
+  fireEvent.change(octaveSelect(), { target: { value: '2' } })
+  expect(octaveSegment(2).checked).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Octave down' }))
+  expect(octaveSelect().value).toBe('1')
+  expect(editing()).toBe('Editing Piano | Octave 1')
+  expect(octaveSegment(4).getAttribute('aria-label')).toBe('Octave 4, 2 Piano notes')
+  expect(octaveSegment(6).getAttribute('aria-label')).toBe('Octave 6, 1 Piano note')
+  expect(octaveSegment(5).getAttribute('aria-label')).toBe('Octave 5, empty')
+  fireEvent.click(card(/^Bass/))
+  expect(octaveSegment(4).getAttribute('aria-label')).toBe('Octave 4, empty')
+  expect(octaveSegment(2).getAttribute('aria-label')).toBe('Octave 2, 1 Bass note')
+})
+
+it('stops at the MIDI limits and shows the short top octave', () => {
+  renderEditor()
+  fireEvent.change(octaveSelect(), { target: { value: '9' } })
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Octave up' }).disabled).toBe(true)
+  const keys = () => screen.getAllByRole('button', { name: /^Play / }).map(key => key.getAttribute('aria-label'))
+  expect(keys()).toHaveLength(8)
+  expect(keys()[0]).toBe('Play G9')
+  fireEvent.click(octaveSegment(-1))
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Octave down' }).disabled).toBe(true)
+  expect(keys()).toHaveLength(12)
+  expect(keys().at(-1)).toBe('Play C-1')
+})
+
+it('previews a piano key with the selected instrument without adding a note', () => {
+  const { saved, preview } = renderEditor()
+  const before = saved.pattern
+  fireEvent.click(screen.getByRole('button', { name: 'Play F♯4' }))
+  fireEvent.click(card(/^Bass/))
+  fireEvent.click(screen.getByRole('button', { name: 'Play C2' }))
+  expect(preview.mock.calls).toEqual([['piano', 66], ['bass', 36]])
+  expect(saved.pattern).toBe(before)
+})
+
+it('lines up one key with each pitch row and keeps the scale and note length controls', () => {
+  const { saved } = renderEditor()
+  document.querySelectorAll('.piano-roll tbody tr').forEach(row => {
+    const pitch = row.querySelector('.piano-key')!.textContent
+    expect(row.querySelector('td button')!.getAttribute('aria-label')).toBe(`${pitch}, step 1`)
+  })
+  fireEvent.change(screen.getByLabelText('Scale'), { target: { value: 'major' } })
+  expect(screen.getByLabelText<HTMLButtonElement>('C♯4, step 1').disabled).toBe(true)
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Play C♯4' }).disabled).toBe(false)
+  fireEvent.change(screen.getByLabelText('New note length'), { target: { value: '6' } })
+  fireEvent.click(screen.getByLabelText('F4, step 14'))
+  expect(saved.pattern.tracks.find(track => track.instrument === 'piano')!.notes)
+    .toContainEqual({ pitch: 65, start: 13, duration: 3 })
 })

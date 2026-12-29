@@ -2,11 +2,12 @@ import { useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
 import { defaultPitch, INSTRUMENTS, isMelodic, MAX_NOTES, setNotes, upgradePattern } from './pattern'
 import type { Instrument, MusicalNote, MusicalPattern } from './pattern'
+import OctaveRail from './OctaveRail'
+import { isBlackKey, NOTE_NAMES, octaveOf, octavePitches, OCTAVES, pitchName } from './pitch'
 import './piano-roll.css'
+import TrackCards from './TrackCards'
 import { useGridStroke } from './useGridStroke'
 
-const noteNames = ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B']
-const name = (pitch: number) => noteNames[pitch % 12] + (Math.floor(pitch / 12) - 1)
 const steps = Array.from({length:16}, (_, i) => i)
 
 interface NoteDrag {
@@ -31,7 +32,8 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
   onPreview: (instrument: Instrument, pitch: number) => void
 }) {
   const [instrument, selectInstrument] = useState<Instrument>('piano')
-  const [octave, setOctave] = useState(4)
+  // Each instrument keeps its own octave, so switching back returns to the same place.
+  const [octaves, setOctaves] = useState<Partial<Record<Instrument, number>>>({})
   const [scale, setScale] = useState('chromatic')
   const [root, setRoot] = useState(0)
   const [duration, setDuration] = useState(1)
@@ -42,7 +44,8 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
   const tracks = upgradePattern(pattern).tracks.filter(track => isMelodic(track.instrument))
   const track = tracks.find(track => track.instrument === instrument) ?? tracks[0]
   const notes = track?.notes ?? []
-  const pitches = Array.from({length:12}, (_, i) => (octave + 1) * 12 + 11 - i).filter(pitch => pitch <= 127)
+  const octave = track ? octaves[track.instrument] ?? octaveOf(defaultPitch(track.instrument)) : 4
+  const pitches = octavePitches(octave)
   const allowed = (pitch: number) => scale === 'chromatic' ||
     (scale === 'major' ? [0,2,4,5,7,9,11] : [0,2,3,5,7,8,10]).includes((pitch - root + 12) % 12)
   const gridStroke = useGridStroke((cells, active) => {
@@ -76,6 +79,9 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
   if (!track) return null
 
   const current = selected && notes.find(note => note.pitch === selected.pitch && note.start === selected.start)
+  function changeOctave(next: number) {
+    setOctaves(saved => ({ ...saved, [track.instrument]: next }))
+  }
   function updateLength(length: number) {
     if (!current || locked) return
     onChange(setNotes(pattern, track.instrument, notes.map(note => note === current ? {...note, duration:length} : note)))
@@ -165,26 +171,29 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
     setDragTarget(null)
   }
 
-  return <section className="piano-roll" aria-label="Piano roll">
-    <h2>Piano roll</h2>
+  return <section className="piano-roll" aria-label="Piano roll" data-instrument={track.instrument}>
+    <div className="piano-roll-heading">
+      <h2>Piano roll</h2>
+      <p className="editing-label">Editing <strong>{INSTRUMENTS[track.instrument]}</strong> | Octave {octave}</p>
+      {tracks.length > 1 && <span className="tracks-together">All tracks play together</span>}
+    </div>
+    <TrackCards tracks={tracks} selected={track.instrument} activeStep={activeStep}
+      onSelect={next => { selectInstrument(next); selectNote(null) }} />
     <div className="transport">
-      <label>Melodic instrument <select value={track.instrument} onChange={event => {
-        const next = event.target.value as Instrument
-        selectInstrument(next); setOctave(Math.floor(defaultPitch(next) / 12) - 1); selectNote(null)
-      }}>{tracks.map(t => <option value={t.instrument} key={t.instrument}>{INSTRUMENTS[t.instrument]}</option>)}</select></label>
-      <label>Octave <select value={octave} onChange={event => setOctave(Number(event.target.value))}>
-        {Array.from({length:11}, (_, i) => i - 1).map(o => <option key={o}>{o}</option>)}
+      <label>Octave <select value={octave} onChange={event => changeOctave(Number(event.target.value))}>
+        {OCTAVES.map(o => <option key={o} value={o}>{o}</option>)}
       </select></label>
       <label>Scale <select value={scale} onChange={event => setScale(event.target.value)}>
         <option value="chromatic">All notes</option><option value="major">Major</option><option value="minor">Natural minor</option>
       </select></label>
       {scale !== 'chromatic' && <label>Root <select value={root} onChange={event => setRoot(Number(event.target.value))}>
-        {noteNames.map((n,i) => <option key={n} value={i}>{n}</option>)}
+        {NOTE_NAMES.map((n,i) => <option key={n} value={i}>{n}</option>)}
       </select></label>}
       <label>New note length <select value={duration} disabled={locked} onChange={event => setDuration(Number(event.target.value))}>
         {[1,2,3,4,6,8,12,16].map(d => <option value={d} key={d}>{d} steps</option>)}
       </select></label>
     </div>
+    <div className="piano-roll-stage">
     <div className="grid-scroll" tabIndex={0} role="region" aria-label="Pitched note grid"
       onPointerDown={gridStroke.onPointerDown}
       onPointerDownCapture={() => { suppressClick.current = false }}
@@ -207,14 +216,16 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
         }
       }}>
       <table className="beat-grid"><caption>Click a square to add a note and click a note to remove it. Drag a note to move it, or drag an edge to resize it. Swipe empty squares to add several notes, or Shift-drag from a note to erase several.</caption>
-        <thead><tr><th scope="col">Pitch</th>{steps.map(step => <th scope="col" key={step} className={activeStep === step ? 'current-step' : ''}>{step+1}</th>)}</tr></thead>
-        <tbody>{pitches.map(pitch => <tr key={pitch}><th scope="row" className={name(pitch).includes('♯') ? 'sharp-key' : undefined}>{name(pitch)}</th>{steps.map(start => {
+        <thead><tr><th scope="col">Key</th>{steps.map(step => <th scope="col" key={step} className={activeStep === step ? 'current-step' : ''}>{step+1}</th>)}</tr></thead>
+        <tbody>{pitches.map(pitch => <tr key={pitch}><th scope="row"><button type="button" aria-label={`Play ${pitchName(pitch)}`}
+          className={`piano-key ${isBlackKey(pitch) ? 'is-black' : ''} ${activeStep !== null && notes.some(n => n.pitch === pitch && n.start <= activeStep && activeStep < n.start + n.duration) ? 'is-sounding' : ''}`}
+          onClick={() => onPreview(track.instrument, pitch)}><span>{pitchName(pitch)}</span></button></th>{steps.map(start => {
           const note = notes.find(n => n.pitch === pitch && n.start === start)
           const sustained = notes.findLast(n => n.pitch === pitch && n.start < start && n.start+n.duration > start)
           const segment = note ?? sustained
           const target = dragTarget?.pitch === pitch && start >= dragTarget.start && start < dragTarget.start + dragTarget.duration
           return <td key={start} className={activeStep === start ? 'current-step' : undefined}><button type="button" className={`step ${note ? 'active' : sustained ? 'sustain' : ''} ${start % 4 === 0 ? 'beat-start' : ''} ${target ? 'note-drag-target' : ''}`}
-            aria-label={`${name(pitch)}, step ${start+1}`} aria-pressed={!!note} disabled={locked || (!segment && !allowed(pitch))}
+            aria-label={`${pitchName(pitch)}, step ${start+1}`} aria-pressed={!!note} disabled={locked || (!segment && !allowed(pitch))}
             data-grid-row={pitch} data-grid-step={start}
             onPointerDown={segment ? event => startDrag(event, segment) : undefined}
             // Lets keyboard players change the length of an existing note.
@@ -237,8 +248,10 @@ export default function PianoRoll({pattern, locked, activeStep, onChange, onPrev
         })}</tr>)}</tbody>
       </table>
     </div>
+    <OctaveRail instrument={track.instrument} notes={notes} octave={octave} onChange={changeOctave} />
+    </div>
     {current && <div className="transport">
-      <span>{name(current.pitch)} at step {current.start+1}</span>
+      <span>{pitchName(current.pitch)} at step {current.start+1}</span>
       <label>Selected note length <select value={current.duration} disabled={locked} onChange={event => updateLength(Number(event.target.value))}>
         {Array.from({length:16-current.start},(_,i)=>i+1).map(d => <option key={d} value={d}>{d} steps</option>)}
       </select></label>

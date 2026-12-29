@@ -1,7 +1,8 @@
 import { memo } from 'react'
 import type { CSSProperties, Ref } from 'react'
 import { STEP_COUNT } from '../../sequencer/pattern'
-import { describeScore, isBlackKey, pitchName } from './score'
+import { isBlackKey, pitchName } from '../../sequencer/pitch'
+import { describeScore } from './score'
 import type { ScoreNote, ScoreRow } from './score'
 
 const STATE_LABEL = { kept: '', added: 'new', removed: 'removed', resized: 'length changed' }

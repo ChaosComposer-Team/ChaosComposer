@@ -1,4 +1,5 @@
 import { INSTRUMENTS, isMelodic, upgradePattern } from '../../sequencer/pattern'
+import { pitchName } from '../../sequencer/pitch'
 import type { Instrument } from '../../sequencer/pattern'
 import type { ChainStory, MusicVersion } from '../endgameTypes'
 
@@ -8,10 +9,6 @@ export type ScoreNote = {
   state: NoteState; previousDuration?: number; origin?: number
 }
 export type ScoreRow = { instrument: Instrument; name: string; melodic: boolean; notes: ScoreNote[]; low: number; high: number }
-
-const NOTE_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B']
-export const pitchName = (pitch: number) => NOTE_NAMES[pitch % 12] + (Math.floor(pitch / 12) - 1)
-export const isBlackKey = (pitch: number) => NOTE_NAMES[pitch % 12].length > 1
 
 // The server uses the same identity: saved notes have no IDs.
 const keyOf = (instrument: string, pitch: number | null, start: number) => `${instrument}:${pitch ?? 'hit'}:${start}`

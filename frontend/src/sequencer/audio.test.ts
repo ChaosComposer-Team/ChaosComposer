@@ -283,3 +283,20 @@ it('schedules pitched chords with individual frequencies and lengths', async () 
     expect(sources[1].stop).toHaveBeenCalledWith(0.28)
   } finally { player.dispose(); vi.useRealTimers(); vi.unstubAllGlobals() }
 })
+
+it('plays every melodic instrument and octave together, whichever one is being edited', async () => {
+  vi.stubGlobal('AudioContext', FakeContext)
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false })))
+  vi.useFakeTimers()
+  vi.setSystemTime(0)
+  const player = new SequencerPlayer(() => {}, () => {})
+  try {
+    let pattern = setNotes(createPattern(), 'bass', [{ pitch: 33, start: 0, duration: 4 }])
+    pattern = setNotes(pattern, 'synth', [{ pitch: 69, start: 0, duration: 4 }])
+    pattern = setNotes(pattern, 'piano', [{ pitch: 57, start: 0, duration: 4 }, { pitch: 93, start: 0, duration: 4 }])
+    await player.start(pattern)
+    const pitches = FakeContext.latest.sources.map(source => source.frequency.setValueAtTime.mock.calls[0])
+    // The piano voice adds one quieter octave above each note.
+    expect(pitches).toEqual([[55, 0.03], [440, 0.03], [220, 0.03], [440, 0.03], [1760, 0.03], [3520, 0.03]])
+  } finally { player.dispose(); vi.useRealTimers(); vi.unstubAllGlobals() }
+})
