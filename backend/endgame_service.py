@@ -10,7 +10,7 @@ from pydantic import Field, ValidationError
 from models import APIModel, Identifier, PromptText
 from evolution_service import evolution_status, project_reveal, project_story, project_versions, schedule_musical_evolution
 from game.ending import (
-    AWARD_SLIDE_SECONDS, AWARD_SLIDES, ENDGAME_PHASES, active_chain_id, active_reveal, advance_reveal, favourite_targets,
+    AWARD_SLIDE_SECONDS, ENDGAME_PHASES, MAX_AWARD_SLIDES, active_chain_id, active_reveal, advance_reveal, award_slides, favourite_targets,
     guessers, progress_ending, set_awards_show, voting_progress,
 )
 from game.pause import game_clock
@@ -23,6 +23,7 @@ from gameplay_service import (
 )
 from pattern_store import ConflictError, CosmosStoreError, NotFoundError, json_error
 from endgame_ai import calculate_master_guesser, project_chain_evaluation, match_id
+from prompt_match_service import project_prompt_matching, schedule_prompt_matching
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +34,7 @@ class EndgameCommand(APIModel):
     target_player_id: Identifier | None = None
     rating: int | None = Field(default=None, strict=True, ge=1, le=5)
     reveal_index: int | None = Field(default=None, strict=True, ge=0, le=20)
-    slide: int | None = Field(default=None, strict=True, ge=0, le=AWARD_SLIDES)
+    slide: int | None = Field(default=None, strict=True, ge=0, le=MAX_AWARD_SLIDES)
     auto: bool | None = Field(default=None, strict=True)
 
 
@@ -86,6 +87,18 @@ def public_chain(game, chain_repo, cid, *, reveal=False, show_known_prompt=False
     return result
 
 
+class _ReadOnce:
+    """The results use each chain document twice. Read it once for each response."""
+
+    def __init__(self, repo):
+        self._repo, self._chains = repo, {}
+
+    def get_chain(self, room_id, chain_id):
+        if chain_id not in self._chains:
+            self._chains[chain_id] = self._repo.get_chain(room_id, chain_id)
+        return self._chains[chain_id]
+
+
 def project_ending(room_doc, game, chain_repo, player_id, *, now=None):
     """Explicit allowlist: never serialize private room/endgame documents."""
     now = game_clock(game, now or datetime.now(timezone.utc))
@@ -99,10 +112,14 @@ def project_ending(room_doc, game, chain_repo, player_id, *, now=None):
               "ended_early": ended_early,
               "abandon_reason": abandon_reason}
     if game.phase == GamePhase.FINISHED:
+        chain_repo = _ReadOnce(chain_repo)
         result["results"] = {
             **game.endgame.get("results", {"best_tracks": [], "fan_favourites": []}),
             "ai_evaluation": None if ended_early and not game.endgame.get("chain_order") else calculate_master_guesser(game),
         }
+        matching = project_prompt_matching(game, chain_repo, now)
+        if matching:
+            result["results"]["prompt_matching"] = matching
         chains = []
         for cid in game.endgame.get("chain_order", []):
             try:
@@ -112,7 +129,9 @@ def project_ending(room_doc, game, chain_repo, player_id, *, now=None):
                     raise
         result["chains"] = chains
         if game.endgame.get("show"):
-            result["awards_show"] = {**game.endgame["show"], "slides": AWARD_SLIDES, "seconds": AWARD_SLIDE_SECONDS}
+            result["awards_show"] = {
+                **game.endgame["show"], "slides": award_slides(game), "seconds": AWARD_SLIDE_SECONDS,
+            }
         return result
     cid = active_chain_id(game)
     track = game.endgame["tracks"][cid]
@@ -209,6 +228,8 @@ def execute_endgame(req, session_code, signalr_out, room_repo, chain_repo, actio
                 elif action == "awards":
                     if game.phase != GamePhase.FINISHED:
                         return json_error("conflict", "The awards have not started.", 409)
+                    if command.slide > award_slides(game):
+                        return json_error("invalid_request", "This game has fewer awards.", 422)
                     show = game.endgame.get("show")
                     # A repeated click must not restart the time of the current slide.
                     if not show or (show["slide"], show["auto"]) != (command.slide, command.auto):
@@ -249,6 +270,12 @@ def execute_endgame(req, session_code, signalr_out, room_repo, chain_repo, actio
                          game = room_doc_to_game_state(room_doc)
                  except Exception as exc:
                      logger.warning("Musical evolution scheduling deferred (%s).", type(exc).__name__)
+                 try:
+                     if schedule_prompt_matching(ai_job_service, session_code, room_repo, chain_repo, now=now):
+                         room_doc = room_repo.get_room(session_code) or room_doc
+                         game = room_doc_to_game_state(room_doc)
+                 except Exception as exc:
+                     logger.warning("Prompt matching scheduling deferred (%s).", type(exc).__name__)
                  try:
                      scheduled = ai_job_service.schedule_closed_chain_evaluations(
                          session_code, room_repo, now=now, signalr_out=signalr_out
