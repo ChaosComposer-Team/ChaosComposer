@@ -104,6 +104,13 @@ export class LobbyApi {
     )
   }
 
+  setPromptMatching(session: PlayerSession, enabled: boolean): Promise<LobbyState> {
+    return this.request<LobbyState>(
+      'PUT', `/sessions/${normaliseRoomCode(session.session_code)}/settings`,
+      { token: session.player_token, body: { prompt_matching: enabled } },
+    )
+  }
+
   async startGame(
     session: PlayerSession,
     expectedStateVersion: number,

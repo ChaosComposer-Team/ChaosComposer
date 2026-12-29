@@ -27,7 +27,7 @@ type LobbyRoomProps = {
   chatBridge?: ChatBridge
 }
 
-type Action = 'refresh' | 'ready' | 'leave' | 'start' | 'kick' | null
+type Action = 'refresh' | 'ready' | 'leave' | 'start' | 'kick' | 'settings' | null
 type SyncState = 'connecting' | 'connected' | 'reconnecting' | 'expired'
 
 function messageFrom(error: unknown): string {
@@ -36,6 +36,23 @@ function messageFrom(error: unknown): string {
 
 function isInvalidSession(error: unknown): boolean {
   return error instanceof LobbyApiError && (error.status === 401 || error.status === 404)
+}
+
+/** Everyone sees the setting. Only the host gets a switch. */
+function MatchingSetting({ enabled, busy, onToggle }: { enabled: boolean; busy?: boolean; onToggle?: () => void }) {
+  const state = enabled ? 'On' : 'Off'
+  return <div className="arcade-lobby-field">
+    <div className="arcade-lobby-setting">
+      <span id="arcade-matching-label">Musical Chain Prompt Matching</span>
+      {onToggle
+        ? <button type="button" role="switch" className="arcade-switch" aria-checked={enabled} aria-labelledby="arcade-matching-label"
+          aria-describedby="arcade-matching-hint" disabled={busy} onClick={onToggle}><i aria-hidden="true" />{state}</button>
+        : <strong className={enabled ? 'is-on' : ''}>{state}</strong>}
+    </div>
+    <p id="arcade-matching-hint" className="arcade-lobby-start-hint">
+      AI evaluates how closely the final musical chain matches its original prompt. Song recognition is not supported.
+    </p>
+  </div>
 }
 
 export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true, chatBridge }: LobbyRoomProps) {
@@ -173,6 +190,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
 
   const me = room?.players.find((player) => player.player_id === session.player_id)
   const isLobby = room?.status === 'lobby'
+  const promptMatching = room?.prompt_matching ?? true
   const players = room?.players ?? []
   const capacity = room?.max_players ?? 6
   const slots = Array.from({ length: capacity }, (_, index) => players[index] ?? null)
@@ -228,6 +246,21 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
     setError('')
     try {
       updateRoom(await api.setReady(session, !me.is_ready))
+    } catch (cause) {
+      handleRequestError(cause)
+    } finally {
+      finishMutation()
+      setAction(null)
+    }
+  }
+
+  async function togglePromptMatching() {
+    if (!isLobby || !me?.is_host || loading || action || mutationInFlight.current || invalidSessionRef.current) return
+    mutationInFlight.current = true
+    setAction('settings')
+    setError('')
+    try {
+      updateRoom(await api.setPromptMatching(session, !promptMatching))
     } catch (cause) {
       handleRequestError(cause)
     } finally {
@@ -459,6 +492,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
                           Every player composes at this length for the whole game.
                         </p>
                       </div>
+                      <MatchingSetting enabled={promptMatching} busy={!!action && action !== 'settings'} onToggle={() => void togglePromptMatching()} />
                       <button
                         type="button"
                         className="arcade-lobby-start-button"
@@ -471,6 +505,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
                       {!allReady && <p className="arcade-lobby-start-hint">3–6 players must be ready to start.</p>}
                     </div>
                   )}
+                  {me && !me.is_host && <div className="arcade-lobby-start-area"><MatchingSetting enabled={promptMatching} /></div>}
                   <div className="arcade-lobby-divider" />
                   <div className="arcade-lobby-bottom-actions">
                     <button type="button" className="arcade-secondary" onClick={() => void refresh()} disabled={!!action}>

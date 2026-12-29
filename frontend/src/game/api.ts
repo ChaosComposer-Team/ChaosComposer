@@ -20,6 +20,8 @@ export interface SessionState {
   challenge_theme?: string | null
   /** Length of every composition in this game. Missing in rooms from before this setting: 1. */
   bars?: number
+  /** AI prompt matching. The host can turn it off in the lobby. Missing in older rooms: on. */
+  prompt_matching?: boolean
   round_deadline: string | null
   round_started_at?: string | null
   /** Set while the host holds the timer. */

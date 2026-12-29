@@ -439,7 +439,9 @@ def test_no_stage_before_the_results_shows_an_evaluation():
     played.work()
     while played.phase != "finished":
         for pid in ("p1", "p2", "p3", "p4"):
-            text = json.dumps(played.call(pid)[1])
+            state = played.call(pid)[1]
+            assert state["room"].pop("prompt_matching") is True  # The lobby setting is public, the evaluations are not.
+            text = json.dumps(state)
             assert "prompt_matching" not in text and "keeps its cool" not in text and "music_shows" not in text
         played.next_phase()
     assert "keeps its cool" in json.dumps(played.call()[1])
@@ -538,3 +540,27 @@ def test_the_show_has_one_more_slide_only_with_prompt_matching():
     state = old.call()[1]
     assert state["awards_show"]["slides"] == 4 and "prompt_matching" not in state["results"]
     assert old.call("p1", "awards", slide=5, auto=False)[0] == 422
+
+
+def test_a_game_with_prompt_matching_off_asks_nothing_and_shows_nothing():
+    on, off = game(), game()
+    room = off.room
+    room["state"]["prompt_matching"] = False
+    off.rooms.save_room(room)
+    for played in (on, off):
+        played.next_phase()
+        for pid in ("p1", "p2", "p3", "p4"):
+            played.call(pid)
+        played.work()
+        finish(played)
+        played.call()
+        played.work()
+    assert match_jobs(off) == [] and off.ai.calls == [] and len(match_jobs(on)) == 4
+    assert "prompt_matching" not in off.room["endgame"] and not any("prompt_matching" in off.chains.get_chain(off.code, chain) for chain in off.room["chain_ids"])
+    kinds = {name: {doc["job_type"] for doc in played.jobs.docs.values()} for name, played in (("on", on), ("off", off))}
+    assert kinds["off"] == kinds["on"] - {JOB_TYPE_PROMPT_MATCHING} and "musical_evolution" in kinds["off"]
+    mine, theirs = off.call()[1], on.call()[1]
+    assert mine["room"]["prompt_matching"] is False and mine["awards_show"]["slides"] == 4 and theirs["awards_show"]["slides"] == 5
+    assert set(theirs["results"]) - set(mine["results"]) == {"prompt_matching"}
+    assert {key: theirs["results"][key] for key in mine["results"]} == mine["results"]
+    assert off.call("p1", "awards", slide=4, auto=False)[0] == 200 and off.call("p1", "awards", slide=5, auto=False)[0] == 422

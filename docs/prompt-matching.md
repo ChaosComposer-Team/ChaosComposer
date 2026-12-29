@@ -7,6 +7,20 @@ change guess scores, votes, ratings or the other awards.
 It is not the same as Master Guesser, which compares guesses with prompts as text.
 Prompt matching compares the music with the prompt.
 
+## Turning it off
+
+The host can switch **Musical Chain Prompt Matching** off in the lobby. It is on by default.
+
+- `PUT /api/sessions/{code}/settings` with `{"prompt_matching": false}` saves it in the
+  room. Only the host can call it, and only in the lobby. After the start it returns 409.
+- The change raises the room version and sends the usual `roomChanged` message, so every
+  player sees it. A start that was sent with the old setting is refused.
+- When it is off, `schedule_prompt_matching` returns before it queues anything. The API then
+  leaves the evaluations out and counts four award slides instead of five, so the page has
+  nothing to show or wait for.
+- Musical evolution, Master Guesser, votes, ratings and the other awards do not depend on it.
+- "Play again" keeps the setting. Rooms from before it count as on.
+
 ## What players see
 
 - **Awards show:** one more slide between Master Guesser and Best Track, with the
@@ -18,8 +32,8 @@ Prompt matching compares the music with the prompt.
 - The page says that this is an AI estimate from the written notes, and that the AI
   did not listen to the music.
 
-A game without this data, such as one that started before the feature, keeps the
-earlier four-slide show.
+A game without this data, because the host turned it off or it started before the
+feature, keeps the earlier four-slide show.
 
 ## How it works
 
@@ -181,6 +195,7 @@ the line-up alone (it lowered several true matches).
 
 `backend/tests/test_prompt_matching.py` covers the request for all four lengths, the
 score, every check, retries, duplicate delivery, privacy before the results, late and
-failed answers, and that the other awards do not change. The awards slide and results
+failed answers, that the other awards do not change, and a complete game with the setting
+off. `test_player_join.py` covers who can change the setting and when. The awards slide and results
 are in `frontend/src/game/Endgame.test.tsx`. They use a fake AI and prove the
 handling, not the quality of the answers.

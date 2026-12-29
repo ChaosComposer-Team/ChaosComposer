@@ -135,3 +135,52 @@ it('does not offer the length to players who are not the host', async () => {
   await screen.findByText('Your status')
   expect(screen.queryByLabelText('Composition length')).toBeNull()
 })
+
+const MATCHING = 'Musical Chain Prompt Matching'
+
+it('lets the host turn prompt matching off and on again, and is on by default', async () => {
+  state = { ...state, status: 'lobby' }
+  const sent: unknown[] = []
+  fetchMock.mockImplementation(async (url, init) => {
+    if (String(url).endsWith('/settings')) {
+      expect(init?.method).toBe('PUT')
+      sent.push(JSON.parse(String(init?.body)))
+      state = { ...state, state_version: state.state_version + 1, ...sent.at(-1) as object }
+    }
+    return new Response(JSON.stringify(state))
+  })
+  render(<LobbyRoom session={session} onExit={vi.fn()} onOpenEditor={vi.fn()} />)
+  const toggle = await screen.findByRole('switch', { name: MATCHING })
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+  expect(screen.getByText('AI evaluates how closely the final musical chain matches its original prompt. Song recognition is not supported.')).toBeTruthy()
+  fireEvent.click(toggle)
+  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'))
+  fireEvent.click(toggle)
+  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'))
+  expect(sent).toEqual([{ prompt_matching: false }, { prompt_matching: true }])
+})
+
+it('keeps the saved setting when the change fails', async () => {
+  state = { ...state, status: 'lobby' }
+  fetchMock.mockImplementation(async url => String(url).endsWith('/settings')
+    ? new Response(JSON.stringify({ detail: 'Room storage is unavailable.' }), { status: 503 }) : new Response(JSON.stringify(state)))
+  render(<LobbyRoom session={session} onExit={vi.fn()} onOpenEditor={vi.fn()} />)
+  const toggle = await screen.findByRole('switch', { name: MATCHING })
+  fireEvent.click(toggle)
+  expect((await screen.findByRole('alert')).textContent).toBe('Room storage is unavailable.')
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+})
+
+it('shows the setting live to other players without a switch, and nothing once the game starts', async () => {
+  state = { ...state, status: 'lobby' }
+  render(<LobbyRoom session={{ ...session, player_id: 'p2' }} onExit={vi.fn()} onOpenEditor={vi.fn()} />)
+  const label = await screen.findByText(MATCHING)
+  expect(screen.queryByRole('switch')).toBeNull()
+  expect(label.parentElement?.textContent).toBe(`${MATCHING}On`)
+  state = { ...state, state_version: 4, prompt_matching: false }
+  await act(async () => { realtime.online(true); realtime.callback() })
+  expect(screen.getByText(MATCHING).parentElement?.textContent).toBe(`${MATCHING}Off`)
+  state = { ...state, state_version: 5, status: 'prompt_submission' }
+  await act(async () => realtime.callback())
+  expect(screen.queryByText(MATCHING)).toBeNull()
+})

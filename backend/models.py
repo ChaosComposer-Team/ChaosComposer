@@ -5,7 +5,7 @@ Pattern format and instrument identifiers must be agreed with the sequencer owne
 """
 from enum import Enum
 from typing import Annotated, Literal, Union
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator, model_validator, TypeAdapter
 from datetime import datetime
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=24)]
@@ -81,6 +81,7 @@ class SessionState(APIModel):
     game_mode: GameMode = GameMode.player_created
     challenge_theme: str | None = None
     bars: int = Field(default=MIN_BARS, ge=MIN_BARS, le=MAX_BARS, description="Length of every composition in this game. One bar has 16 steps.")
+    prompt_matching: bool = Field(default=True, description="Whether AI rates how well each final chain fits its prompt. The host can change it in the lobby.")
     current_round: int = Field(ge=0, description="0 before composing; composing rounds are numbered 1..total_rounds.")
     total_rounds: int = Field(ge=0, description="0 before start; relay_circles * player_count after start.")
     players: list[PlayerInfo]
@@ -104,6 +105,9 @@ class SessionStatus(APIModel):
 
 class ReadyRequest(APIModel):
     is_ready: bool
+
+class LobbySettingsRequest(APIModel):
+    prompt_matching: StrictBool
 
 class StartGameRequest(APIModel):
     expected_state_version: int = Field(ge=0)

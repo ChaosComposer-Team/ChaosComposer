@@ -42,6 +42,8 @@ def schedule_prompt_matching(
     if room_doc is None:
         return 0
     game = room_doc_to_game_state(room_doc)
+    if not game.prompt_matching:
+        return 0  # The host turned it off. Without a request, the results and the awards leave it out too.
     if game.phase not in ENDGAME_PHASES or not game.endgame.get("chain_order") or game.endgame.get("prompt_matching"):
         return 0
     if game.phase == GamePhase.LISTENING and not game.endgame.get("chain_index"):

@@ -252,6 +252,7 @@ def room_doc_to_game_state(room_doc: dict[str, Any]) -> GameState:
         game_mode=str(state_block.get("game_mode", room_doc.get("game_mode", "player_created"))),
         challenge_theme=state_block.get("challenge_theme", room_doc.get("challenge_theme")),
         bars=int(state_block.get("bars", room_doc.get("bars", 1))),  # Older rooms are always one bar.
+        prompt_matching=bool(state_block.get("prompt_matching", True)),
         player_order=raw_player_order,
         chain_ids=list(room_doc.get("chain_ids", [])),
         initial_assignments=dict(room_doc.get("initial_assignments", {})),
@@ -281,6 +282,7 @@ def apply_game_state_to_room_doc(room_doc: dict[str, Any], game: GameState) -> d
     state_block["game_mode"] = game.game_mode
     state_block["challenge_theme"] = game.challenge_theme
     state_block["bars"] = game.bars
+    state_block["prompt_matching"] = game.prompt_matching
     state_block["prompted_player_ids"] = sorted(game.prompt_chain_ids.keys())
     state_block["submitted_player_ids"] = sorted(game.submitted_player_ids)
     state_block["guessed_player_ids"] = guessed_player_ids(game)
@@ -336,6 +338,7 @@ def build_session_state(room_doc: dict[str, Any], game: GameState) -> SessionSta
         game_mode=GameMode(game.game_mode),
         challenge_theme=game.challenge_theme,
         bars=game.bars,
+        prompt_matching=game.prompt_matching,
         current_round=game.current_round,
         total_rounds=game.total_rounds,
         players=players,

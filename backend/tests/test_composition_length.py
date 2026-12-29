@@ -94,6 +94,26 @@ def test_one_bar_is_the_default_and_only_the_host_can_choose():
     assert again.status_code == 409 and rooms.get_room(code)["bars"] == 1
 
 
+@pytest.mark.parametrize("mode", ["player_created", "ai_secret"])
+@pytest.mark.parametrize("enabled", [True, False])
+def test_prompt_matching_setting_is_kept_for_the_game_and_the_next_one(enabled, mode):
+    code, tokens, rooms, chains = lobby_room(prompt_matching=enabled)
+    response = execute_start_game(request(tokens["p1"], {"expected_state_version": 2, "game_mode": mode}), code, FakeSignalROut(), rooms, chains)
+    assert json.loads(response.get_body())["prompt_matching"] is enabled
+    room = rooms.get_room(code)
+    assert room["state"]["prompt_matching"] is enabled
+    room["state"]["status"] = "finished"
+    game = room_doc_to_game_state(room)
+    reset_game_for_play_again(game, "p1")
+    assert game.prompt_matching is enabled
+
+
+def test_a_start_sent_before_the_setting_changed_is_refused():
+    code, tokens, rooms, chains = lobby_room(prompt_matching=False, state_version=3)
+    response = execute_start_game(request(tokens["p1"], {"expected_state_version": 2}), code, FakeSignalROut(), rooms, chains)
+    assert response.status_code == 409 and rooms.get_room(code)["state"]["status"] == "lobby"
+
+
 @pytest.mark.parametrize("bars", [0, 5, -1, 1.5, "2", True, None])
 def test_other_lengths_are_rejected(bars):
     with pytest.raises(ValidationError):

@@ -11,6 +11,7 @@ from player_http import (
     handle_get_lobby_http,
     handle_ready_http,
     handle_leave_http,
+    handle_settings_http,
 )
 import hashlib
 
@@ -23,6 +24,7 @@ from player_service import (
     LobbyError,
     join_player,
     kick_player,
+    set_prompt_matching,
 )
 
 
@@ -260,6 +262,37 @@ def test_only_host_can_kick_a_guest_before_start(room):
     with pytest.raises(LobbyError) as removed:
         leave_player(repo, "K7QX", guest.player_token)
     assert removed.value.status_code == 401
+
+
+def test_only_the_host_changes_prompt_matching_and_only_in_the_lobby(room):
+    repo = FakeRoomRepository(room)
+    host = join_player(repo, "K7QX", "Ana")
+    guest = join_player(repo, "K7QX", "Ben")
+    repo.room.state.players[0].is_host = True
+    before = repo.get_room("K7QX").state
+    assert before.prompt_matching is True
+
+    def put(token, body):
+        response = handle_settings_http(func.HttpRequest("PUT", "/", headers={"X-Player-Token": token}, body=json.dumps(body).encode()), repo, "K7QX")
+        return response.status_code, json.loads(response.get_body())
+
+    assert put(guest.player_token, {"prompt_matching": False})[0] == 403
+    assert put("wrong", {"prompt_matching": False})[0] == 401
+    for body in ({}, {"prompt_matching": "false"}, {"prompt_matching": None}, {"prompt_matching": 0}, {"prompt_matching": False, "bars": 2}):
+        assert put(host.player_token, body)[0] == 422
+    assert repo.get_room("K7QX").state == before
+
+    repo.fail_next = True  # Someone else changed the room at the same moment.
+    status, state = put(host.player_token, {"prompt_matching": False})
+    assert status == 200 and state["prompt_matching"] is False and state["state_version"] == before.state_version + 1
+    assert [player["is_ready"] for player in state["players"]] == [player.is_ready for player in before.players]
+    seen = handle_get_lobby_http(func.HttpRequest("GET", "/", headers={"X-Player-Token": guest.player_token}, body=b""), repo, "K7QX")
+    assert json.loads(seen.get_body())["prompt_matching"] is False
+    assert put(host.player_token, {"prompt_matching": False})[1]["state_version"] == state["state_version"]  # A repeat changes nothing.
+
+    repo.room.state.status = GameStatus.composing
+    assert put(host.player_token, {"prompt_matching": True})[0] == 409
+    assert repo.get_room("K7QX").state.prompt_matching is False
 
 
 def test_non_host_can_leave(room):

@@ -13,7 +13,7 @@ from azure_functions_openapi.spec import get_openapi_json
 from azure_functions_openapi.swagger_ui import render_swagger_ui
 from models import (
     ErrorResponse, CreateSessionRequest, JoinSessionRequest, SessionCreated,
-    PlayerCredentials, SessionState, ReadyRequest, StartGameRequest,
+    PlayerCredentials, SessionState, LobbySettingsRequest, ReadyRequest, StartGameRequest,
     SubmitPromptRequest, AssignmentResponse, SubmitPatternRequest,
     AdvanceRoundRequest, RevealResponse, PauseRequest, PlayAgainRequest,
     SessionStatus, PromptSuggestionsRequest, PromptSuggestionsResponse,
@@ -30,6 +30,7 @@ from player_http import (
     handle_join_http,
     handle_get_lobby_http,
     handle_ready_http,
+    handle_settings_http,
     handle_leave_http,
     handle_kick_http,
 )
@@ -375,6 +376,24 @@ def set_ready(req: func.HttpRequest) -> func.HttpResponse:
     if response.status_code == 200 and realtime_available():
         state = json.loads(response.get_body())
         notify_room_changed(state["session_code"], "readiness_changed", state["state_version"])
+    return response
+
+
+@app.route(route='sessions/{session_code}/settings', methods=['PUT'], auth_level=func.AuthLevel.ANONYMOUS)
+@openapi(
+    summary='Change the game settings (host only)',
+    description='Turn AI prompt matching on or off for the next game. Lobby only: the setting is locked once the game starts. Every player sees it in the room state.',
+    route='/api/sessions/{session_code}/settings', method='put',
+    parameters=PLAYER_TOKEN,
+    requests=LobbySettingsRequest,
+    responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422, 503)),
+    tags=['players'],
+)
+def change_settings(req: func.HttpRequest) -> func.HttpResponse:
+    response = run_player_handler(req, handle_settings_http)
+    if response.status_code == 200 and realtime_available():
+        state = json.loads(response.get_body())
+        notify_room_changed(state["session_code"], "settings_changed", state["state_version"])
     return response
 
 

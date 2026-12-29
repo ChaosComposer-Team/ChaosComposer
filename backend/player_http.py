@@ -3,7 +3,7 @@
 import azure.functions as func
 from pydantic import ValidationError
 
-from models import JoinSessionRequest, ReadyRequest
+from models import JoinSessionRequest, LobbySettingsRequest, ReadyRequest
 from pattern_store import CosmosStoreError, json_error
 from player_service import (
     LobbyError,
@@ -13,6 +13,7 @@ from player_service import (
     kick_player,
     leave_player,
     set_player_ready,
+    set_prompt_matching,
 )
 
 
@@ -93,6 +94,15 @@ def handle_ready_http(req, repo: RoomRepository, session_code):
             body.is_ready,
         )
     )
+
+
+def handle_settings_http(req, repo: RoomRepository, session_code):
+    body = parse_body(req, LobbySettingsRequest)
+    if body is None:
+        return json_error("invalid_request", "Invalid game settings.", 422)
+    return respond(lambda: set_prompt_matching(
+        repo, session_code, req.headers.get("X-Player-Token", ""), body.prompt_matching
+    ))
 
 
 def handle_leave_http(req, repo: RoomRepository, session_code):
