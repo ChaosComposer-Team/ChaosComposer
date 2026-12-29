@@ -18,7 +18,7 @@ STAGE_SECONDS = {
 PLAYBACK_LEAD_SECONDS = 1
 # The awards show before the final results: numbers, Fan Favourite, Master Guesser, Best Track.
 AWARD_SLIDES = 4
-AWARD_SLIDE_SECONDS = 9
+AWARD_SLIDE_SECONDS = 6.5
 
 
 def enter_stage(game: GameState, phase: GamePhase, now: datetime) -> None:
@@ -216,7 +216,7 @@ def progress_ending(game: GameState, now: datetime, *, host_advance: bool = Fals
                 game.round_started_at = None
                 game.endgame["completed_at"] = now.isoformat()
                 game.endgame["results"] = calculate_results(game)
-                set_awards_show(game, 0, False, now)
+                set_awards_show(game, 0, True, now)
                 return True
     if next_phase:
         enter_stage(game, next_phase, now)
