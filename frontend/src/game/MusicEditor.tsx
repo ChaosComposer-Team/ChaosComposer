@@ -389,7 +389,6 @@ function RoundEditor({ session, apiBaseUrl, assignment, challengeTheme, secondsL
       <div hidden={intro !== 'ready'} className={showIntro && intro === 'ready' ? 'first-round-sequencer' : undefined}>
         <BeatSequencer initialPattern={pattern} bars={barCount(pattern)}
           showStarterBeat={assignment.kind === 'prompt'}
-          onUploadRecording={(blob,signal) => new GameApi(session,apiBaseUrl).uploadRecording(blob,signal)}
           onReadRecording={(id,signal) => new GameApi(session,apiBaseUrl).getRecording(assignment.chain_id,id,signal)}
           onGenerateStarter={assignment.kind === 'prompt' ? signal => new GameApi(session,apiBaseUrl).generateStarter(signal) : undefined} locked={Boolean(attempt) || accepted || timeUp}
           onPatternChange={setPattern}

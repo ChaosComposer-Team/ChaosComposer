@@ -602,14 +602,13 @@
 .studio .current-step .step { box-shadow: inset 0 -3px var(--arcade-blue); }
 .studio .current-step .step.active { box-shadow: inset 0 -3px #162a48; }
 
-.studio :is(.piano-roll, .voice-recordings, .pattern-actions) {
+.studio :is(.piano-roll, .pattern-actions) {
   margin-top: 24px;
   padding-top: 16px;
   border-top: 1px solid var(--studio-line);
 }
 
 .studio .piano-roll label { display: grid; font-size: .8125rem; }
-.studio .voice-recordings audio { max-width: 100%; }
 .studio .pattern-actions { gap: 8px; }
 .studio .feedback { min-height: 0; }
 .studio .feedback p:empty { margin: 0; }

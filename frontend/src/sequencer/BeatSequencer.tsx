@@ -4,14 +4,13 @@ import BarNavigator from './BarNavigator'
 import GridCell from './GridCell'
 import StepHeader from './StepHeader'
 import { insertPercussionPreset, PERCUSSION_PRESETS } from './presets'
-import VoiceRecorder from './VoiceRecorder'
 import PianoRoll from './PianoRoll'
 import { SequencerPlayer } from './audio'
 import { useBarView } from './useBarView'
 import { eventCell, useGridStroke } from './useGridStroke'
 import {
   barCount, barsText, createPattern, fitPattern, INSTRUMENTS, isValidTempo, MAX_TEMPO, MIN_TEMPO,
-  parsePattern, serializePattern, toggleStep, upgradePattern,
+  parsePattern, serializePattern, toggleStep,
   MAX_NOTES,
 } from './pattern'
 import type { MusicalPattern } from './pattern'
@@ -26,7 +25,6 @@ interface BeatSequencerProps {
   bars?: number
   focusOnMount?: boolean
   showStarterBeat?: boolean
-  onUploadRecording?: (blob: Blob, signal: AbortSignal) => Promise<string>
   onReadRecording?: (id: string, signal: AbortSignal) => Promise<Blob>
   onGenerateStarter?: (signal: AbortSignal) => Promise<MusicalPattern>
   locked?: boolean
@@ -37,7 +35,7 @@ interface BeatSequencerProps {
 }
 
 export default function BeatSequencer({
-  initialPattern, bars, onGenerateStarter, onUploadRecording, onReadRecording, locked = false, onPatternChange, onSubmit,
+  initialPattern, bars, onGenerateStarter, onReadRecording, locked = false, onPatternChange, onSubmit,
   focusOnMount = false, showStarterBeat = false, submitDisabled = false, submitLabel = 'Submit pattern',
 }: BeatSequencerProps) {
   const [pattern, setPattern] = useState(() => initialPattern ?? createPattern(bars))
@@ -397,13 +395,6 @@ export default function BeatSequencer({
         onChange={updatePattern} onPreview={(instrument,pitch) => {
           void playerRef.current?.preview(instrument,pitch).catch(() => setError('The note preview could not play.'))
         }} />
-      {onUploadRecording && <VoiceRecorder ids={pattern.recordings ?? []} locked={locked || importing}
-        upload={onUploadRecording} onAdd={id => {
-          const current = patternRef.current
-          if ((current.recordings?.length ?? 0) < 4)
-            updatePattern({...upgradePattern(current), recordings:[...(current.recordings ?? []),id]})
-        }}
-        onRemove={id => updatePattern({...patternRef.current, recordings:patternRef.current.recordings?.filter(value=>value!==id)})} />}
       <div className="pattern-actions">
         <div className="file-controls">
           <button onClick={save} disabled={importing || tempoInvalid}>Save in browser</button>

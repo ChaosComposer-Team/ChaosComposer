@@ -21,7 +21,7 @@
 
 **ChaosComposer** combines collaborative music creation with the unpredictability of a party game. Inspired by the passing-and-reinterpretation mechanics of *Gartic Phone*, it challenges groups of **4–6 players** to transform musical ideas across a sequence of rounds.
 
-Each player begins with a prompt. Prompts become musical clips, clips move between players, and every new contributor reshapes what they hear, often without knowing the original inspiration. Players can compose with the built-in sequencer or record their own vocals, humming, beatboxing and other sounds using a microphone. Secret musical missions add an extra layer of creative disruption. The result is a collection of evolving compositions whose histories are revealed at the end of the game.
+Each player begins with a prompt. Prompts become musical clips, clips move between players, and every new contributor reshapes what they hear, often without knowing the original inspiration. Players compose with the built-in sequencer. Secret musical missions add an extra layer of creative disruption. The result is a collection of evolving compositions whose histories are revealed at the end of the game.
 
 **The goal isn't a perfect song. It's discovering how far an idea can travel.**
 
@@ -32,7 +32,6 @@ The envisioned full game brings together:
 - **Private multiplayer rooms** with room codes, player presence and reconnectable sessions.
 - **Simultaneous musical chains** so everyone creates, listens and contributes during each round.
 - **An in-browser music studio** with a beat sequencer, melody editing, instrument sounds and immediate audio playback.
-- **Microphone recording as an alternative to sequencing**, letting players sing, hum, beatbox or capture original audio directly in the browser.
 - **Secret creative challenges** that influence how players reinterpret each composition.
 - **Timed, server-coordinated rounds** with automatic chain rotation and live game-state updates.
 - **Persistent composition histories** preserving each contribution and its place in the musical journey.

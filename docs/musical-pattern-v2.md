@@ -35,10 +35,12 @@ Round timers are the same for every length. Recordings start with the pattern an
 cut at its end, as before.
 
 ## Optional recordings (AD4)
+The editor no longer has a recorder. Loops that already contain recordings still
+play them, and the upload and download endpoints are unchanged.
+
 A v2 pattern may also contain a unique `recordings` array of up to four
 32-character lowercase hex IDs. A recording is separate musical material,
-not a pitch event. The client records at most ten seconds and caps uploads
-at 2 MiB. Server checks container signature and byte size, not codec duration.
+not a pitch event. Uploads are capped at 2 MiB. Server checks container signature and byte size, not codec duration.
 Configure a private Azure Blob container with RECORDINGS_BLOB_ENDPOINT
 (https://ACCOUNT.blob.core.windows.net) and RECORDINGS_BLOB_CONTAINER.
 Grant the Function App managed identity Storage Blob Data Contributor scoped
