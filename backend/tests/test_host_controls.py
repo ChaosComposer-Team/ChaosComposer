@@ -173,7 +173,7 @@ def finish(ending):  # noqa: F811
 
 def test_awards_show_is_shared_and_controlled_by_the_host(ending):  # noqa: F811
     show = finish(ending)["awards_show"]
-    assert (show["slide"], show["auto"], show["slides"]) == (0, False, 4) and show["seconds"] >= 8
+    assert (show["slide"], show["auto"], show["slides"]) == (0, True, 4) and show["seconds"] == 6.5
     assert call(ending, "p2", "awards", slide=1, auto=False)[0] == 403
     status, state, events = call(ending, "p1", "awards", slide=1, auto=False)
     assert status == 200 and state["awards_show"]["slide"] == 1 and events
