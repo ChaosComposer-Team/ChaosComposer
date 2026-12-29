@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -11,6 +12,8 @@ import httpx
 import pytest
 
 import ai_service
+import game_usage
+from ai_jobs import queue_job_line
 from ai_service import AIRequestError, AIResponseError, AITimeoutError, get_ai_service, record_ai_fallback
 from test_ai_service import INVOCATION_ID, PRIVATE_TEXT, azure, chat, settings  # noqa: F401
 
@@ -71,14 +74,18 @@ def test_fallback_accepts_an_error_code_or_exception(caplog):
 
 
 @pytest.mark.parametrize("path", QUERY_FILES, ids=lambda path: f"{path.parent.name}/{path.stem}")
-def test_queries_use_events_and_fields_that_the_application_logs(path):
-    query = path.read_text(encoding="utf-8")
-    samples = [*SAMPLES, "queue_job job_type=x job_id=x outcome=x attempt=1 queue_ms=1 duration_ms=1"]
+def test_queries_use_events_and_fields_that_the_application_logs(builder, path):
+    query = builder.read_query(path)
+    room = {"state": {"game_mode": "ai_secret", "bars": 1, "total_rounds": 3, "status": "composing"}, "player_order": ["p1"]}
+    started = game_usage.game_started(room)
+    room["state"]["status"] = "finished"
+    message = Mock(**{"get_body.return_value": b"{}"}, dequeue_count=1, insertion_time=None)
+    samples = [*SAMPLES, started, game_usage.game_ended(room), queue_job_line(message, "x", "completed", datetime.now(timezone.utc))]
     fields = {}
     for line in samples:
         event, *pairs = line.split(" ")
         fields.setdefault(event, set()).update(pair.split("=")[0] for pair in pairs)
-    events = re.findall(r'"((?:ai|queue)_[a-z]+) "', query)
+    events = re.findall(r'"((?:ai|queue|game)_[a-z]+) "', query)
     assert set(events) <= set(fields)
     for columns in re.findall(r"parse-kv message as \(([^)]*)\)", query):
         assert events, "parse-kv must be limited to known events"
@@ -96,6 +103,35 @@ def test_workbook_is_generated_from_the_queries_and_has_no_resource_ids(builder)
     assert {path.stem for path in MONITORING.glob("queries/*.kql")} <= set(names)
     bicep = (MONITORING / "workbook.bicep").read_text(encoding="utf-8")
     assert set(re.findall(r"__[A-Z_]+_ID__", text)) <= set(re.findall(r"__[A-Z_]+_ID__", bicep))
+
+
+def test_cost_tab_asks_azure_rarely_and_only_with_the_viewers_own_rights(builder):
+    items = {item["name"]: item for item in builder.build()["items"]}
+    cost = [item for item in items.values() if item.get("conditionalVisibility", {}).get("value") == "cost"]
+    parts = [part for item in cost for part in [item["content"], *item["content"].get("parameters", [])]]
+    requests = [json.loads(part["query"]) for part in parts if part.get("queryType") == 12]
+    paid_scopes = [request for request in requests if "CostManagement" in request["path"]]
+    assert [request["path"].split("/")[0] for request in paid_scopes] == ["__SUBSCRIPTION_ID__", "__RESOURCE_GROUP_ID__"]
+    assert all(request["method"] == "GET" for request in requests if request not in paid_scopes)
+    assert all(request["path"].endswith("CostManagement/query") for request in paid_scopes)  # POST, but it only reads.
+    # Nothing outside the tab asks for billing data, so it is not loaded until someone opens the tab.
+    assert not any(item["content"].get("queryType") == 12 for item in items.values() if item not in cost)
+    # The joined panel reads panels that exist, and their columns.
+    merge = json.loads(items["cost_compared"]["content"]["query"])
+    assert {merge["merges"][0]["leftTable"], merge["merges"][0]["rightTable"]} <= set(items)
+    services = builder.read_query(MONITORING / "queries" / "cost_services.kql")
+    billed = json.loads(items["billed_services"]["content"]["query"])["transformers"][0]["settings"]["columns"]
+    for column in merge["projectRename"]:
+        table, name = re.fullmatch(r"\[(\w+)\]\.(.+)", column["originalName"]).groups()
+        assert name in ({entry["columnid"] for entry in billed} if table == "billed_services" else services)
+
+
+def test_cost_queries_use_the_workbook_filters_and_never_show_a_room_code(builder):
+    for path in MONITORING.glob("queries/cost_*.kql"):
+        text = builder._query(path.stem)
+        assert "// include" not in text and '= "all";' not in text and '"Credit' not in text
+        shown = text.rsplit("| project", 1)[-1]
+        assert not re.search(r"\bRoom\b|\bPath\b|operation_Id", shown), path.stem
 
 
 def test_free_alerts_cannot_create_billable_rules_or_exceed_the_allowance():

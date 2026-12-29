@@ -17,6 +17,7 @@ import azure.functions as func
 from pydantic import ValidationError
 from ai_service import AIError, AIFilteredError
 from prompt_moderation import moderate_prompt, validate_prompt
+import game_usage
 
 from ai_prompts import suggest_prompts
 from game.lifecycle import (
@@ -52,6 +53,7 @@ from models import (
     MusicalPattern, parse_musical_pattern,
     PromptSuggestionsRequest,
     PatternTrack,
+    STEPS_PER_BAR,
 )
 from pattern_store import (
     ChainRepository,
@@ -167,11 +169,13 @@ class CosmosRoomRepository:
             return None
         if not document.get("_etag") or document["_etag"] == "*":
             raise CosmosStoreError("Cosmos returned a room document without a valid ETag.")
+        game_usage.note_room(document)
         return document
     def save_room(self, room_doc: dict[str, Any]) -> None:
         etag = room_doc.get("_etag")
         if not etag or etag == "*":
             raise CosmosStoreError("Conditional room replacement requires a valid ETag.")
+        ended = game_usage.game_ended(room_doc)
         body = {
             k: v
             for k, v in room_doc.items()
@@ -188,6 +192,8 @@ class CosmosRoomRepository:
                 )
             except CosmosAccessConditionFailedError:
                 raise StaleRoomError("Room state changed concurrently.") from None
+        if ended:
+            game_usage.logger.info(ended)
 
     def expired_room_codes(self, now: datetime) -> list[str]:
         # The default Cosmos indexing policy covers type, status and deadline.
@@ -245,6 +251,8 @@ def room_doc_to_game_state(room_doc: dict[str, Any]) -> GameState:
         relay_circles=int(state_block.get("relay_circles", room_doc.get("relay_circles", 1))),
         game_mode=str(state_block.get("game_mode", room_doc.get("game_mode", "player_created"))),
         challenge_theme=state_block.get("challenge_theme", room_doc.get("challenge_theme")),
+        bars=int(state_block.get("bars", room_doc.get("bars", 1))),  # Older rooms are always one bar.
+        prompt_matching=bool(state_block.get("prompt_matching", True)),
         player_order=raw_player_order,
         chain_ids=list(room_doc.get("chain_ids", [])),
         initial_assignments=dict(room_doc.get("initial_assignments", {})),
@@ -273,6 +281,8 @@ def apply_game_state_to_room_doc(room_doc: dict[str, Any], game: GameState) -> d
     state_block["relay_circles"] = game.relay_circles
     state_block["game_mode"] = game.game_mode
     state_block["challenge_theme"] = game.challenge_theme
+    state_block["bars"] = game.bars
+    state_block["prompt_matching"] = game.prompt_matching
     state_block["prompted_player_ids"] = sorted(game.prompt_chain_ids.keys())
     state_block["submitted_player_ids"] = sorted(game.submitted_player_ids)
     state_block["guessed_player_ids"] = guessed_player_ids(game)
@@ -288,6 +298,7 @@ def apply_game_state_to_room_doc(room_doc: dict[str, Any], game: GameState) -> d
     updated["relay_circles"] = game.relay_circles
     updated["game_mode"] = game.game_mode
     updated["challenge_theme"] = game.challenge_theme
+    updated["bars"] = game.bars
     updated["player_order"] = list(game.player_order)
     updated["departed_player_ids"] = sorted(game.departed_player_ids)
     updated["chain_ids"] = list(game.chain_ids)
@@ -326,6 +337,8 @@ def build_session_state(room_doc: dict[str, Any], game: GameState) -> SessionSta
         relay_circles=game.relay_circles,
         game_mode=GameMode(game.game_mode),
         challenge_theme=game.challenge_theme,
+        bars=game.bars,
+        prompt_matching=game.prompt_matching,
         current_round=game.current_round,
         total_rounds=game.total_rounds,
         players=players,
@@ -447,7 +460,8 @@ def _reconcile_patterns(game: GameState, room_doc: dict[str, Any], chain_repo: C
             raise ConflictError("A previous round's pattern version is missing.")
         if len(versions) < game.current_round and should_fill:
             pattern = (
-                MusicalPattern(tempo=120, tracks=[PatternTrack(instrument="kick", steps=[False] * 16)])
+                MusicalPattern(tempo=120, step_count=STEPS_PER_BAR * game.bars,
+                               tracks=[PatternTrack(instrument="kick", steps=[False] * STEPS_PER_BAR * game.bars)])
                 if game.current_round == 1 else parse_musical_pattern(versions[game.current_round - 2]["pattern"])
             )
             request = SubmitPatternRequest(
@@ -570,6 +584,8 @@ def execute_get_assignment(
             chain_id,
             game.current_round,
         )
+        if assignment.kind == "prompt":
+            assignment.bars = game.bars
         return func.HttpResponse(
             AssignmentResponse(assignment=assignment).model_dump_json(),
             status_code=200,
@@ -625,6 +641,12 @@ def execute_submit_pattern(
                 "conflict",
                 "Submitted chain_id does not match current assignment.",
                 409,
+            )
+        if submit_req.pattern.step_count != STEPS_PER_BAR * game.bars:
+            return json_error(
+                "invalid_pattern",
+                f"This game uses {game.bars}-bar compositions with {STEPS_PER_BAR * game.bars} steps.",
+                422,
             )
 
         if deadline_expired(game, datetime.now(timezone.utc)):
@@ -795,6 +817,7 @@ def execute_start_game(
             relay_circles=start_request.relay_circles,
             game_mode=start_request.game_mode.value,
             challenge_theme=theme,
+            bars=start_request.bars,
         )
         start_ai_secret_composing(game_state, chain_ids)
         event_name = "composing_started"
@@ -806,13 +829,16 @@ def execute_start_game(
             relay_circles=start_request.relay_circles,
             game_mode=start_request.game_mode.value,
             challenge_theme=None,
+            bars=start_request.bars,
         )
         event_name = "prompt_submission_started"
 
     updated_room_doc = apply_game_state_to_room_doc(room_doc, game_state)
+    started = game_usage.game_started(updated_room_doc)
 
     try:
         room_repo.save_room(updated_room_doc)
+        game_usage.logger.info(started)
     except (StaleRoomError, CosmosStoreError) as exc:
         if cleanup_created_chains is not None:
             cleanup_created_chains()

@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { GameApi } from './api'
 import type { PlayerSession } from './api'
 import { SequencerPlayer } from '../sequencer/audio'
-import { INSTRUMENTS, parsePattern } from '../sequencer/pattern'
+import { barCount, barsText, INSTRUMENTS, parsePattern } from '../sequencer/pattern'
 import type { MusicalPattern } from '../sequencer/pattern'
+import { scoreRows } from './reveal/score'
+import { ScoreView } from './reveal/ScoreView'
+import './reveal/reveal.css'
 
 export type AudioPreferences = { enabled: boolean; volume: number; muted: boolean }
 
@@ -110,22 +113,26 @@ export default function CompositionPlayer({ pattern, sharedStart, sharedEnd, ser
   }
 
   function pause() {
-    resumeStep.current = step === null ? 0 : (step + 1) % 16
+    resumeStep.current = step === null ? 0 : (step + 1) % pattern.step_count
     player.current?.stop()
   }
 
+  const bars = barCount(pattern)
+  // Several bars need the scrolling score to stay readable, above all on a phone.
+  const rows = useMemo(() => bars > 1 ? scoreRows({ pattern }) : [], [bars, pattern])
+
   return <section className="ending-player" aria-label={label}>
     <div className="ending-player-top"><span className="ending-disc" aria-hidden="true">♫</span>
-      <div><h2>{label}</h2><span>{pattern.tempo} BPM · 16 steps · {pattern.tracks.length} instruments</span></div>
+      <div><h2>{label}</h2><span>{pattern.tempo} BPM · {barsText(bars)} · {pattern.tracks.length} instruments</span></div>
     </div>
-    {renderScore ? renderScore(step) : <div className="ending-pattern" role="img" aria-label={`Musical pattern with ${pattern.tracks.length} instrument rows`}>
+    {renderScore ? renderScore(step) : bars > 1 ? <ScoreView rows={rows} tempo={pattern.tempo} bars={bars} step={step} /> : <div className="ending-pattern" role="img" aria-label={`Musical pattern with ${pattern.tracks.length} instrument rows`}>
       {pattern.tracks.map(track => <div className="ending-pattern-row" key={track.instrument}>
         <span>{INSTRUMENTS[track.instrument]}</span>
         <div>{track.steps.map((active, index) => <i key={index}
           className={`${active ? 'is-note' : ''} ${index === step ? 'is-playing' : ''}`} />)}</div>
       </div>)}
     </div>}
-    <progress max={16} value={step === null ? 0 : step + 1} aria-label="Audio progress" />
+    <progress max={pattern.step_count} value={step === null ? 0 : step + 1} aria-label="Audio progress" />
     <div className="ending-player-controls">
       <button className="arcade-primary" disabled={loading} onClick={() => playing ? pause() : void play()}>
         {loading ? 'Loading audio…' : playing ? 'Ⅱ Pause' : preferences.enabled ? '▶ Play' : '▶ Enable audio & play'}

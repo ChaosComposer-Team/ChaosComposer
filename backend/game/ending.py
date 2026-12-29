@@ -17,7 +17,9 @@ STAGE_SECONDS = {
 }
 PLAYBACK_LEAD_SECONDS = 1
 # The awards show before the final results: numbers, Fan Favourite, Master Guesser, Best Track.
+# Games with AI prompt matching have one more, before Best Track.
 AWARD_SLIDES = 4
+MAX_AWARD_SLIDES = 5
 AWARD_SLIDE_SECONDS = 6.5
 
 
@@ -36,7 +38,7 @@ def enter_stage(game: GameState, phase: GamePhase, now: datetime) -> None:
         # Rooms that were already in the ending before this feature have no tempos.
         # They keep the fixed duration above.
         if track.get("tempos"):
-            track["reveal"] = build_reveal(track["tempos"], now)
+            track["reveal"] = build_reveal(track["tempos"], now, game.bars)
             game.round_deadline = reveal_deadline(track["reveal"])
     game.state_version += 1
 
@@ -173,8 +175,12 @@ def calculate_results(game: GameState) -> dict:
     return {"best_tracks": tracks, "fan_favourites": fans, "ai_evaluation": None}
 
 
+def award_slides(game: GameState) -> int:
+    return MAX_AWARD_SLIDES if game.endgame.get("prompt_matching") else AWARD_SLIDES
+
+
 def set_awards_show(game: GameState, slide: int, auto: bool, now: datetime) -> None:
-    """Shared position in the awards show. `AWARD_SLIDES` itself means the final results.
+    """Shared position in the awards show. The number of slides itself means the final results.
 
     With `auto`, every browser derives the current slide from `started_at` and the server clock.
     """

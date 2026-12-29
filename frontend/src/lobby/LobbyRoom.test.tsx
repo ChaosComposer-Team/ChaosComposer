@@ -106,3 +106,81 @@ it('restores an accepted prompt on app refresh and mounts the existing editor af
   expect(screen.getByRole('heading', { name: 'Music editor connected' })).toBeTruthy()
   expect(realtime.stop).toHaveBeenCalledOnce()
 })
+
+it.each([['1', undefined], ['3', 3]])('lets the host start a game with %s bars', async (choice, sent) => {
+  state = { ...state, status: 'lobby', state_version: 2 }
+  let body: Record<string, unknown> = {}
+  fetchMock.mockImplementation(async (url, init) => {
+    if (String(url).endsWith('/start')) {
+      body = JSON.parse(String(init?.body))
+      state = { ...state, status: 'prompt_submission', state_version: 3, bars: Number(choice), prompted_player_ids: [] }
+    }
+    return new Response(JSON.stringify(state))
+  })
+  render(<LobbyRoom session={session} onExit={vi.fn()} onOpenEditor={vi.fn()} />)
+  const length = await screen.findByLabelText<HTMLSelectElement>('Composition length')
+  expect(length.value).toBe('1')
+  expect(Array.from(length.options, option => option.text)).toEqual(['1 bar · 16 steps', '2 bars · 32 steps', '3 bars · 48 steps', '4 bars · 64 steps'])
+  fireEvent.change(length, { target: { value: choice } })
+  fireEvent.click(screen.getByRole('button', { name: /Start game/ }))
+  expect((await screen.findByText(/^Every composition in this game/)).textContent)
+    .toBe(`Every composition in this game is ${choice === '1' ? '1 bar' : '3 bars'} long.`)
+  // An older API without this setting still starts one-bar games.
+  expect(body.bars).toBe(sent)
+})
+
+it('does not offer the length to players who are not the host', async () => {
+  state = { ...state, status: 'lobby' }
+  render(<LobbyRoom session={{ ...session, player_id: 'p2' }} onExit={vi.fn()} onOpenEditor={vi.fn()} />)
+  await screen.findByText('Your status')
+  expect(screen.queryByLabelText('Composition length')).toBeNull()
+})
+
+const MATCHING = 'Musical Chain Prompt Matching'
+
+it('lets the host turn prompt matching off and on again, and is on by default', async () => {
+  state = { ...state, status: 'lobby' }
+  const sent: unknown[] = []
+  fetchMock.mockImplementation(async (url, init) => {
+    if (String(url).endsWith('/settings')) {
+      expect(init?.method).toBe('PUT')
+      sent.push(JSON.parse(String(init?.body)))
+      state = { ...state, state_version: state.state_version + 1, ...sent.at(-1) as object }
+    }
+    return new Response(JSON.stringify(state))
+  })
+  render(<LobbyRoom session={session} onExit={vi.fn()} onOpenEditor={vi.fn()} />)
+  const toggle = await screen.findByRole('switch', { name: MATCHING })
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+  expect(screen.getByText('AI evaluates how closely the final musical chain matches its original prompt. Song recognition is not supported.')).toBeTruthy()
+  fireEvent.click(toggle)
+  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'))
+  fireEvent.click(toggle)
+  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'))
+  expect(sent).toEqual([{ prompt_matching: false }, { prompt_matching: true }])
+})
+
+it('keeps the saved setting when the change fails', async () => {
+  state = { ...state, status: 'lobby' }
+  fetchMock.mockImplementation(async url => String(url).endsWith('/settings')
+    ? new Response(JSON.stringify({ detail: 'Room storage is unavailable.' }), { status: 503 }) : new Response(JSON.stringify(state)))
+  render(<LobbyRoom session={session} onExit={vi.fn()} onOpenEditor={vi.fn()} />)
+  const toggle = await screen.findByRole('switch', { name: MATCHING })
+  fireEvent.click(toggle)
+  expect((await screen.findByRole('alert')).textContent).toBe('Room storage is unavailable.')
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+})
+
+it('shows the setting live to other players without a switch, and nothing once the game starts', async () => {
+  state = { ...state, status: 'lobby' }
+  render(<LobbyRoom session={{ ...session, player_id: 'p2' }} onExit={vi.fn()} onOpenEditor={vi.fn()} />)
+  const label = await screen.findByText(MATCHING)
+  expect(screen.queryByRole('switch')).toBeNull()
+  expect(label.parentElement?.textContent).toBe(`${MATCHING}On`)
+  state = { ...state, state_version: 4, prompt_matching: false }
+  await act(async () => { realtime.online(true); realtime.callback() })
+  expect(screen.getByText(MATCHING).parentElement?.textContent).toBe(`${MATCHING}Off`)
+  state = { ...state, state_version: 5, status: 'prompt_submission' }
+  await act(async () => realtime.callback())
+  expect(screen.queryByText(MATCHING)).toBeNull()
+})

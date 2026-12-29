@@ -21,36 +21,60 @@ export function isMelodic(instrument: Instrument): boolean {
   return (MELODIC_INSTRUMENTS as readonly string[]).includes(instrument)
 }
 export function defaultPitch(instrument: Instrument): number { return instrument === 'bass' ? 36 : 60 }
-export function noteSteps(notes: MusicalNote[]): boolean[] {
-  return Array.from({length: 16}, (_, step) => notes.some(note => note.start === step))
+export function noteSteps(notes: MusicalNote[], stepCount: number): boolean[] {
+  return Array.from({length: stepCount}, (_, step) => notes.some(note => note.start === step))
+}
+
+export const STEPS_PER_BAR = 16
+/** The host chooses the length of every composition in a game. */
+export const BAR_OPTIONS = [1, 2, 3, 4] as const
+export type StepCount = 16 | 32 | 48 | 64
+
+export function barCount(pattern: Pick<MusicalPattern, 'step_count'>): number { return pattern.step_count / STEPS_PER_BAR }
+export function barsText(bars: number): string { return `${bars} ${bars === 1 ? 'bar' : 'bars'}` }
+/** Where a zero-based step is. Only longer patterns need to name the bar. */
+export function stepLabel(step: number, bars: number): string {
+  const inBar = `step ${step % STEPS_PER_BAR + 1}`
+  return bars === 1 ? inBar : `bar ${Math.floor(step / STEPS_PER_BAR) + 1} ${inBar}`
 }
 
 export interface MusicalPattern {
   schema_version: '1.0' | '2.0'
   tempo: number
-  step_count: 16
+  step_count: StepCount
   tracks: PatternTrack[]
   recordings?: string[]
 }
 
 export const MIN_TEMPO = 30
 export const MAX_TEMPO = 300
-export const STEP_COUNT = 16
 
 export function isValidTempo(tempo: number): boolean {
   return Number.isFinite(tempo) && tempo >= MIN_TEMPO && tempo <= MAX_TEMPO
 }
 
-export function createPattern(): MusicalPattern {
+export function createPattern(bars = 1): MusicalPattern {
+  const stepCount = STEPS_PER_BAR * bars as StepCount
   return {
     schema_version: '1.0',
     tempo: 120,
-    step_count: STEP_COUNT,
+    step_count: stepCount,
     tracks: (Object.keys(INSTRUMENTS) as Instrument[]).map((instrument) => ({
       instrument,
-      steps: Array<boolean>(STEP_COUNT).fill(false),
+      steps: Array<boolean>(stepCount).fill(false),
     })),
   }
+}
+
+/** Load music into a game with a fixed length. A shorter pattern starts in bar 1; nothing is ever cut off. */
+export function fitPattern(pattern: MusicalPattern, bars: number): MusicalPattern {
+  const current = barCount(pattern)
+  if (current === bars) return pattern
+  if (current > bars) throw new Error(`This pattern has ${barsText(current)}, but this game uses ${barsText(bars)}.`)
+  const stepCount = STEPS_PER_BAR * bars as StepCount
+  return { ...pattern, step_count: stepCount, tracks: pattern.tracks.map(track => ({
+    ...track, steps: Array.from({ length: stepCount }, (_, step) => track.steps[step] ?? false),
+  })) }
 }
 
 export function upgradePattern(pattern: MusicalPattern): MusicalPattern {
@@ -65,7 +89,7 @@ export function upgradePattern(pattern: MusicalPattern): MusicalPattern {
 export function setNotes(pattern: MusicalPattern, instrument: Instrument, notes: MusicalNote[]): MusicalPattern {
   const upgraded = upgradePattern(pattern)
   return { ...upgraded, tracks: upgraded.tracks.map(track => track.instrument === instrument
-    ? { ...track, notes, steps: noteSteps(notes) } : track) }
+    ? { ...track, notes, steps: noteSteps(notes, pattern.step_count) } : track) }
 }
 
 export function toggleStep(pattern: MusicalPattern, instrument: Instrument, step: number): MusicalPattern {
@@ -105,8 +129,9 @@ export function parsePattern(json: string): MusicalPattern {
   if (value.schema_version !== undefined && value.schema_version !== '1.0' && value.schema_version !== '2.0') {
     throw new Error('Only pattern schemas 1.0 and 2.0 are supported.')
   }
-  if (value.step_count !== undefined && value.step_count !== STEP_COUNT) {
-    throw new Error('Patterns must have exactly 16 steps.')
+  const stepCount = (value.step_count ?? STEPS_PER_BAR) as StepCount
+  if (!BAR_OPTIONS.some(bars => bars * STEPS_PER_BAR === stepCount)) {
+    throw new Error('Patterns must have 16, 32, 48 or 64 steps.')
   }
   if (typeof value.tempo !== 'number' || !isValidTempo(value.tempo)) {
     throw new Error('Tempo must be a number between 30 and 300 BPM.')
@@ -130,9 +155,9 @@ export function parsePattern(json: string): MusicalPattern {
       throw new Error(`Duplicate instrument "${instrument}".`)
     }
     seen.add(instrument)
-    if (!Array.isArray(track.steps) || track.steps.length !== STEP_COUNT ||
+    if (!Array.isArray(track.steps) || track.steps.length !== stepCount ||
         track.steps.some((step) => typeof step !== 'boolean')) {
-      throw new Error(`Track ${index + 1} needs exactly 16 true/false steps.`)
+      throw new Error(`Track ${index + 1} needs exactly ${stepCount} true/false steps.`)
     }
     const result: PatternTrack = { instrument: instrument as Instrument, steps: [...track.steps] as boolean[] }
     if (version === '2.0') {
@@ -142,8 +167,8 @@ export function parsePattern(json: string): MusicalPattern {
         const note = checkedObject(item, ['pitch', 'start', 'duration'], 'Note')
         const {pitch, start, duration} = note
         if (typeof pitch !== 'number' || !Number.isInteger(pitch) || pitch < 0 || pitch > 127 ||
-            typeof start !== 'number' || !Number.isInteger(start) || start < 0 || start >= 16 ||
-            typeof duration !== 'number' || !Number.isInteger(duration) || duration < 1 || start + duration > 16) {
+            typeof start !== 'number' || !Number.isInteger(start) || start < 0 || start >= stepCount ||
+            typeof duration !== 'number' || !Number.isInteger(duration) || duration < 1 || start + duration > stepCount) {
           throw new Error('Invalid pitch, start or duration.')
         }
         const key = pitch + ':' + start
@@ -152,7 +177,7 @@ export function parsePattern(json: string): MusicalPattern {
         return { pitch, start, duration }
       })
       if (!isMelodic(result.instrument) && result.notes.length) throw new Error('Percussion cannot contain pitched notes.')
-      if (isMelodic(result.instrument) && noteSteps(result.notes).some((active, step) => active !== result.steps[step])) {
+      if (isMelodic(result.instrument) && noteSteps(result.notes, stepCount).some((active, step) => active !== result.steps[step])) {
         throw new Error('Melodic steps must match note onsets.')
       }
     }
@@ -162,7 +187,7 @@ export function parsePattern(json: string): MusicalPattern {
   if (recordings !== undefined && (version !== '2.0' || !Array.isArray(recordings) ||
       recordings.length > 4 || recordings.some(id => typeof id !== 'string' || !/^[0-9a-f]{32}$/.test(id)) ||
       new Set(recordings).size !== recordings.length)) throw new Error('Invalid recording IDs.')
-  return { schema_version: version, tempo: value.tempo, step_count: STEP_COUNT, tracks,
+  return { schema_version: version, tempo: value.tempo, step_count: stepCount, tracks,
     ...(Array.isArray(recordings) && recordings.length ? {recordings: recordings as string[]} : {}) }
 }
 

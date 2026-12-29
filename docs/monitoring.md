@@ -15,6 +15,7 @@ Cosmos DB, SignalR, Storage, Azure OpenAI ── platform metrics ──> Azure 
 | --- | --- |
 | `infra/monitoring/queries/*.kql` | Diagnostic queries. They also run as they are in the portal's Logs page. |
 | `infra/monitoring/optional-paid-log-alerts/*.kql` | Conditions of the paid alerts. Each returns a row only when its threshold is breached. |
+| `infra/monitoring/shared/games.kql` | Which game used what, and the prices. The builder puts it into each `cost_*` query. |
 | `infra/monitoring/build_workbook.py` | Layout. Generates `workbook.json` from the queries. |
 | `infra/monitoring/workbook.bicep`, `free-alerts.bicep` | Deployed templates. They reference existing resources by name. |
 | `infra/monitoring/optional-paid-log-alerts.bicep` | Paid log alerts. Not deployed. |
@@ -38,6 +39,7 @@ Choose a time range at the top. Charts pick a suitable interval for it.
 | AI | Requests, tokens, latency, retries, rate limits and fallbacks by feature. |
 | Investigate | Failed requests, warnings, and the ordered trace of one operation. |
 | Usage and cost | Function execution units and log ingestion. |
+| Cost & Usage | Student credit, billed and estimated cost by service, completed games, and cost for each game. |
 
 ## Telemetry contract
 
@@ -47,11 +49,12 @@ fields in `customDimensions`, so the queries read the message with `parse-kv`.
 
 | Event | Fields |
 | --- | --- |
-| `ai_request` | `operation deployment correlation_id feature attempts duration_ms outcome prompt_tokens completion_tokens total_tokens` |
+| `ai_request` | `operation deployment correlation_id feature attempts duration_ms outcome prompt_tokens completion_tokens total_tokens cached_tokens` |
 | `ai_retry` | `operation deployment correlation_id feature attempt reason delay` |
 | `ai_rate_limit` | `operation deployment correlation_id feature attempt retry_after` |
 | `ai_initialization` | `outcome` |
 | `ai_fallback` | `feature reason correlation_id` |
+| `game_event` | `event=started`: `game players mode bars rounds`. `event=ended`: `game outcome duration_s` |
 
 There is one `ai_request` for each service call. `attempts` includes retries,
 and `duration_ms` includes the waits between them. `outcome` is `success` or an
@@ -79,7 +82,8 @@ except AIError as exc:
 - Always use a constant label. The format check blocks sentences but cannot
   recognise a single lowercase word typed by a player.
 - New features appear in the workbook without changes to it. Agreed labels are
-  `prompt_suggestions`, `secret_challenges`, `musical_evolution` and `smoke_check`.
+  `prompt_suggestions`, `secret_challenges`, `musical_evolution`, `prompt_matching`
+  and `smoke_check`.
 - Never log prompts, guidance, AI responses, tokens, keys or player details.
 
 ### Queue jobs
@@ -87,7 +91,7 @@ except AIError as exc:
 The queue worker logs one line when a job attempt ends:
 
 ```text
-queue_job job_type=musical_evolution job_id=<uuid> outcome=succeeded attempt=1 queue_ms=1200 duration_ms=8500
+queue_job job_type=musical_evolution job_id=<uuid> outcome=succeeded attempt=1 queue_ms=1200 duration_ms=8500 game=1f0c9a4be27d
 ```
 
 - `outcome` is `succeeded`, `failed`, `retry`, `duplicate`, `poison` or `dropped`
@@ -96,6 +100,7 @@ queue_job job_type=musical_evolution job_id=<uuid> outcome=succeeded attempt=1 q
   enqueue to start.
 - `job_id` is the Functions invocation ID. The stored job ID contains the room
   code, so it is not logged.
+- `game` is the random ID of the game, or `none`.
 
 Storage's `QueueMessageCount` metric is refreshed too slowly for live backlog and
 had no data points when checked, so use the logged wait time.
@@ -283,7 +288,100 @@ on 26 December 2026, in US dollars before tax.
 - No diagnostic settings are enabled. They would add per-operation resource logs
   and use the same ingestion allowance.
 
-Actual spending is in Cost Management. Filter it by the resource group.
+Actual spending is on the **Cost & Usage** tab and in Cost Management.
+
+## Cost & Usage
+
+The tab answers two questions: how much of the student credit is left, and what does a
+game cost? It uses no new resource, no alert and no billing right for the game.
+
+| Panel | Source | Kind |
+| --- | --- | --- |
+| Credit: total, used, left, expiry | Consumption `credits/balanceSummary` and `lots` of the billing profile | Reported by Microsoft |
+| Whole subscription by resource group, ChaosComposer by service | Cost Management `query` | Billed, a day or more late |
+| Service estimates, games, averages, daily chart | Application Insights | Estimated |
+| Billed and estimated | Both, joined on the page | |
+
+- **Credit works for this Azure for Students subscription.** The older
+  `Microsoft.Consumption/balances` API does not. The tab takes the billing profile from
+  the subscription itself, so nobody sees the credit of another subscription by mistake.
+- **Status:** Low at 25% or 60 days left, Critical at 10% or 14 days.
+- **Access:** Azure answers with the rights of the person who opens the workbook. Players
+  and hosts have none. A teammate without billing access sees "Not available". The Function
+  App's identity has no billing role.
+- **Few requests:** billing data is loaded only when the tab is opened. Cost Management
+  answered with 429 after a few queries in a row, so the tab sends only two. If a panel is
+  empty, wait a minute and refresh.
+
+### Cost of a game
+
+A game gets a random ID at its start (`backend/game_usage.py`), and one log line at the
+start and one at the end. Everything else was already in the logs:
+
+1. A request belongs to the room in its URL, from the room's first request until the next
+   game starts there. A queue job belongs to the game in its `queue_job` line.
+2. `operation_Id` connects a request with its AI tokens and Cosmos DB request units. Each
+   operation has at most one game, so nothing is counted twice.
+3. Use is multiplied by list prices, in US dollars before tax
+   ([Azure Retail Prices API](https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices), 29 December 2026):
+
+| Service | Price | Free each month |
+| --- | --- | --- |
+| `gpt-4.1-mini`, Global Standard, 1M tokens | $0.40 input, $0.10 cached, $1.60 output | |
+| `text-embedding-3-small`, Global Standard, 1M tokens | $0.02 | |
+| Functions Flex Consumption, on demand | $0.000037 per GB-second, $0.40 per 1M runs | 100,000 GB-s, 250,000 runs |
+| Cosmos DB serverless | $0.305 per 1M request units | |
+| SignalR Free | $0 | |
+| Log ingestion | $2.99 per GB | 5 GB |
+
+```text
+AI        = (input - cached) x 0.40 + cached x 0.10 + output x 1.60, per 1M tokens
+Functions = max(1 s, duration) x 2 GB x 0.000037 + 0.0000004, per run
+Data      = request units x 0.305, per 1M
+```
+
+Game costs ignore free amounts, because those depend on everything else in the month.
+"Estimated bill" subtracts them. The game timer, health checks and rooms without a game are
+shown as "Not part of a game". Storage and stored data are only in the billed numbers.
+
+| Status | Meaning |
+| --- | --- |
+| Completed | The last vote or its deadline passed. |
+| Cancelled, Abandoned | Ended by the host, or too few players were left. |
+| In progress, Expired | No ending yet, with or without activity in the last two hours. |
+| Unknown | An older game without proof of its ending. |
+
+### Measured, 29 November to 29 December 2026
+
+| Service | Billed | Estimated bill | Why they differ |
+| --- | --- | --- | --- |
+| Functions | $1.72 | $2.94 | Runs share instances, which the estimate ignores, and the bill is late |
+| Azure OpenAI | $0.29 | $0.19 | Local tests and benchmarks are billed but are not in the game's telemetry |
+| Cosmos DB | $0.12 | $0.11 | Stored data |
+| Storage | $0.10 | | Not estimated |
+| **ChaosComposer** | **$2.23** | | 2.2% of the $100 credit, which has $97.77 left |
+
+- **The idle game costs more than playing it.** The timer that runs every 15 seconds used
+  about 70% of the estimated Functions time and more than the monthly free amount by itself.
+- **AI is about 9% of a game's estimated cost.** Nine completed games averaged $0.073, of
+  which $0.010 was AI. Most of the rest is short requests: 89% of the requests to a room
+  only read its state, and each is billed as a full second.
+- So a longer timer interval and fewer status requests would save more than fewer AI calls.
+  Neither has been tried.
+
+Nine games, many of them short tests, say nothing about cost at scale.
+
+### History and limits
+
+- Logs are kept for 90 days. 45 earlier games could be recovered from request records: start,
+  use, often the mode, and an ending for 14 of them. Their players, bars and rounds were never
+  logged, so those cells stay empty. The first AI logs are from 26 December.
+- Tests against the deployed game look like games. Local tests do not appear.
+- Under heavy load, Application Insights keeps a sample of the logs. Queries scale it up with
+  `itemCount`, but a game's own start or end line could then be missing.
+- Failed AI attempts have no token count. Logs arrive a few minutes late.
+- A game that started before the chosen period is counted as "Not part of a game".
+- Prices are constants in `shared/games.kql`. Check them if a tier or region changes.
 
 ## Room codes in logs
 
@@ -336,11 +434,13 @@ SignalR tier stops at 20 connections and 20,000 messages a day.
 4. **Investigate:** paste that request's `OperationId` and follow it from HTTP
    request to Cosmos DB and Azure OpenAI.
 5. **Scaling:** show a recorded load-test window.
-6. **Repository:** show that the workbook and alerts are deployed from code.
+6. **Cost & Usage:** show the credit, compare the billed and estimated cost, then pick a game
+   and explain its AI and other cost.
+7. **Repository:** show that the workbook and alerts are deployed from code.
 
 Cloud skills shown: metrics, logs and trace correlation; service-level thresholds;
 infrastructure as code with preview before deployment; finding scaling
-bottlenecks; cost control through sampling, free allowances and alert frequency;
+bottlenecks; cost attribution to a single game; cost control through sampling, free allowances and alert frequency;
 managed identity access; and keeping private data out of telemetry.
 
 ## Verification status, 26 December 2026
@@ -353,7 +453,9 @@ managed identity access; and keeping private data out of telemetry.
 | AI retries, rate limits, fallbacks | Empty in Azure. Parsing was checked with synthetic lines in the real query engine. |
 | `feature` label | Pending deployment of this branch. Existing records show `unspecified`. |
 | Room code redaction | Pending deployment of this branch. Tested with the real SDK logging policy, and its output with the real query engine. |
-| Queue jobs | Pending Earl's integration. |
+| Queue jobs | Measured since 28 December 2026. |
+| Cost & Usage | **Not deployed.** Every query and billing request in it was answered correctly by Azure on 29 December 2026. Costs, statuses and double counting were checked with made-up games in the real query engine. Its appearance in the portal, and the panel that joins two others, have not been checked. |
+| Game ID, `game_event`, cached tokens | Unit tested. Not deployed, so no real game has them yet. |
 | Cosmos DB normalised RU and throttled percentage, Azure OpenAI time to response | Defined by Azure but returned no data points here, so they are not used. |
 | Function App and plan CPU | Unavailable: reported 0 or no data. |
 | Workbook | Deployed. Every query and metric in it ran without errors. Its appearance in the portal has not been checked. |

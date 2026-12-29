@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Endgame from './Endgame'
 import CompositionPlayer from './CompositionPlayer'
 import LobbyRoom from '../lobby/LobbyRoom'
 import { createPattern } from '../sequencer/pattern'
-import type { EndgameState, EndingStage } from './endgameTypes'
+import type { EndgameState, EndingStage, MatchLimitation, PromptMatch, PromptMatching } from './endgameTypes'
 
 const realtime = vi.hoisted(() => ({ event: () => {}, online: (() => {}) as (online: boolean) => void, stop: vi.fn() }))
 const audio = vi.hoisted(() => ({ start: vi.fn(async () => true), stop: vi.fn(), dispose: vi.fn() }))
@@ -584,5 +584,101 @@ describe('awards show', () => {
     expect(screen.getByRole('region', { name: 'Listen to every track' })).toBeTruthy()
     for (const slide of [2, 4, 0]) { state.awards_show = { ...state.awards_show!, slide }; state.room.state_version++; await sync() }
     expect(screen.getByRole('heading', { name: 'That’s a wrap!' })).toBeTruthy()
+  })
+})
+
+describe('AI prompt matching', () => {
+  const ready = (chain_id: string, score: number, limitations: MatchLimitation[] = []): PromptMatch => ({
+    chain_id, status: 'ready', score, category: 'theme', limitations, verdict: `The kick of ${chain_id} races ahead.`,
+    aspects: [
+      { aspect: 'pace', fit: 9, wants: 'very fast', music_shows: 'The tempo is 168 BPM.' },
+      { aspect: 'texture', fit: 3, wants: 'few instruments', music_shows: 'Five instruments play.' },
+    ],
+  })
+  function finished(chains: PromptMatch[], winner_ids: string[], slide = 5, status: PromptMatching['status'] = 'completed') {
+    revealPrompt()
+    const chain = state.chain!
+    state.chains = [{ ...chain, chain_id: 'chain_1', original_prompt: 'A neon chase' }, { ...chain, chain_id: 'chain_2', original_prompt: 'A sleepy whale' }]
+    state.chain = undefined
+    setStage('finished')
+    state.awards_show = { slide, auto: false, started_at: new Date().toISOString(), slides: 5, seconds: 9 }
+    state.results = {
+      best_tracks: ['chain_1', 'chain_2'].map((chain_id, index) => ({ chain_id, average: 4 - index, rating_count: 4, rating_total: 16, rank: index + 1 })),
+      fan_favourites: [], ai_evaluation: null, prompt_matching: { status, winner_ids, chains },
+    }
+  }
+
+  it('has its own award between Master Guesser and Best Track, hidden until the room gets there', async () => {
+    finished([ready('chain_1', 84), ready('chain_2', 31)], ['chain_1'], 2)
+    await open()
+    expect(document.body.textContent).not.toContain('races ahead')
+    expect(Array.from(document.querySelectorAll('.show-progress li')).map(item => item.getAttribute('aria-label')))
+      .toEqual(['Opening', 'Fan Favourite', 'Master Guesser', 'True to the Prompt', 'Best Track'])
+    state.awards_show = { ...state.awards_show!, slide: 3 }; state.room.state_version++
+    await sync()
+    const slide = screen.getByRole('region', { name: 'True to the Prompt' })
+    expect(within(slide).getByText('“A neon chase”')).toBeTruthy()
+    expect(within(slide).getByText('84 out of 100')).toBeTruthy()
+    expect(within(slide).getByText('The kick of chain_1 races ahead.')).toBeTruthy()
+    expect(within(slide).getByText('Closest: Pace')).toBeTruthy()
+    expect(within(slide).getByText('Furthest: Instruments')).toBeTruthy()
+    expect(slide.querySelectorAll('.match-meter .is-lit')).toHaveLength(13)
+    expect(slide.textContent).not.toContain('sleepy whale')
+  })
+
+  it('does not call a good rating far away', async () => {
+    const row = ready('chain_1', 95)
+    if (row.status === 'ready') row.aspects[1].fit = 8
+    finished([row, ready('chain_2', 31)], ['chain_1'], 3)
+    await open()
+    expect(screen.getByText('Closest: Pace')).toBeTruthy()
+    expect(screen.queryByText(/^Furthest/)).toBeNull()
+  })
+
+  it.each([
+    ['pending', 'The AI is still reading the loops. Its scores will appear in the results.'],
+    ['completed', 'No loop stayed close enough to its prompt. Chaos wins!'],
+    ['unavailable', 'The AI scores are not available this time.'],
+  ] as const)('explains a missing winner when the AI is %s', async (status, text) => {
+    finished([{ chain_id: 'chain_1', status: 'unavailable' }, { chain_id: 'chain_2', status: 'unavailable' }], [], 3, status)
+    await open()
+    expect(screen.getByText(text)).toBeTruthy()
+    expect(document.querySelector('.match-score')).toBeNull()
+  })
+
+  it('shows every track in the results and opens the evaluation of the chosen one', async () => {
+    finished([ready('chain_1', 31), ready('chain_2', 84, ['recordings'])], ['chain_2'])
+    await open()
+    const panel = screen.getByRole('region', { name: 'True to the Prompt' })
+    expect(within(panel).getAllByRole('button').map(button => button.textContent)).toEqual(['“A sleepy whale”84 / 100', '“A neon chase”31 / 100'])
+    const details = () => screen.getByRole('region', { name: 'How well it fits the prompt' })
+    expect(within(details()).getByText('31 out of 100')).toBeTruthy()
+    fireEvent.click(within(panel).getByRole('button', { name: /sleepy whale/ }))
+    expect(within(details()).getByText('84 out of 100')).toBeTruthy()
+    expect(within(details()).getByText('Recordings in this loop were not assessed.')).toBeTruthy()
+    expect(within(details()).getByText(/did not listen to the music/)).toBeTruthy()
+    expect(within(details()).getByText('The tempo is 168 BPM.')).toBeTruthy()
+  })
+
+  it('gives reasons instead of a score', async () => {
+    finished([{ chain_id: 'chain_1', status: 'unscored', limitations: ['song'] }, { chain_id: 'chain_2', status: 'unavailable', limitations: [] }], [])
+    await open()
+    const details = screen.getByRole('region', { name: 'How well it fits the prompt' })
+    expect(details.textContent).toContain('cannot recognise songs')
+    expect(details.textContent).not.toMatch(/\d/)
+    fireEvent.click(within(screen.getByRole('region', { name: 'True to the Prompt' })).getByRole('button', { name: /sleepy whale/ }))
+    expect(screen.getByText('There is no AI score for this track this time.')).toBeTruthy()
+  })
+
+  it('shows nothing about prompt matching in games without it', async () => {
+    finished([], [])
+    state.awards_show = { ...state.awards_show!, slides: 4, slide: 0 }
+    delete state.results!.prompt_matching
+    await open()
+    expect(screen.getByText(/^Three awards are coming up/)).toBeTruthy()
+    expect(document.querySelectorAll('.show-progress li')).toHaveLength(4)
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to results' }))
+    expect(document.body.textContent).not.toContain('True to the Prompt')
+    expect(screen.queryByRole('region', { name: 'How well it fits the prompt' })).toBeNull()
   })
 })

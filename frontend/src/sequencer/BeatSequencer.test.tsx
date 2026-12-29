@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import BeatSequencer from './BeatSequencer'
-import { createPattern, toggleStep } from './pattern'
+import { createPattern, serializePattern, setNotes, toggleStep } from './pattern'
 
 const { start, preview } = vi.hoisted(() => ({
   start: vi.fn(async () => true),
@@ -127,4 +127,58 @@ it('adds or erases crossed beat steps based on the starting cell', () => {
     if (hitTest) Object.defineProperty(document, 'elementFromPoint', hitTest)
     else Reflect.deleteProperty(document, 'elementFromPoint')
   }
+})
+
+it('shows one overview for a longer composition and moves between its bars', () => {
+  let pattern = toggleStep(createPattern(3), 'kick', 0)
+  pattern = setNotes(pattern, 'piano', [{ pitch: 60, start: 30, duration: 6 }])
+  render(<BeatSequencer initialPattern={pattern} bars={3} />)
+  expect(screen.getByText('3 bars · 48 steps')).toBeTruthy()
+  const bar = (name: string) => screen.getByRole<HTMLInputElement>('radio', { name })
+  expect(bar('Bar 1 of 3, 1 note').checked).toBe(true)
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Previous bar' }).disabled).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Next bar' }))
+  expect(bar('Bar 2 of 3, 1 note').checked).toBe(true)
+  // The held note also shows in bar 3, although it starts in bar 2.
+  expect(bar('Bar 3 of 3, empty').closest('label')!.querySelectorAll('rect')).toHaveLength(1)
+  fireEvent.click(bar('Bar 3 of 3, empty'))
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Next bar' }).disabled).toBe(true)
+
+  fireEvent.click(screen.getByLabelText('Snare, bar 3 step 16'))
+  expect(bar('Bar 3 of 3, 1 note').checked).toBe(true)
+})
+
+it('has no bar navigation for a one-bar composition', () => {
+  render(<BeatSequencer />)
+  expect(screen.getByText('1 bar · 16 steps')).toBeTruthy()
+  expect(screen.queryByRole('group', { name: 'Bar navigation' })).toBeNull()
+  expect(screen.getByLabelText('Kick, step 16')).toBeTruthy()
+})
+
+it('keeps the length of the game when a player imports other music', async () => {
+  const onPatternChange = vi.fn()
+  render(<BeatSequencer initialPattern={createPattern(2)} bars={2} onPatternChange={onPatternChange} />)
+  const load = (json: string) => fireEvent.change(screen.getByLabelText('Import pattern file'),
+    { target: { files: [Object.assign(new File([json], 'beat.json'), { text: async () => json })] } })
+  load(serializePattern(createPattern(4)))
+  expect((await screen.findByRole('alert')).textContent).toBe('This pattern has 4 bars, but this game uses 2 bars.')
+  expect(onPatternChange).not.toHaveBeenCalled()
+  load(serializePattern(toggleStep(createPattern(1), 'clap', 3)))
+  await screen.findByText('Loaded beat.json.')
+  expect(onPatternChange.mock.calls[0][0].step_count).toBe(32)
+  expect(screen.getByLabelText('Clap, bar 1 step 4').getAttribute('aria-pressed')).toBe('true')
+})
+
+it('has no recorder, but keeps and plays recordings a loop already contains', () => {
+  const recordings = ['a'.repeat(32)]
+  const pattern = { ...setNotes(createPattern(), 'piano', [{ pitch: 60, start: 0, duration: 1 }]), recordings }
+  const onPatternChange = vi.fn()
+  const read = vi.fn()
+  render(<BeatSequencer initialPattern={pattern} onReadRecording={read} onPatternChange={onPatternChange} />)
+
+  expect(screen.queryByRole('button', { name: /record/i })).toBeNull()
+  fireEvent.click(screen.getByLabelText('Kick, step 1'))
+  expect(onPatternChange.mock.lastCall?.[0].recordings).toEqual(recordings)
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }))
+  expect(start).toHaveBeenCalledWith(expect.objectContaining({ recordings }), 0, read)
 })

@@ -1,5 +1,5 @@
 /* Shared musical reveal, score view and version explorer. Tokens come from lobby.css. */
-.reveal, .explorer { --kept: #93a4d8; --amber: #ffc65c; --score-label: 100px; --score-gap: 10px; }
+.reveal, .explorer, .ending-player { --kept: #93a4d8; --amber: #ffc65c; --score-label: 100px; --score-bar: 112px; --score-gap: 10px; }
 
 /* --- Stage --------------------------------------------------------------- */
 .reveal {
@@ -108,7 +108,7 @@
 .reveal-controls label { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .reveal-controls input[type=range] { accent-color: var(--arcade-lime); max-width: 120px; }
 
-/* --- Score: beat grid and piano rolls on the same 16 steps ------------------ */
+/* --- Score: beat grid and piano rolls on the same steps --------------------- */
 .score { margin: 0; }
 .score-body { position: relative; display: grid; gap: 6px; }
 .score-row { display: grid; grid-template-columns: var(--score-label) minmax(0, 1fr); gap: var(--score-gap); align-items: center; animation: reveal-row 360ms ease-out both; }
@@ -116,10 +116,22 @@
 .score-name { display: flex; justify-content: space-between; align-items: stretch; gap: 6px; min-width: 0; font-size: 13px; color: var(--arcade-muted); }
 .score-ruler { font-size: 11px; color: var(--arcade-muted); animation: none; }
 .score-ruler > div { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.score.is-long .score-ruler > div { grid-template-columns: repeat(var(--bars), minmax(0, 1fr)); }
+.score.is-long .score-ruler > div > span { border-left-color: var(--arcade-lilac); font-weight: 700; }
+.score-ruler > div > span.is-playing { color: var(--arcade-lime); }
 .score-ruler > div > span { padding-left: 5px; border-left: 2px solid #6d81ad; line-height: 1.2; }
-.score-grid { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); }
+.score-grid { display: grid; grid-template-columns: repeat(calc(16 * var(--bars, 1)), minmax(0, 1fr)); }
 .score-cell { position: relative; height: 26px; border: 2px solid #0b1530; background: #22335a; }
 .score-cell:nth-child(4n + 1) { border-left-color: #6d81ad; }
+.score.is-long .score-cell:nth-child(16n + 1) { border-left-color: var(--arcade-lilac); }
+.score.is-dense .score-cell { border-width: 1px; }
+.score.is-dense .score-cell:nth-child(16n + 1) { border-left-width: 2px; }
+.score.is-dense .score-cell b { font-size: 11px; }
+/* The instrument names stay in place while a long score scrolls. */
+.score.is-long .score-scroll { overflow-x: auto; scrollbar-color: #6788b7 #0c1930; }
+.score.is-long .score-body { min-width: calc(var(--score-label) + var(--bars) * var(--score-bar)); }
+.score.is-long .score-name { position: sticky; left: 0; z-index: 4; background: #0b1530; }
+.ending-player > .score.is-long { padding: 10px 12px; margin-bottom: 14px; background: #0b1530; }
 .score-cell b, .score-note b { font: 800 13px/1 var(--ui-font); color: #14213b; }
 .score-cell b { position: absolute; inset: 0; display: grid; place-items: center; }
 .score-cell.is-kept { background: var(--kept); }
@@ -133,7 +145,8 @@
 .score-roll { --row-height: clamp(5px, calc(120px / var(--lane-rows)), 13px); position: relative; display: grid; border: 1px solid #41638e; background: #14224477; overflow: hidden; }
 .score-roll > i { height: var(--row-height); background: #22335a; border-bottom: 1px solid #0b153077; }
 .score-roll > i.is-black { background: #192747; }
-.score-roll::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(90deg, #6d81ad 0 2px, transparent 2px 25%), repeating-linear-gradient(90deg, #0b1530 0 1px, transparent 1px 6.25%); opacity: .55; }
+.score-roll::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(90deg, #6d81ad 0 2px, transparent 2px calc(25% / var(--bars, 1))), repeating-linear-gradient(90deg, #0b1530 0 1px, transparent 1px calc(6.25% / var(--bars, 1))); opacity: .55; }
+.score.is-long .score-roll::before { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: repeating-linear-gradient(90deg, var(--arcade-lilac) 0 2px, transparent 2px calc(100% / var(--bars))); }
 .score-keys { display: grid; width: 34px; border: 1px solid #41638e; background: #dfe6fa; }
 .score-keys > i { position: relative; border-bottom: 1px solid #8796bb; }
 .score-keys > i.is-black { background: linear-gradient(90deg, #14213b 62%, #dfe6fa 62%); }
@@ -186,7 +199,7 @@
   .reveal.is-version .reveal-host { order: -1; }
 }
 @media (max-width: 620px) {
-  .reveal, .explorer { --score-label: 58px; --score-gap: 6px; }
+  .reveal, .explorer, .ending-player { --score-label: 58px; --score-gap: 6px; --score-bar: 168px; }
   .reveal-rail strong { font-size: 13px; }
   .reveal-rail li::after { margin-right: 10px; }
   .reveal-score { padding: 10px; }

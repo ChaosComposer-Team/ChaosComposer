@@ -480,11 +480,11 @@ class AIService:
     def _log_outcome(level, context, attempt, started, usage, outcome) -> None:
         counts = tuple(getattr(usage, field, None) for field in (
             "prompt_tokens", "completion_tokens", "total_tokens",
-        ))
+        )) + (getattr(getattr(usage, "prompt_tokens_details", None), "cached_tokens", None),)
         logger.log(
             level,
             "ai_request operation=%s deployment=%s correlation_id=%s feature=%s attempts=%d "
-            "duration_ms=%.0f outcome=%s prompt_tokens=%s completion_tokens=%s total_tokens=%s",
+            "duration_ms=%.0f outcome=%s prompt_tokens=%s completion_tokens=%s total_tokens=%s cached_tokens=%s",
             *context, attempt, (monotonic() - started) * 1000, outcome,
             *(count if type(count) is int else None for count in counts),
         )

@@ -196,6 +196,28 @@ def set_player_ready(
     raise LobbyError(409, "Room changed during readiness update")
 
 
+def set_prompt_matching(repository: RoomRepository, session_code: str, host_token: str, enabled: bool) -> SessionState:
+    """Turn AI prompt matching on or off for the next game. Host only, and only in the lobby."""
+    for _ in range(8):
+        stored = repository.get_room(session_code)
+        if stored is None:
+            raise LobbyError(404, "Room not found")
+        if not authenticate_player(stored, host_token).is_host:
+            raise LobbyError(403, "Only the host can change the game settings")
+        if stored.state.status != GameStatus.lobby:
+            raise LobbyError(409, "Settings can only change before the game starts")
+        if stored.state.prompt_matching == enabled:
+            return stored.state
+        stored.state.prompt_matching = enabled
+        stored.state.state_version += 1  # A start that was sent with the old setting is refused.
+        try:
+            repository.save_if_unchanged(stored)
+            return stored.state
+        except VersionConflict:
+            continue
+    raise LobbyError(409, "Room changed during settings update")
+
+
 def kick_player(repository: RoomRepository, session_code: str, host_token: str, target_id: str) -> SessionState:
     """Remove a guest from the lobby and revoke their room token."""
     for _ in range(8):

@@ -1,26 +1,30 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import type { ChangeEvent } from 'react'
+import type { ChangeEvent, CSSProperties } from 'react'
+import BarNavigator from './BarNavigator'
+import GridCell from './GridCell'
+import StepHeader from './StepHeader'
 import { insertPercussionPreset, PERCUSSION_PRESETS } from './presets'
-import VoiceRecorder from './VoiceRecorder'
 import PianoRoll from './PianoRoll'
 import { SequencerPlayer } from './audio'
-import { useGridStroke } from './useGridStroke'
+import { useBarView } from './useBarView'
+import { eventCell, useGridStroke } from './useGridStroke'
 import {
-  createPattern, INSTRUMENTS, isValidTempo, MAX_TEMPO, MIN_TEMPO,
-  parsePattern, serializePattern, STEP_COUNT, toggleStep, upgradePattern,
+  barCount, barsText, createPattern, fitPattern, INSTRUMENTS, isValidTempo, MAX_TEMPO, MIN_TEMPO,
+  parsePattern, serializePattern, toggleStep,
   MAX_NOTES,
 } from './pattern'
 import type { MusicalPattern } from './pattern'
 import type { Instrument } from './pattern'
+import './bars.css'
 
 const SAVE_KEY = 'chaoscomposer.pattern.v1'
-const STEPS = Array.from({ length: STEP_COUNT }, (_, index) => index)
 
 interface BeatSequencerProps {
   initialPattern?: MusicalPattern
+  /** The length that the host chose. Loaded music must fit it. */
+  bars?: number
   focusOnMount?: boolean
   showStarterBeat?: boolean
-  onUploadRecording?: (blob: Blob, signal: AbortSignal) => Promise<string>
   onReadRecording?: (id: string, signal: AbortSignal) => Promise<Blob>
   onGenerateStarter?: (signal: AbortSignal) => Promise<MusicalPattern>
   locked?: boolean
@@ -31,10 +35,10 @@ interface BeatSequencerProps {
 }
 
 export default function BeatSequencer({
-  initialPattern, onGenerateStarter, onUploadRecording, onReadRecording, locked = false, onPatternChange, onSubmit,
+  initialPattern, bars, onGenerateStarter, onReadRecording, locked = false, onPatternChange, onSubmit,
   focusOnMount = false, showStarterBeat = false, submitDisabled = false, submitLabel = 'Submit pattern',
 }: BeatSequencerProps) {
-  const [pattern, setPattern] = useState(() => initialPattern ?? createPattern())
+  const [pattern, setPattern] = useState(() => initialPattern ?? createPattern(bars))
   const patternRef = useRef(pattern)
   const [tempoDraft, setTempoDraft] = useState(String(initialPattern?.tempo ?? 120))
   const [playback, setPlayback] = useState<'stopped' | 'starting' | 'playing'>('stopped')
@@ -49,6 +53,11 @@ export default function BeatSequencer({
   const playerRef = useRef<SequencerPlayer | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
   const sequencerRef = useRef<HTMLElement | null>(null)
+  const beatGrid = useRef<HTMLDivElement | null>(null)
+  const pitchGrid = useRef<HTMLDivElement | null>(null)
+  const patternBars = barCount(pattern)
+  const view = useBarView([beatGrid, pitchGrid], patternBars)
+  const [following, setFollowing] = useState(true)
   const tempoInvalid = tempoDraft.trim() === '' || !isValidTempo(Number(tempoDraft))
 
   const gridStroke = useGridStroke((cells, active) => {
@@ -116,6 +125,9 @@ export default function BeatSequencer({
     }
   }, [])
 
+  const followPlayback = useEffectEvent((step: number) => { if (following && patternBars > 1) view.follow(step) })
+  useEffect(() => { if (activeStep !== null) followPlayback(activeStep) }, [activeStep])
+
   useEffect(() => {
     if (locked) generator.current?.abort()
   }, [locked])
@@ -180,7 +192,8 @@ export default function BeatSequencer({
   }
 
   function loadPattern(json: string, success: string) {
-    const next = parsePattern(json)
+    const saved = parsePattern(json)
+    const next = bars === undefined ? saved : fitPattern(saved, bars)
     replacePattern(next, success)
   }
 
@@ -189,6 +202,11 @@ export default function BeatSequencer({
     updatePattern(next)
     setTempoDraft(String(next.tempo))
     setMessage(success)
+  }
+
+  /** Editing one bar while another one plays must not pull the view away. */
+  function holdView() {
+    if (playback !== 'stopped') setFollowing(false)
   }
 
   function applyStarter(next: MusicalPattern) {
@@ -276,7 +294,7 @@ export default function BeatSequencer({
     <section ref={sequencerRef} className="sequencer" tabIndex={-1} aria-labelledby="sequencer-title">
       <div className="sequencer-heading">
         <h1 id="sequencer-title">Beat sequencer</h1>
-        <span className="loop-length">1 bar · 16 steps</span>
+        <span className="loop-length">{barsText(patternBars)} · {pattern.step_count} steps</span>
         {onSubmit && <div className="submit-pattern">
           <button className="primary" onClick={onSubmit} disabled={submitDisabled || importing || tempoInvalid}>{submitLabel}</button>
         </div>}
@@ -327,28 +345,23 @@ export default function BeatSequencer({
           <span><kbd>Shift</kbd> + <kbd>Space</kbd> From a grid cell</span>
           <a href={`${import.meta.env.BASE_URL}samples/ATTRIBUTION.md`}>Sample credits</a>
         </p>
+        {patternBars > 1 && <BarNavigator pattern={pattern} bar={view.bar} activeStep={activeStep} following={following}
+          onFollow={setFollowing} onSelect={bar => { holdView(); view.goToBar(bar) }} />}
       </div>
-      <div className="grid-scroll" tabIndex={0} role="region" aria-label="Beat grid, scroll horizontally on small screens" {...gridStroke}>
-        <table className="beat-grid">
+      <div ref={beatGrid} className="grid-scroll" tabIndex={0} role="region" aria-label="Beat grid, scroll horizontally on small screens" {...gridStroke}
+        onScroll={event => view.onScroll(event.currentTarget)} onWheel={holdView} onPointerDownCapture={holdView}>
+        <table className={`beat-grid ${patternBars > 1 ? 'is-long' : ''}`} style={{ '--bars': patternBars } as CSSProperties}>
           <caption>Tap to toggle a step. Drag from an empty step to add, or from an active step to erase.</caption>
-          <thead><tr><th scope="col">Instrument</th>{STEPS.map((step) => (
-            <th scope="col" key={step} className={activeStep === step ? 'current-step' : ''}>
-              {step + 1}
-            </th>
-          ))}</tr></thead>
-          <tbody>{pattern.tracks.map((track) => (
+          <StepHeader label="Instrument" stepCount={pattern.step_count} activeStep={activeStep} />
+          <tbody onClick={event => {
+            const cell = eventCell(event.target)
+            if (cell) void changeStep(cell.row as Instrument, cell.step, cell.button.getAttribute('aria-pressed') === 'true')
+          }}>{pattern.tracks.map((track) => (
             <tr key={track.instrument}>
               <th scope="row">{INSTRUMENTS[track.instrument]}</th>
               {track.steps.map((active, step) => (
-                <td key={step} className={activeStep === step ? 'current-step' : ''}>
-                  <button type="button" className={`step ${active ? 'active' : ''} ${step % 4 === 0 ? 'beat-start' : ''}`}
-                    aria-label={`${INSTRUMENTS[track.instrument]}, step ${step + 1}`}
-                    aria-pressed={active} disabled={importing || locked}
-                    data-grid-row={track.instrument} data-grid-step={step}
-                    onClick={() => void changeStep(track.instrument, step, active)}>
-                    <span aria-hidden="true">{active ? '●' : ''}</span>
-                  </button>
-                </td>
+                <GridCell key={step} row={track.instrument} name={INSTRUMENTS[track.instrument]} step={step} bars={patternBars}
+                  state={active ? 'active' : ''} text={active ? '●' : ''} pressed={active} playing={activeStep === step} disabled={importing || locked} />
               ))}
             </tr>
           ))}</tbody>
@@ -359,7 +372,7 @@ export default function BeatSequencer({
         Add instrument
         <select aria-label="Add instrument" value="" disabled={importing || locked} onChange={(event) => {
           const instrument = event.target.value as Instrument
-          updatePattern({ ...pattern, tracks: [...pattern.tracks, { instrument, steps: Array<boolean>(STEP_COUNT).fill(false), ...(pattern.schema_version === '2.0' ? {notes: []} : {}) }] })
+          updatePattern({ ...pattern, tracks: [...pattern.tracks, { instrument, steps: Array<boolean>(pattern.step_count).fill(false), ...(pattern.schema_version === '2.0' ? {notes: []} : {}) }] })
         }}>
           <option value="" disabled>Choose an instrument</option>
           {(Object.keys(INSTRUMENTS) as Instrument[])
@@ -378,16 +391,10 @@ export default function BeatSequencer({
         </select>
       </label>
       <PianoRoll pattern={pattern} locked={locked || importing} activeStep={activeStep}
+        gridRef={pitchGrid} onGridScroll={view.onScroll} onGridTouch={holdView}
         onChange={updatePattern} onPreview={(instrument,pitch) => {
           void playerRef.current?.preview(instrument,pitch).catch(() => setError('The note preview could not play.'))
         }} />
-      {onUploadRecording && <VoiceRecorder ids={pattern.recordings ?? []} locked={locked || importing}
-        upload={onUploadRecording} onAdd={id => {
-          const current = patternRef.current
-          if ((current.recordings?.length ?? 0) < 4)
-            updatePattern({...upgradePattern(current), recordings:[...(current.recordings ?? []),id]})
-        }}
-        onRemove={id => updatePattern({...patternRef.current, recordings:patternRef.current.recordings?.filter(value=>value!==id)})} />}
       <div className="pattern-actions">
         <div className="file-controls">
           <button onClick={save} disabled={importing || tempoInvalid}>Save in browser</button>
@@ -404,7 +411,7 @@ export default function BeatSequencer({
           updatePattern({
             ...pattern,
             tracks: pattern.tracks.map((track) => ({
-              ...track, steps: Array<boolean>(STEP_COUNT).fill(false), ...(track.notes ? {notes: []} : {}),
+              ...track, steps: Array<boolean>(pattern.step_count).fill(false), ...(track.notes ? {notes: []} : {}),
             })),
           })
           setMessage('All steps cleared.')

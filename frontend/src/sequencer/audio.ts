@@ -1,5 +1,4 @@
 import type { Instrument, MusicalPattern } from './pattern'
-import { STEP_COUNT } from './pattern'
 import { SampleBank } from './samples'
 
 const MAX_HIT_DURATION = 0.65
@@ -190,7 +189,7 @@ export class SequencerPlayer {
       || timeline.endAtMs <= timeline.startAtMs || timeline.now() >= timeline.endAtMs)) return false
     this.timeline = timeline ?? null
     this.pattern = pattern
-    this.nextStep = ((Math.floor(startStep) % STEP_COUNT) + STEP_COUNT) % STEP_COUNT
+    this.nextStep = ((Math.floor(startStep) % pattern.step_count) + pattern.step_count) % pattern.step_count
     try {
       const context = this.getAudioContext()
       await context.resume()
@@ -231,7 +230,7 @@ export class SequencerPlayer {
     // Join the next common step boundary after resume/decode, not the position
     // measured before slow recording loads. Do not burst through missed beats.
     const absoluteStep = Math.max(0, Math.ceil((serverNow + 30 - this.timeline.startAtMs) / stepMs))
-    this.nextStep = absoluteStep % STEP_COUNT
+    this.nextStep = absoluteStep % this.pattern.step_count
     this.nextTime = this.context.currentTime + (this.timeline.startAtMs + absoluteStep * stepMs - serverNow) / 1000
     this.endTime = this.context.currentTime + (this.timeline.endAtMs - serverNow) / 1000
     this.output?.gain.cancelScheduledValues(this.context.currentTime)
@@ -254,7 +253,7 @@ export class SequencerPlayer {
         const secondsPerStep = 60 / this.pattern.tempo / 4
         const offset = this.nextStep * secondsPerStep
         for (const buffer of this.recordingBuffers) {
-          const duration = Math.min(buffer.duration - offset, (16 - this.nextStep) * secondsPerStep)
+          const duration = Math.min(buffer.duration - offset, (this.pattern.step_count - this.nextStep) * secondsPerStep)
           if (duration <= 0) continue
           const source = this.context.createBufferSource()
           source.buffer = buffer
@@ -277,7 +276,7 @@ export class SequencerPlayer {
       }
       this.queuedSteps.push({ step: this.nextStep, time: this.nextTime })
       this.nextTime += 60 / this.pattern.tempo / 4
-      this.nextStep = (this.nextStep + 1) % STEP_COUNT
+      this.nextStep = (this.nextStep + 1) % this.pattern.step_count
     }
     while (this.queuedSteps.length && this.queuedSteps[0].time <= now) {
       this.onStep(this.queuedSteps.shift()!.step)

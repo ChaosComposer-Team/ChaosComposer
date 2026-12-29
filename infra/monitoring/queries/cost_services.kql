@@ -1,0 +1,19 @@
+// Estimated cost by service, with the service names that Cost Management uses.
+// include shared/games.kql
+let logs = union requests, traces, exceptions, customMetrics, performanceCounters
+    | summarize GB = sum(_BilledSize) / 1e9 by Month = startofmonth(timestamp);
+let months = used
+    | summarize GBs = sum(GBs), Runs = sum(Count) by Month = startofmonth(timestamp)
+    | summarize Bill = sum(max_of(GBs - 100000, 0.0) * gbSecond + max_of(Runs - 250000, 0) * execution), GBs = sum(GBs);
+union
+    (used | summarize Games = sumif(FunctionCost, isnotempty(Game)), Shared = sumif(FunctionCost, isempty(Game))
+        | extend Service = "Functions", Estimate = toscalar(months | project Bill), Use = strcat(toscalar(months | project round(GBs)), " GB-s"), Basis = "Less 100,000 GB-s and 250,000 runs free each month"),
+    (used | summarize Games = sumif(AiCost, isnotempty(Game)), Shared = sumif(AiCost, isempty(Game)), Use = strcat(sum(Tokens), " tokens")
+        | extend Service = "Foundry Models", Estimate = Games + Shared, Basis = "Azure OpenAI. Excludes local tests and benchmarks"),
+    (used | summarize Games = sumif(DataCost, isnotempty(Game)), Shared = sumif(DataCost, isempty(Game)), Use = strcat(round(sum(RU)), " RU")
+        | extend Service = "Azure Cosmos DB", Estimate = Games + Shared, Basis = "Request units. Excludes stored data"),
+    (logs | summarize Estimate = sum(max_of(GB - 5.0, 0.0)) * 2.99, Use = strcat(round(sum(GB), 2), " GB of logs")
+        | extend Service = "Azure Monitor", Games = real(null), Shared = real(null), Basis = "5 GB free each month"),
+    (print Service = "SignalR", Games = 0.0, Shared = 0.0, Estimate = 0.0, Use = "Free tier", Basis = "No charge"),
+    (print Service = "Storage", Games = real(null), Shared = real(null), Estimate = real(null), Use = "Not measured per game", Basis = "Queues and blobs, mostly the Functions host")
+| project Service, ['Games ($)'] = round(Games, 4), ['Not part of a game ($)'] = round(Shared, 4), ['Estimated bill ($)'] = round(Estimate, 4), Use, Basis

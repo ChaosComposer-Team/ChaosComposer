@@ -283,3 +283,55 @@ it('schedules pitched chords with individual frequencies and lengths', async () 
     expect(sources[1].stop).toHaveBeenCalledWith(0.28)
   } finally { player.dispose(); vi.useRealTimers(); vi.unstubAllGlobals() }
 })
+
+it('plays every melodic instrument and octave together, whichever one is being edited', async () => {
+  vi.stubGlobal('AudioContext', FakeContext)
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false })))
+  vi.useFakeTimers()
+  vi.setSystemTime(0)
+  const player = new SequencerPlayer(() => {}, () => {})
+  try {
+    let pattern = setNotes(createPattern(), 'bass', [{ pitch: 33, start: 0, duration: 4 }])
+    pattern = setNotes(pattern, 'synth', [{ pitch: 69, start: 0, duration: 4 }])
+    pattern = setNotes(pattern, 'piano', [{ pitch: 57, start: 0, duration: 4 }, { pitch: 93, start: 0, duration: 4 }])
+    await player.start(pattern)
+    const pitches = FakeContext.latest.sources.map(source => source.frequency.setValueAtTime.mock.calls[0])
+    // The piano voice adds one quieter octave above each note.
+    expect(pitches).toEqual([[55, 0.03], [440, 0.03], [220, 0.03], [440, 0.03], [1760, 0.03], [3520, 0.03]])
+  } finally { player.dispose(); vi.useRealTimers(); vi.unstubAllGlobals() }
+})
+
+it('plays all four bars in order at the right tempo before it loops', async () => {
+  vi.stubGlobal('AudioContext', FakeContext)
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false })))
+  vi.useFakeTimers()
+  vi.setSystemTime(0)
+  const steps: (number | null)[] = []
+  const player = new SequencerPlayer(step => { if (step !== null) steps.push(step) }, () => {})
+  try {
+    // One note crosses from bar 1 to bar 2, and one starts on the very last step.
+    const pattern = setNotes({ ...createPattern(4), tempo: 240 }, 'synth', [{ pitch: 69, start: 14, duration: 6 }, { pitch: 81, start: 63, duration: 1 }])
+    await player.start(pattern)
+    await vi.advanceTimersByTimeAsync(64 * 62.5 + 100)
+    expect(steps.slice(0, 66)).toEqual([...Array(64).keys(), 0, 1])
+    const [crossing, last] = FakeContext.latest.sources
+    expect(crossing.start.mock.calls[0][0]).toBeCloseTo(0.03 + 14 * 0.0625)
+    expect(crossing.stop.mock.calls[0][0]).toBeCloseTo(0.03 + 20 * 0.0625)
+    expect(last.start.mock.calls[0][0]).toBeCloseTo(0.03 + 63 * 0.0625)
+  } finally { player.dispose(); vi.useRealTimers(); vi.unstubAllGlobals() }
+})
+
+it('joins a shared four-bar occurrence in the bar that the room is hearing', async () => {
+  vi.stubGlobal('AudioContext', FakeContext)
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false })))
+  vi.useFakeTimers()
+  vi.setSystemTime(0)
+  const onStep = vi.fn<(step: number | null) => void>()
+  const player = new SequencerPlayer(onStep, () => {})
+  try {
+    // 125 ms for each step: 5 seconds after the start is step 40, in bar 3.
+    await player.start(createPattern(4), 0, undefined, { startAtMs: -5000, endAtMs: 20000, now: () => Date.now() })
+    await vi.advanceTimersByTimeAsync(200)
+    expect(onStep.mock.calls.find(([step]) => step !== null)![0]).toBe(41)
+  } finally { player.dispose(); vi.useRealTimers(); vi.unstubAllGlobals() }
+})

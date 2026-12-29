@@ -7,8 +7,10 @@ import type { AudioPreferences } from '../CompositionPlayer'
 import type { ChainStory, EndgameState, MusicVersion, RevealStage } from '../endgameTypes'
 import { ChainExplorer } from './ChainExplorer'
 import { RevealTheatre } from './RevealTheatre'
-import { describeScore, pitchName, scoreRows } from './score'
-import { barPosition, stageAt, stepOf } from './timeline'
+import { pitchName } from '../../sequencer/pitch'
+import { describeScore, scoreRows } from './score'
+import { ScoreView } from './ScoreView'
+import { loopPosition, stageAt, stepOf } from './timeline'
 
 const engine = vi.hoisted(() => ({ start: vi.fn(async () => true), stop: vi.fn(), volume: vi.fn() }))
 vi.mock('../../sequencer/audio', () => ({ SequencerPlayer: class {
@@ -94,9 +96,9 @@ describe('shared timeline', () => {
   it('finds the stage and the step from the server clock alone', () => {
     expect([-1, 0, 5, 12, 19.9, 20, 99].map(second => stageAt(timeline, T0 + second * 1000))).toEqual([0, 0, 1, 2, 2, 3, 3])
     // 120 BPM is a two second bar, so each step takes 125 ms.
-    expect(barPosition(stages[2], 120, T0 + 12_500)).toBeNull()
-    expect([13_000, 13_125, 14_999, 15_000].map(ms => stepOf(barPosition(stages[2], 120, T0 + ms)))).toEqual([0, 1, 15, 0])
-    expect(barPosition(stages[2], 120, T0 + 20_000)).toBeNull()
+    expect(loopPosition(stages[2], 120, T0 + 12_500)).toBeNull()
+    expect([13_000, 13_125, 14_999, 15_000].map(ms => stepOf(loopPosition(stages[2], 120, T0 + ms)))).toEqual([0, 1, 15, 0])
+    expect(loopPosition(stages[2], 120, T0 + 20_000)).toBeNull()
   })
 })
 
@@ -114,6 +116,20 @@ describe('score rows', () => {
     expect(pitchName(60)).toBe('C4')
     expect(describeScore(scoreRows(versions[1], { changes: true }), 120)).toBe('One bar at 120 BPM. Kick on steps 1, 5. Piano: C4 at step 1.')
     expect(describeScore([], 90)).toBe('Silent bar at 90 BPM.')
+  })
+
+  it('follows and describes every bar of a longer version', () => {
+    const pattern = { ...createPattern(3), schema_version: '2.0' as const, tracks: createPattern(3).tracks.map(track => ({ ...track, notes: [],
+      steps: track.steps.map((_, step) => track.instrument === 'kick' && [0, 4, 40].includes(step)) })) }
+    const rows = scoreRows({ ...versions[0], pattern })
+    expect(describeScore(rows, 120, 3)).toBe('3 bars at 120 BPM. Kick on bar 1 steps 1, 5; bar 3 step 9.')
+    const { container } = render(<ScoreView rows={rows} tempo={120} bars={3} step={40} />)
+    expect(container.querySelectorAll('.score-cell')).toHaveLength(48)
+    expect(container.querySelectorAll('.score-cell.is-kept')).toHaveLength(3)
+    expect(screen.getByText('Bar 3').className).toBe('is-playing')
+    // 6 seconds for each play at 120 BPM.
+    const stage = { play_at: at(0), end_at: at(12) }
+    expect([0, 2000, 5999, 6000].map(ms => stepOf(loopPosition(stage, 120, T0 + ms, 48), 48))).toEqual([0, 16, 47, 0])
   })
 
   it('labels each final note with the version it came from', () => {

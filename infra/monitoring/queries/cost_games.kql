@@ -1,0 +1,9 @@
+// One row for each started game, newest first.
+// include shared/games.kql
+let status = "all"; let mode = "all";
+results
+| where (status == "all" or Status == status) and (mode == "all" or Mode == mode)
+| order by Started desc
+| project Game, Started, Status, Players, Mode, Bars, Rounds, Minutes, ['AI requests'] = AiRequests,
+    ['AI ($)'] = round(AiCost, 4), ['Functions and data ($)'] = round(OtherCost, 4), ['Total ($)'] = round(Cost, 4),
+    Details = iff(Tracked, "Complete", "Partial: before game tracking")

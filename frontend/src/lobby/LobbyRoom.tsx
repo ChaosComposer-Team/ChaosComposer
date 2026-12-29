@@ -12,6 +12,7 @@ import { GameTimer } from '../game/GameTimer'
 import { useGameClock, useServerClock } from '../game/useServerClock'
 import PlayerStatusSidebar from '../game/PlayerStatusSidebar'
 import { endingStages } from '../game/endgameTypes'
+import { BAR_OPTIONS, barsText, STEPS_PER_BAR } from '../sequencer/pattern'
 
 const api = new LobbyApi()
 const REFRESH_INTERVAL_MS = 5000
@@ -26,7 +27,7 @@ type LobbyRoomProps = {
   chatBridge?: ChatBridge
 }
 
-type Action = 'refresh' | 'ready' | 'leave' | 'start' | 'kick' | null
+type Action = 'refresh' | 'ready' | 'leave' | 'start' | 'kick' | 'settings' | null
 type SyncState = 'connecting' | 'connected' | 'reconnecting' | 'expired'
 
 function messageFrom(error: unknown): string {
@@ -37,6 +38,23 @@ function isInvalidSession(error: unknown): boolean {
   return error instanceof LobbyApiError && (error.status === 401 || error.status === 404)
 }
 
+/** Everyone sees the setting. Only the host gets a switch. */
+function MatchingSetting({ enabled, busy, onToggle }: { enabled: boolean; busy?: boolean; onToggle?: () => void }) {
+  const state = enabled ? 'On' : 'Off'
+  return <div className="arcade-lobby-field">
+    <div className="arcade-lobby-setting">
+      <span id="arcade-matching-label">Musical Chain Prompt Matching</span>
+      {onToggle
+        ? <button type="button" role="switch" className="arcade-switch" aria-checked={enabled} aria-labelledby="arcade-matching-label"
+          aria-describedby="arcade-matching-hint" disabled={busy} onClick={onToggle}><i aria-hidden="true" />{state}</button>
+        : <strong className={enabled ? 'is-on' : ''}>{state}</strong>}
+    </div>
+    <p id="arcade-matching-hint" className="arcade-lobby-start-hint">
+      AI evaluates how closely the final musical chain matches its original prompt. Song recognition is not supported.
+    </p>
+  </div>
+}
+
 export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true, chatBridge }: LobbyRoomProps) {
   const [room, setRoom] = useState<LobbyState | null>(null)
   const [loading, setLoading] = useState(true)
@@ -45,6 +63,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
   const [relayCircles, setRelayCircles] = useState(1)
   const [gameMode, setGameMode] = useState<'player_created' | 'ai_secret'>('player_created')
   const [challengeTheme, setChallengeTheme] = useState('')
+  const [bars, setBars] = useState(1)
   const [invalidSession, setInvalidSession] = useState(false)
   const [copyFeedback, setCopyFeedback] = useState('')
   const [syncState, setSyncState] = useState<SyncState>('connecting')
@@ -171,6 +190,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
 
   const me = room?.players.find((player) => player.player_id === session.player_id)
   const isLobby = room?.status === 'lobby'
+  const promptMatching = room?.prompt_matching ?? true
   const players = room?.players ?? []
   const capacity = room?.max_players ?? 6
   const slots = Array.from({ length: capacity }, (_, index) => players[index] ?? null)
@@ -234,6 +254,21 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
     }
   }
 
+  async function togglePromptMatching() {
+    if (!isLobby || !me?.is_host || loading || action || mutationInFlight.current || invalidSessionRef.current) return
+    mutationInFlight.current = true
+    setAction('settings')
+    setError('')
+    try {
+      updateRoom(await api.setPromptMatching(session, !promptMatching))
+    } catch (cause) {
+      handleRequestError(cause)
+    } finally {
+      finishMutation()
+      setAction(null)
+    }
+  }
+
   async function startGame() {
     if (!canStart || !room || mutationInFlight.current || invalidSessionRef.current) return
     mutationInFlight.current = true
@@ -241,7 +276,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
     setError('')
     try {
       const normalisedTheme = gameMode === 'ai_secret' ? (challengeTheme.trim() || null) : null
-      updateRoom(await api.startGame(session, room.state_version, selectedCircles, gameMode, normalisedTheme))
+      updateRoom(await api.startGame(session, room.state_version, selectedCircles, gameMode, normalisedTheme, bars))
     } catch (cause) {
       if (cause instanceof LobbyApiError && cause.status === 409) {
         try {
@@ -445,6 +480,19 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
                           ))}
                         </select>
                       </div>
+                      <div className="arcade-lobby-field">
+                        <label htmlFor="arcade-bars">Composition length</label>
+                        <select id="arcade-bars" value={bars} disabled={!!action} aria-describedby="arcade-bars-hint"
+                          onChange={(event) => setBars(Number(event.target.value))}>
+                          {BAR_OPTIONS.map((option) => (
+                            <option key={option} value={option}>{barsText(option)} · {option * STEPS_PER_BAR} steps</option>
+                          ))}
+                        </select>
+                        <p id="arcade-bars-hint" className="arcade-lobby-start-hint">
+                          Every player composes at this length for the whole game.
+                        </p>
+                      </div>
+                      <MatchingSetting enabled={promptMatching} busy={!!action && action !== 'settings'} onToggle={() => void togglePromptMatching()} />
                       <button
                         type="button"
                         className="arcade-lobby-start-button"
@@ -457,6 +505,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
                       {!allReady && <p className="arcade-lobby-start-hint">3–6 players must be ready to start.</p>}
                     </div>
                   )}
+                  {me && !me.is_host && <div className="arcade-lobby-start-area"><MatchingSetting enabled={promptMatching} /></div>}
                   <div className="arcade-lobby-divider" />
                   <div className="arcade-lobby-bottom-actions">
                     <button type="button" className="arcade-secondary" onClick={() => void refresh()} disabled={!!action}>

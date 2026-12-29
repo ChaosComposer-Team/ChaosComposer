@@ -5,7 +5,7 @@ Pattern format and instrument identifiers must be agreed with the sequencer owne
 """
 from enum import Enum
 from typing import Annotated, Literal, Union
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator, model_validator, TypeAdapter
 from datetime import datetime
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=24)]
@@ -19,6 +19,10 @@ MIN_RELAY_CIRCLES = 1
 MAX_RELAY_CIRCLES = 3
 MAX_CONTRIBUTIONS_PER_CHAIN = 12
 SUGGESTION_COUNT = 3
+STEPS_PER_BAR = 16
+MIN_BARS = 1
+MAX_BARS = 4
+MAX_STEPS = STEPS_PER_BAR * MAX_BARS
 MAX_IDEA_LENGTH = 120
 
 PromptCategory = Literal["song", "creative", "genre", "emotion", "scenario"]
@@ -76,6 +80,8 @@ class SessionState(APIModel):
     relay_circles: int = Field(default=1, ge=MIN_RELAY_CIRCLES, le=MAX_RELAY_CIRCLES)
     game_mode: GameMode = GameMode.player_created
     challenge_theme: str | None = None
+    bars: int = Field(default=MIN_BARS, ge=MIN_BARS, le=MAX_BARS, description="Length of every composition in this game. One bar has 16 steps.")
+    prompt_matching: bool = Field(default=True, description="Whether AI rates how well each final chain fits its prompt. The host can change it in the lobby.")
     current_round: int = Field(ge=0, description="0 before composing; composing rounds are numbered 1..total_rounds.")
     total_rounds: int = Field(ge=0, description="0 before start; relay_circles * player_count after start.")
     players: list[PlayerInfo]
@@ -100,11 +106,15 @@ class SessionStatus(APIModel):
 class ReadyRequest(APIModel):
     is_ready: bool
 
+class LobbySettingsRequest(APIModel):
+    prompt_matching: StrictBool
+
 class StartGameRequest(APIModel):
     expected_state_version: int = Field(ge=0)
     relay_circles: int = Field(default=1, ge=MIN_RELAY_CIRCLES, le=MAX_RELAY_CIRCLES)
     game_mode: GameMode = GameMode.player_created
     challenge_theme: ChallengeTheme | None = None
+    bars: int = Field(default=MIN_BARS, ge=MIN_BARS, le=MAX_BARS, strict=True, description="Fixed for the whole game once it starts.")
 
     @field_validator("challenge_theme", mode="after")
     @classmethod
@@ -139,30 +149,43 @@ class PromptSuggestionsResponse(APIModel):
 
 class PatternTrack(APIModel):
     instrument: Identifier = Field(description="Agreed sequencer instrument ID, e.g. kick. No audio file required.")
-    steps: list[bool] = Field(min_length=16, max_length=16, description="One on/off value for each of the 16 steps.")
+    steps: list[bool] = Field(min_length=STEPS_PER_BAR, max_length=MAX_STEPS, description="One on/off value for each step of the pattern.")
+
+StepCount = Literal[16, 32, 48, 64]
+
+
+def _check_track_lengths(pattern) -> None:
+    if any(len(track.steps) != pattern.step_count for track in pattern.tracks):
+        raise ValueError("Every track needs exactly step_count steps")
+
 
 class MusicalPattern(APIModel):
     schema_version: Literal["1.0"] = "1.0"
     tempo: float = Field(ge=30, le=300, description="BPM; proposed bounds to agree with the team.")
-    step_count: Literal[16] = 16
+    step_count: StepCount = Field(default=STEPS_PER_BAR, description="16 steps for each bar, 1 to 4 bars.")
     tracks: list[PatternTrack] = Field(min_length=1, max_length=16, description="Proposed percussion-only MVP format. Instrument IDs must be unique.")
+
+    @model_validator(mode="after")
+    def equal_lengths(self):
+        _check_track_lengths(self)
+        return self
 
 MELODIC_INSTRUMENTS = {"bass", "synth", "piano"}
 PATTERN_INSTRUMENTS = MELODIC_INSTRUMENTS | {"kick", "snare", "hihat", "clap", "tom"}
 
 
-# 32 full rows of the piano roll for each instrument. A full 12-round chain stays below 1 MB.
+# 32 full one-bar rows of the piano roll for each instrument. A full 12-round chain stays below 1 MB.
 MAX_NOTES = 512
 
 
 class MusicalNote(APIModel):
     pitch: int = Field(strict=True, ge=0, le=127, description="MIDI pitch")
-    start: int = Field(strict=True, ge=0, le=15, description="Zero-based sixteenth-note onset")
-    duration: int = Field(strict=True, ge=1, le=16, description="Length in sixteenth-note steps")
+    start: int = Field(strict=True, ge=0, le=MAX_STEPS - 1, description="Zero-based sixteenth-note onset")
+    duration: int = Field(strict=True, ge=1, le=MAX_STEPS, description="Length in sixteenth-note steps")
 
 
 class PatternTrackV2(PatternTrack):
-    steps: list[Annotated[bool, Field(strict=True)]] = Field(min_length=16, max_length=16)
+    steps: list[Annotated[bool, Field(strict=True)]] = Field(min_length=STEPS_PER_BAR, max_length=MAX_STEPS)
     notes: list[MusicalNote] = Field(max_length=MAX_NOTES)
 
     @model_validator(mode="after")
@@ -176,13 +199,13 @@ class PatternTrackV2(PatternTrack):
             return self
         positions = set()
         for note in self.notes:
-            if note.start + note.duration > 16:
-                raise ValueError("Notes must end within the bar")
+            if note.start + note.duration > len(self.steps):
+                raise ValueError("Notes must end within the pattern")
             key = (note.pitch, note.start)
             if key in positions:
                 raise ValueError("Duplicate note onset and pitch")
             positions.add(key)
-        if self.steps != [any(note.start == step for note in self.notes) for step in range(16)]:
+        if self.steps != [any(note.start == step for note in self.notes) for step in range(len(self.steps))]:
             raise ValueError("Melodic steps must match note onsets")
         return self
 
@@ -190,7 +213,7 @@ class PatternTrackV2(PatternTrack):
 class MusicalPatternV2(APIModel):
     schema_version: Literal["2.0"]
     tempo: float = Field(ge=30, le=300)
-    step_count: Literal[16] = 16
+    step_count: StepCount = STEPS_PER_BAR
     tracks: list[PatternTrackV2] = Field(min_length=1, max_length=8)
     recordings: list[Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]] = Field(
         default_factory=list, max_length=4, exclude_if=lambda value: not value)
@@ -198,6 +221,7 @@ class MusicalPatternV2(APIModel):
 
     @model_validator(mode="after")
     def unique_instruments(self):
+        _check_track_lengths(self)
         if len(set(self.recordings)) != len(self.recordings):
             raise ValueError("Duplicate recordings")
         instruments = [track.instrument for track in self.tracks]
@@ -219,6 +243,7 @@ class PromptAssignment(APIModel):
     chain_id: Identifier
     round: Literal[1] = 1
     prompt: str
+    bars: int = Field(default=MIN_BARS, ge=MIN_BARS, le=MAX_BARS, description="Length of the new composition.")
 
 class PatternAssignment(APIModel):
     kind: Literal["pattern"] = "pattern"

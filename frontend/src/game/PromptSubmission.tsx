@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { GameApi, GameApiError } from './api'
 import type { PlayerSession, SessionState } from './api'
+import { barsText } from '../sequencer/pattern'
 import PromptIdeas from './PromptIdeas'
 import { clearPendingPrompt, readPendingPrompt, savePendingPrompt } from '../lobby/session'
 
@@ -120,6 +121,7 @@ export default function PromptSubmission({ session, room, onState, onInvalidSess
         <p>Waiting for the other players. The music editor will open automatically.</p>
       </div> : <><form onSubmit={event => void submit(event)} noValidate aria-busy={busy}>
         <p>Imagine a scene, mood or story for another player to turn into music.</p>
+        <p className="arcade-prompt-length">Every composition in this game is <strong>{barsText(room.bars ?? 1)}</strong> long.</p>
         <small>Your prompt is sent to Azure AI for a safety check before submission.</small>
         <label htmlFor="musical-prompt">Your prompt</label>
         <textarea id="musical-prompt" ref={input} value={text} rows={4}

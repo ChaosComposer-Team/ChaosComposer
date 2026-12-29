@@ -5,33 +5,35 @@ import type { MusicVersion, RevealStage } from '../endgameTypes'
 import type { AudioPreferences } from '../CompositionPlayer'
 import { SequencerPlayer } from '../../sequencer/audio'
 import { parsePattern } from '../../sequencer/pattern'
-import { barPosition, stepOf } from './timeline'
+import type { MusicalPattern } from '../../sequencer/pattern'
+import { loopPosition, stepOf } from './timeline'
 
 const reducedMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /** Current step from the shared clock. It also runs while the sound is muted or blocked. */
-export function useSharedPlayhead(stage: RevealStage, tempo: number | undefined, serverNow: () => number) {
+export function useSharedPlayhead(stage: RevealStage, pattern: Pick<MusicalPattern, 'tempo' | 'step_count'> | undefined, serverNow: () => number) {
   const playhead = useRef<HTMLSpanElement>(null)
   const [step, setStep] = useState<number | null>(null)
   const { play_at, end_at } = stage
+  const tempo = pattern?.tempo, stepCount = pattern?.step_count
   useEffect(() => {
-    if (!tempo) return
+    if (!tempo || !stepCount) return
     let frame = 0
     const smooth = !reducedMotion()
     const draw = () => {
-      const position = barPosition({ play_at, end_at }, tempo, serverNow())
-      const current = stepOf(position)
+      const position = loopPosition({ play_at, end_at }, tempo, serverNow(), stepCount)
+      const current = stepOf(position, stepCount)
       setStep(current)
       const line = playhead.current
       if (line) {
         line.hidden = position === null
-        if (position !== null) line.style.left = `${(smooth ? position : current! / 16) * 100}%`
+        if (position !== null) line.style.left = `${(smooth ? position : current! / stepCount) * 100}%`
       }
       frame = requestAnimationFrame(draw)
     }
     frame = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(frame)
-  }, [play_at, end_at, tempo, serverNow])
+  }, [play_at, end_at, tempo, stepCount, serverNow])
   return { playhead, step: tempo ? step : null }
 }
 

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import type { EndgameState } from './endgameTypes'
 import { AWARD_COPY, bestTracks, fanWinners, masterWinners, playerName, promptAuthor } from './awards'
 import { MasterMessage } from './EndgameAI'
+import { PromptMatchSlide } from './PromptMatch'
 import { Avatar } from './reveal/Avatar'
 import './awards-show.css'
 
@@ -19,7 +20,7 @@ function Opening({ state }: { state: EndgameState }) {
   const notes = state.chains?.flatMap(chain => chain.pattern.tracks).reduce((total, track) =>
     total + (track.notes?.length || track.steps.filter(Boolean).length), 0) ?? 0
   return <div className="show-card is-opening">
-    <div className="show-title"><h2>That’s a wrap!</h2><p>Three awards are coming up. First, look at what this room made.</p></div>
+    <div className="show-title"><h2>That’s a wrap!</h2><p>{state.awards_show?.slides === 5 ? 'Four' : 'Three'} awards are coming up. First, look at what this room made.</p></div>
     <dl className="show-numbers">
       {[[state.chain_count, 'tracks'], [versions.length, 'versions'], [notes, 'notes in the final loops']].map(([value, label]) =>
         <div key={label}><dd>{value}</dd><dt>{label}</dt></div>)}
@@ -63,8 +64,13 @@ function BestTrack({ state }: { state: EndgameState }) {
     </li>)}</ol> : <p className="show-none">No track was rated this time.</p>}</Card>
 }
 
-const SLIDES = [Opening, FanFavourite, MasterGuesserSlide, BestTrack]
-const NAMES = ['Opening', AWARD_COPY.fans.name, AWARD_COPY.master.name, AWARD_COPY.track.name]
+type SlideEntry = { name: string; Slide: (props: { state: EndgameState }) => ReactNode }
+const SLIDES: SlideEntry[] = [
+  { name: 'Opening', Slide: Opening }, { name: AWARD_COPY.fans.name, Slide: FanFavourite },
+  { name: AWARD_COPY.master.name, Slide: MasterGuesserSlide }, { name: AWARD_COPY.track.name, Slide: BestTrack },
+]
+// Only in games with AI prompt matching. The server then counts five slides.
+const WITH_MATCH: SlideEntry[] = SLIDES.toSpliced(3, 0, { name: AWARD_COPY.match.name, Slide: PromptMatchSlide })
 
 /** Full-screen awards for the whole room, one card at a time. The host sets the pace. */
 export function AwardsShow({ state, slide, isHost, busy, error, now, control, onSkip }: {
@@ -73,6 +79,7 @@ export function AwardsShow({ state, slide, isHost, busy, error, now, control, on
 }) {
   const show = state.awards_show!
   const last = show.slides - 1
+  const slides = (show.slides === WITH_MATCH.length ? WITH_MATCH : SLIDES).slice(0, show.slides)
   // Joining in the middle of an automatic slide continues its progress bar.
   const [mountedAt] = useState(now)
   const passed = Math.max(0, mountedAt - Date.parse(show.started_at)) / 1000 - (slide - show.slide) * show.seconds
@@ -89,15 +96,15 @@ export function AwardsShow({ state, slide, isHost, busy, error, now, control, on
 
   return <main className="awards-show" aria-label="The Chaos Awards">
     <h1 className="ending-announcement">The Chaos Awards</h1>
-    <ol className="show-progress" aria-label="Awards">{NAMES.slice(0, show.slides).map((name, index) =>
+    <ol className="show-progress" aria-label="Awards">{slides.map(({ name }, index) =>
       <li key={name} aria-label={name} aria-current={index === slide ? 'step' : undefined}
         className={index < slide || (index === slide && !show.auto) ? 'is-full' : ''}>
         {index === slide && show.auto && <i key={`${show.started_at}:${slide}`}
           style={{ animationDuration: `${show.seconds}s`, animationDelay: `${-Math.min(show.seconds, Math.max(0, passed))}s` }} />}</li>)}</ol>
     <div className="show-window">
-      <div className="show-strip" aria-live="polite" style={{ transform: `translateX(${-100 * slide}%)` }}>{SLIDES.slice(0, show.slides).map((Slide, index) =>
+      <div className="show-strip" aria-live="polite" style={{ transform: `translateX(${-100 * slide}%)` }}>{slides.map(({ name, Slide }, index) =>
         // Later winners stay out of the page until the room gets there.
-        <section key={NAMES[index]} aria-label={NAMES[index]} aria-hidden={index !== slide} inert={index !== slide}>
+        <section key={name} aria-label={name} aria-hidden={index !== slide} inert={index !== slide}>
           {index <= slide && <Slide state={state} />}</section>)}</div>
     </div>
     <footer className="show-controls">

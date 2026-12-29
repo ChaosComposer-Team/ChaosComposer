@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import BeatSequencer from '../sequencer/BeatSequencer'
-import { createPattern, parsePattern } from '../sequencer/pattern'
+import { barCount, barsText, createPattern, parsePattern } from '../sequencer/pattern'
 import type { MusicalPattern } from '../sequencer/pattern'
 import { GameApi, GameApiError } from './api'
 import type { Assignment, PatternSubmission, PlayerSession, SessionState } from './api'
@@ -175,6 +175,7 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
       <section className="round-status" aria-label="Game progress">
         <strong>Room {session.session_code}</strong>
         {room && <span>Round {room.current_round} of {room.total_rounds}</span>}
+        {room && room.status !== 'lobby' && <span>Length: {barsText(room.bars ?? 1)}</span>}
         {room?.status === 'composing' && <span>{room.submitted_player_ids.length} of {room.players.length} submitted</span>}
         {room?.status === 'composing' && <GameTimer session={session} room={room} apiBaseUrl={apiBaseUrl} now={gameNow}
           label="Time left in this round" onState={updateRoom} />}
@@ -251,7 +252,7 @@ function RoundEditor({ session, apiBaseUrl, assignment, challengeTheme, secondsL
   const [error, setError] = useState('')
   const request = useRef<AbortController | null>(null)
   const [pattern, setPattern] = useState<MusicalPattern>(() => attempt?.pattern ??
-    (assignment.kind === 'pattern' ? assignment.pattern : createPattern()))
+    (assignment.kind === 'pattern' ? assignment.pattern : createPattern(assignment.bars)))
   const [showIntro] = useState(() => assignment.round === 1 && assignment.kind === 'prompt' && !attempt &&
     !timeUp && (secondsLeft === null || secondsLeft > 5) && typeof HTMLElement.prototype.animate === 'function')
   const [showTheme] = useState(() => showIntro && Boolean(challengeTheme) && (secondsLeft === null || secondsLeft > 8))
@@ -386,9 +387,8 @@ function RoundEditor({ session, apiBaseUrl, assignment, challengeTheme, secondsL
           {' '}One small edit is enough. Choose <strong>Submit pattern</strong> when you’re ready.</p>
       </div>}
       <div hidden={intro !== 'ready'} className={showIntro && intro === 'ready' ? 'first-round-sequencer' : undefined}>
-        <BeatSequencer initialPattern={pattern}
+        <BeatSequencer initialPattern={pattern} bars={barCount(pattern)}
           showStarterBeat={assignment.kind === 'prompt'}
-          onUploadRecording={(blob,signal) => new GameApi(session,apiBaseUrl).uploadRecording(blob,signal)}
           onReadRecording={(id,signal) => new GameApi(session,apiBaseUrl).getRecording(assignment.chain_id,id,signal)}
           onGenerateStarter={assignment.kind === 'prompt' ? signal => new GameApi(session,apiBaseUrl).generateStarter(signal) : undefined} locked={Boolean(attempt) || accepted || timeUp}
           onPatternChange={setPattern}

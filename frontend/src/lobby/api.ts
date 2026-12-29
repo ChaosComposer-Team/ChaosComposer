@@ -104,12 +104,20 @@ export class LobbyApi {
     )
   }
 
+  setPromptMatching(session: PlayerSession, enabled: boolean): Promise<LobbyState> {
+    return this.request<LobbyState>(
+      'PUT', `/sessions/${normaliseRoomCode(session.session_code)}/settings`,
+      { token: session.player_token, body: { prompt_matching: enabled } },
+    )
+  }
+
   async startGame(
     session: PlayerSession,
     expectedStateVersion: number,
     relayCircles = 1,
     gameMode: 'player_created' | 'ai_secret' = 'player_created',
     challengeTheme: string | null = null,
+    bars = 1,
     signal?: AbortSignal,
   ): Promise<LobbyState> {
     try {
@@ -123,6 +131,7 @@ export class LobbyApi {
             ...(gameMode === 'ai_secret'
               ? { game_mode: gameMode, challenge_theme: challengeTheme }
               : {}),
+            ...(bars > 1 ? { bars } : {}),
           },
           signal,
         },

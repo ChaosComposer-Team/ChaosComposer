@@ -13,7 +13,7 @@ from azure_functions_openapi.spec import get_openapi_json
 from azure_functions_openapi.swagger_ui import render_swagger_ui
 from models import (
     ErrorResponse, CreateSessionRequest, JoinSessionRequest, SessionCreated,
-    PlayerCredentials, SessionState, ReadyRequest, StartGameRequest,
+    PlayerCredentials, SessionState, LobbySettingsRequest, ReadyRequest, StartGameRequest,
     SubmitPromptRequest, AssignmentResponse, SubmitPatternRequest,
     AdvanceRoundRequest, RevealResponse, PauseRequest, PlayAgainRequest,
     SessionStatus, PromptSuggestionsRequest, PromptSuggestionsResponse,
@@ -30,6 +30,7 @@ from player_http import (
     handle_join_http,
     handle_get_lobby_http,
     handle_ready_http,
+    handle_settings_http,
     handle_leave_http,
     handle_kick_http,
 )
@@ -87,6 +88,7 @@ from ai_job_service import get_ai_job_service
 from evolution_service import schedule_musical_evolution
 from ai_job_store import ai_queue_configured
 from ai_jobs import DEFAULT_AI_POISON_QUEUE_NAME, DEFAULT_AI_QUEUE_NAME, queue_job_line
+from game_usage import current_game, reset_current_game
 
 app = func.FunctionApp()
 logger = logging.getLogger(__name__)
@@ -377,6 +379,24 @@ def set_ready(req: func.HttpRequest) -> func.HttpResponse:
     return response
 
 
+@app.route(route='sessions/{session_code}/settings', methods=['PUT'], auth_level=func.AuthLevel.ANONYMOUS)
+@openapi(
+    summary='Change the game settings (host only)',
+    description='Turn AI prompt matching on or off for the next game. Lobby only: the setting is locked once the game starts. Every player sees it in the room state.',
+    route='/api/sessions/{session_code}/settings', method='put',
+    parameters=PLAYER_TOKEN,
+    requests=LobbySettingsRequest,
+    responses=documented_responses(SessionState, success=200, errors=(401, 403, 404, 409, 422, 503)),
+    tags=['players'],
+)
+def change_settings(req: func.HttpRequest) -> func.HttpResponse:
+    response = run_player_handler(req, handle_settings_http)
+    if response.status_code == 200 and realtime_available():
+        state = json.loads(response.get_body())
+        notify_room_changed(state["session_code"], "settings_changed", state["state_version"])
+    return response
+
+
 @app.route(route='sessions/{session_code}/players/me', methods=['DELETE'], auth_level=func.AuthLevel.ANONYMOUS)
 @openapi(
     summary='Leave the lobby or active game',
@@ -465,7 +485,7 @@ def _previous_generated_prompts(session_code: str) -> list[str]:
 @app.route(route='sessions/{session_code}/start', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
 @openapi(
     summary='Start the game (host only)',
-    description='Require lobby, 3-6 players, all ready, valid relay_circles, and matching expected_state_version. Freeze player order and total_rounds=relay_circles * N; enter prompt_submission with current_round=0. With game_mode=ai_secret, generate one private prompt per chain (AI, or ready-made prompts if AI is unavailable) and enter composing round 1 directly; the response never contains them. Conditional persistence must reject concurrent or stale starts.',
+    description='Require lobby, 3-6 players, all ready, valid relay_circles, and matching expected_state_version. Freeze player order, the composition length (bars) and total_rounds=relay_circles * N; enter prompt_submission with current_round=0. With game_mode=ai_secret, generate one private prompt per chain (AI, or ready-made prompts if AI is unavailable) and enter composing round 1 directly; the response never contains them. Conditional persistence must reject concurrent or stale starts.',
     route='/api/sessions/{session_code}/start', method='post',
     parameters=PLAYER_TOKEN,
     requests=StartGameRequest,
@@ -606,7 +626,7 @@ def starter_composition(req: func.HttpRequest) -> func.HttpResponse:
     if assignment.kind != "prompt":
         return json_error("conflict", "AI starters are only available in the first composing round.", 409)
     try:
-        pattern = generate_starter(assignment.prompt, get_ai_service())
+        pattern = generate_starter(assignment.prompt, get_ai_service(), assignment.bars)
         return func.HttpResponse(pattern.model_dump_json(), mimetype="application/json",
                                  headers={"Cache-Control": "no-store"})
     except (AIError, ValueError):
@@ -892,6 +912,7 @@ def process_ai_evaluation_job(msg: func.QueueMessage, context: func.Context) -> 
     """Execute background AI evaluation jobs from Azure Queue Storage."""
     started = datetime.now(timezone.utc)
     outcome = "retry"
+    reset_current_game()
     try:
         outcome = get_ai_job_service().process_queue_message(
             msg.get_body(),
@@ -899,7 +920,7 @@ def process_ai_evaluation_job(msg: func.QueueMessage, context: func.Context) -> 
             signalr_out=GameNotifications(),
         )
     finally:
-        logger.info(queue_job_line(msg, context.invocation_id, outcome, started))
+        logger.info(queue_job_line(msg, context.invocation_id, outcome, started, current_game()))
 
 
 @app.queue_trigger(
@@ -910,9 +931,10 @@ def process_ai_evaluation_job(msg: func.QueueMessage, context: func.Context) -> 
 def process_ai_evaluation_poison_job(msg: func.QueueMessage, context: func.Context) -> None:
     """Mark exhausted AI jobs unavailable so players never remain stuck on pending."""
     started = datetime.now(timezone.utc)
+    reset_current_game()
     outcome = get_ai_job_service().handle_poison_message(
         msg.get_body(),
         signalr_out=GameNotifications(),
     )
-    logger.warning(queue_job_line(msg, context.invocation_id, "poisoned", started))
+    logger.warning(queue_job_line(msg, context.invocation_id, "poisoned", started, current_game()))
     logger.warning("AI evaluation poison message handled (outcome=%s).", outcome)

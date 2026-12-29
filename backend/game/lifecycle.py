@@ -7,6 +7,8 @@ MIN_PLAYERS = 3
 MAX_PLAYERS = 6
 MAX_RELAY_CIRCLES = 3
 MAX_CONTRIBUTIONS_PER_CHAIN = 12
+MIN_BARS = 1
+MAX_BARS = 4
 ROUND_DURATION = timedelta(minutes=4)
 FIRST_COMPOSING_ROUND_DURATION = ROUND_DURATION
 
@@ -28,6 +30,7 @@ def start_game(
     relay_circles: int = 1,
     game_mode: str = "player_created",
     challenge_theme: str | None = None,
+    bars: int = 1,
 ) -> None:
     if game.phase != GamePhase.LOBBY:
         raise ValueError("Game can only be started from the lobby")
@@ -44,9 +47,13 @@ def start_game(
     if relay_circles not in allowed_relay_circles(len(game.player_order)):
         raise ValueError("Invalid relay circles for current player count")
 
+    if not MIN_BARS <= bars <= MAX_BARS:
+        raise ValueError("Compositions must have between 1 and 4 bars")
+
     game.relay_circles = relay_circles
     game.game_mode = game_mode
     game.challenge_theme = challenge_theme if game_mode == "ai_secret" else None
+    game.bars = bars
     game.phase = GamePhase.PROMPT_SUBMISSION
     game.state_version += 1
     game.round_started_at = datetime.now(timezone.utc)
@@ -257,6 +264,7 @@ def reset_game_for_play_again(game: GameState, requesting_player_id: str) -> Non
     game.relay_circles = 1
     game.game_mode = "player_created"
     game.challenge_theme = None
+    game.bars = MIN_BARS
     game.player_order = []
     game.chain_ids = []
     game.initial_assignments = {}

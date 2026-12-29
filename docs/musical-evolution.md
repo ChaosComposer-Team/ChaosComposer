@@ -33,11 +33,16 @@ server clock, so moving on needs no write, queue message or client request.
 | Stage | Length |
 | --- | --- |
 | Intro | 4 s |
-| Version | 2.2 s handover, then the fewest whole bars that last at least 8 s |
-| Finale | 2.2 s handover, then the fewest whole bars that last at least 16 s |
+| Version | 2.2 s handover, then the fewest complete plays that last at least 8 s |
+| Finale | 2.2 s handover, then the fewest complete plays that last at least 16 s |
 
 A four-version chain takes about 65 to 70 seconds, depending on its tempos. The stage deadline is the end of the
-schedule. A pattern is one 4/4 bar, so playback always ends on a bar line.
+schedule. Playback always ends at the end of the composition.
+
+Compositions have 1 to 4 bars, and every version plays in full. At 120 BPM four bars
+last 8 seconds, so the schedule is the same as for one bar. Only slow, long music
+takes more time: four bars at 60 BPM last 16 seconds, and the slowest possible version
+(four bars at 30 BPM) lasts 32 seconds. The host can still skip.
 
 - Browsers estimate the server clock from `server_time` and start each version
   at its `play_at` time through the existing sequencer.
@@ -59,6 +64,10 @@ Saved notes have no IDs. A note counts as the same note only when instrument, pi
 and start step match. The analysis therefore never says that a note "moved", only
 that one left and another arrived. Schema 1.0 patterns use the same default
 pitches as the player.
+
+Compositions with several bars get two more facts: which bars changed since the version
+before, and which bars repeat or differ inside a version. Positions name the bar and
+the step inside it. One-bar games produce the same facts and AI input as before.
 
 Voice recordings play in the reveal but are not analysed.
 
@@ -101,6 +110,9 @@ seconds before that stage starts, so every player sees the same text. Later
 stages and voting pick up a late answer. Temporary failures use the queue's three
 attempts. If all fail, a failure hook stores a fallback, including from the
 poison queue.
+
+A very dense chain (12 versions of four full bars) can exceed the shared 24,000-byte
+request limit. It then gets the commentary written from the measured facts.
 
 ### Privacy
 

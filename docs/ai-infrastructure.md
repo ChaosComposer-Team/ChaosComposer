@@ -84,6 +84,9 @@ fallback and evaluation. Its handler is registered with
 `register_ai_job_handler`, which also accepts an `on_failure` hook that runs when
 a job has failed for good.
 
+[AI prompt matching](prompt-matching.md) uses the same worker to estimate how well
+each final loop fits its prompt.
+
 `generate_structured` accepts `timeout=` (1 to 60 seconds for each attempt) for
 background jobs with longer output. Keep the default for requests that a player
 waits for.

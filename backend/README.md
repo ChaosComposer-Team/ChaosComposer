@@ -104,7 +104,8 @@ For the frontend, run `cd frontend; npm ci` before `npm run build` or `npm test`
   use the authenticated room-scoped negotiate and subscribe routes for SignalR.
 
 The chain comparison, reveal schedule and AI commentary are described in
-[Musical evolution reveal](../docs/musical-evolution.md).
+[Musical evolution reveal](../docs/musical-evolution.md). The award for the loop that
+fits its prompt best is described in [AI prompt matching](../docs/prompt-matching.md).
 
 The repository handles conditional updates for a single chain. Submission IDs
 are scoped to that chain. Keep the same ID, player, round and pattern when
