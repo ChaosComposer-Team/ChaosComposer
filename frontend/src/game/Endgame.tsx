@@ -12,6 +12,7 @@ import type { AudioPreferences } from './CompositionPlayer'
 import { PlaybackClock } from './playbackClock'
 import { useGameClock } from './useServerClock'
 import { AwardsShow } from './AwardsShow'
+import { PromptMatchDetails, PromptMatchPanel } from './PromptMatch'
 import { AWARD_COPY, bestTracks, fanWinners, playerName, promptAuthor, useAwardsSlide } from './awards'
 import { Avatar } from './reveal/Avatar'
 import { ChainExplorer } from './reveal/ChainExplorer'
@@ -470,6 +471,7 @@ function Awards({ state, session, apiBaseUrl }: { state: EndgameState; session: 
         </section>
         <MasterGuesser state={state} />
       </div>
+      <PromptMatchPanel state={state} selectedId={selectedId} onSelect={setSelectedId} />
     </div>
     <section className="ending-listen" aria-label="Listen to every track">
       <h2>Listen again</h2>
@@ -479,6 +481,7 @@ function Awards({ state, session, apiBaseUrl }: { state: EndgameState; session: 
           <strong>{chain?.original_prompt}</strong>
           <span>{promptAuthor(state, chain)} · {row.average === null ? 'Unrated' : `★ ${row.average.toFixed(2)}`}</span></button>
       })}</div>
+      <PromptMatchDetails row={state.results?.prompt_matching?.chains.find(row => row.chain_id === selectedId)} />
       {selected && <ChainExplorer key={selected.chain_id} state={state} chain={selected} session={session} apiBaseUrl={apiBaseUrl} />}
     </section>
   </div>

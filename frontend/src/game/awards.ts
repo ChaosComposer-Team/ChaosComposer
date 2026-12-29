@@ -5,6 +5,7 @@ export const AWARD_COPY = {
   track: { name: 'Best Track', description: 'The track with the highest star rating from the room.' },
   fans: { name: 'Fan Favourite', description: 'The player whose guesses got the most votes.' },
   master: { name: 'Master Guesser', description: 'The player whose guesses came closest to the real prompts, scored by AI.' },
+  match: { name: 'True to the Prompt', description: 'The loop that fits its original prompt best. An AI read the notes and estimated it.' },
 } as const
 
 export function playerName(state: EndgameState, id?: string | null): string {

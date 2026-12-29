@@ -71,6 +71,17 @@ export type MasterGuesserResult = {
   }[]
 }
 
+// How well each final loop fits its prompt, estimated by AI from the notes. Not related to guesses or votes.
+export type MatchAspect = {
+  aspect: 'pace' | 'rhythm' | 'melody' | 'harmony' | 'texture'; fit: number; wants: string; music_shows: string
+}
+export type MatchLimitation = 'silent' | 'few_notes' | 'recordings' | 'song' | 'open_prompt' | 'few_aspects'
+export type PromptMatch = { chain_id: string } & (
+  | { status: 'pending' }
+  | { status: 'unavailable' | 'unscored'; limitations?: MatchLimitation[] }
+  | { status: 'ready'; limitations: MatchLimitation[]; score: number; category: string; verdict: string; aspects: MatchAspect[] })
+export type PromptMatching = { status: 'pending' | 'completed' | 'unavailable'; winner_ids: string[]; chains: PromptMatch[] }
+
 /** Shared position in the awards show. `slide` equal to `slides` means the final results. */
 export type AwardsShowState = { slide: number; auto: boolean; started_at: string; slides: number; seconds: number }
 
@@ -88,5 +99,5 @@ export type EndgameState = {
   ended_early?: boolean
   abandon_reason?: string | null
   awards_show?: AwardsShowState
-  results?: { best_tracks: TrackRanking[]; fan_favourites: FanRanking[]; ai_evaluation: MasterGuesserResult | null }
+  results?: { best_tracks: TrackRanking[]; fan_favourites: FanRanking[]; ai_evaluation: MasterGuesserResult | null; prompt_matching?: PromptMatching }
 }
