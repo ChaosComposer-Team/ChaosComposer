@@ -130,7 +130,6 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
       },
     })
 
-    // just do poll every 5s when offline, with a 30s safety reconciliation when live
     const interval = window.setInterval(() => {
       if (!liveUpdatesRef.current || Date.now() - lastFetchStarted >= REALTIME_SAFETY_SYNC_MS) {
         void fetchRoom()
@@ -292,7 +291,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
   async function copyCode() {
     try {
       await navigator.clipboard.writeText(session.session_code)
-      setCopyFeedback('Copied!')
+      setCopyFeedback('Copied')
     } catch {
       setCopyFeedback('Select the room code to copy it.')
     }
@@ -392,12 +391,12 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
                     onClick={() => void toggleReady()}
                     aria-pressed={me?.is_ready ?? false}
                   >
-                    {action === 'ready' ? 'Updating…' : me?.is_ready ? '✓ Ready — change' : "I'm ready!"}
+                    {action === 'ready' ? 'Updating…' : me?.is_ready ? '✓ Ready — change' : "I'm ready"}
                   </button>
                   <p className="arcade-lobby-hint">
                     {players.length < 3
                       ? `Waiting for ${3 - players.length} more ${3 - players.length === 1 ? 'player' : 'players'}.`
-                      : allReady ? 'Everyone is ready!' : 'Waiting for everyone to get ready.'}
+                      : allReady ? 'Everyone is ready' : 'Waiting for everyone to get ready.'}
                   </p>
                   {me?.is_host && (
                     <div className="arcade-lobby-start-area">

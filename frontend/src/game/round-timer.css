@@ -19,21 +19,18 @@
 .round-timer i { display: inline-block; width: .64em; font-style: normal; text-align: center; }
 .round-timer i:nth-child(3) { width: .32em; }
 .round-timer [role=timer] { white-space: nowrap; font: 800 28px/1 var(--ui-font, system-ui); font-variant-numeric: tabular-nums; letter-spacing: 0; }
-.round-timer.is-low [role=timer] { animation: round-timer-beat 1s ease-in-out infinite; }
 .round-timer-warning { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Composing header. Kept behind the first-round prompt card until docking completes. */
 .round-status:has(.round-timer) { align-items: center; }
 .round-status > .game-timer { margin-left: auto; }
 .arcade-legacy .round-status .round-timer, .round-status .round-timer { padding: 0; border: 0; background: none; color: var(--timer-colour); }
 .round-timer.is-paused { --timer-colour: var(--arcade-lilac, #bea5ff); }
-.round-timer.is-paused [role=timer] { animation: none; }
 .round-timer-paused { padding: 3px 8px; background: var(--timer-colour); color: #14213b; font: 800 13px/1.3 var(--ui-font, system-ui); }
 .game-timer { position: relative; flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 14px; }
 .game-timer small { flex-basis: 100%; text-align: right; color: var(--arcade-coral, #ff9b92); font-size: 13px; }
 .game-timer .game-timer-pause { min-height: 44px; padding: 0 14px; border: 2px solid var(--arcade-outline, #41638e); border-radius: 0; background: var(--arcade-panel-light, #1b3256); color: var(--arcade-ink, #f6f7ff); font: 800 14px/1 var(--ui-font, system-ui); cursor: pointer; }
 .game-timer .game-timer-pause:hover:enabled { border-color: var(--arcade-lime, #ddfa75); background: #29487a; }
 .game-timer .game-timer-pause:focus-visible { outline: 3px solid var(--arcade-blue, #72d8f5); outline-offset: 3px; }
-@keyframes round-timer-beat { 50% { opacity: .82; } }
 @media (max-width: 480px) {
   .round-timer { gap: 8px; }
   .round-timer svg { width: 38px; height: 38px; }
@@ -44,5 +41,4 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .round-timer, .round-timer-arc { transition: none; }
-  .round-timer.is-low [role=timer] { animation: none; }
 }

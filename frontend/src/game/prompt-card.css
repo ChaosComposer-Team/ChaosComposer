@@ -1,7 +1,7 @@
 .prompt-card,
 .studio .turn-assignment.prompt-card {
   text-align: center;
-  background: radial-gradient(ellipse at center, #57374c99, transparent 72%), #271f38;
+  background: #271f38;
   border: 2px solid var(--arcade-coral);
   border-radius: 0;
   box-shadow: 5px 5px 0 var(--arcade-shadow);
@@ -13,7 +13,6 @@
   color: var(--arcade-lilac);
   font: 10px/1.8 var(--pixel-font);
   letter-spacing: normal;
-  text-transform: uppercase;
 }
 
 .prompt-card .prompt-card-quote {

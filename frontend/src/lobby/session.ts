@@ -36,7 +36,6 @@ export function clearLobbySession(): void {
   try {
     window.sessionStorage.removeItem(STORAGE_KEY)
   } catch {
-    // Ignore unavailable storage.
   }
 }
 
@@ -56,5 +55,5 @@ export function savePendingPrompt(session: PlayerSession, prompt: string): void 
 
 export function clearPendingPrompt(session: PlayerSession): void {
   try { sessionStorage.removeItem(promptStorageKey(session)) }
-  catch { /* Storage is optional. */ }
+  catch {}
 }

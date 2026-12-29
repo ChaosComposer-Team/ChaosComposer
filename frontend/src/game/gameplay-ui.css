@@ -134,7 +134,6 @@
   font-size: 11px;
   font-weight: 700;
   color: var(--arcade-lilac, #bea5ff);
-  text-transform: uppercase;
 }
 
 .player-status-list {

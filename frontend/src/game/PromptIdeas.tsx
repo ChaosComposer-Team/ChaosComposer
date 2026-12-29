@@ -28,8 +28,8 @@ export default function PromptIdeas({ session, draft, disabled, onUse, onInvalid
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState<PromptSuggestions | null>(null)
-  const [guided, setGuided] = useState(false) // Whether the ideas on screen were guided.
-  const [replacement, setReplacement] = useState('') // An idea waiting to replace the player's own text.
+  const [guided, setGuided] = useState(false)
+  const [replacement, setReplacement] = useState('')
   const [used, setUsed] = useState('')
   const request = useRef<AbortController | null>(null)
   const replaceButton = useRef<HTMLButtonElement>(null)

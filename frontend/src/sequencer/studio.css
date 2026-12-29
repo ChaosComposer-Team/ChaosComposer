@@ -320,7 +320,6 @@
   animation: first-round-reveal 420ms cubic-bezier(.23, 1, .32, 1) backwards;
 }
 
-.studio .round-complete-hold,
 .round-complete-hold {
   display: grid;
   justify-items: center;
@@ -339,7 +338,6 @@
   margin: 0;
   font: 10px/1.6 var(--pixel-font);
   color: var(--arcade-lime);
-  text-transform: uppercase;
 }
 
 .round-complete-hold h1,
@@ -483,8 +481,7 @@
   margin: 16px 0;
   padding: 8px 12px;
   border: 1px solid var(--studio-line);
-  background: #0a1932f2;
-  backdrop-filter: blur(12px);
+  background: #0a1932;
 }
 
 .studio :is(.tempo-control, .playback-controls, .transport label) { gap: 8px; }

@@ -17,10 +17,7 @@
   --ui-font: 'DM Sans', Inter, system-ui, sans-serif;
   min-height: 100dvh;
   color: var(--arcade-ink);
-  background:
-    radial-gradient(ellipse at 14% 40%, #20365e77 0%, transparent 42%),
-    radial-gradient(ellipse at 89% 74%, #2b245073 0%, transparent 40%),
-    var(--arcade-bg);
+  background: var(--arcade-bg);
   font-family: var(--ui-font);
   position: relative;
   isolation: isolate;
@@ -209,7 +206,7 @@
   border: 4px solid #0d1b35;
   box-shadow: 5px 5px 0 var(--arcade-shadow);
   color: #101d35;
-  font: 900 38px/1 var(--ui-font);
+  font: 700 38px/1 var(--ui-font);
 }
 .arcade-note-one { left: 3%; top: 18px; background: var(--arcade-lilac); transform: rotate(-10deg); }
 .arcade-note-two { right: 2%; bottom: 19px; background: var(--arcade-coral); transform: rotate(8deg); }
@@ -395,8 +392,6 @@
   .arcade-entry-panel h2 { margin-bottom: 14px; }
   .arcade-tabs { margin-bottom: 17px; }
 }
-.arcade-console-light { animation: arcade-led 2.4s steps(2, end) infinite; }
-@keyframes arcade-led { 50% { opacity: .4; } }
 @media (max-width: 380px) {
   .arcade-brand { font-size: 8px; gap: 5px; }
   .arcade-brand-symbol { width: 24px; height: 24px; }
@@ -418,15 +413,7 @@
   .arcade-hero h1 { font-size: clamp(29px, 2.7vw, 38px); }
 }
 
-.arcade-eq i { transform-origin: center; animation: arcade-wave 1.6s steps(4, end) infinite; }
-.arcade-eq i:nth-child(2n) { animation-delay: -.48s; }
-.arcade-eq i:nth-child(3n) { animation-delay: -.85s; }
-.arcade-note-one { animation: arcade-float-left 3.1s steps(8, end) infinite; }
-.arcade-note-two { animation: arcade-float-right 3.6s steps(8, end) infinite; }
-@keyframes arcade-wave { 0%,100% { transform: scaleY(.78); } 50% { transform: scaleY(1.18); } }
-@keyframes arcade-float-left { 0%,100% { transform: rotate(-10deg) translateY(0); } 50% { transform: rotate(-10deg) translateY(-9px); } }
-@keyframes arcade-float-right { 0%,100% { transform: rotate(8deg) translateY(0); } 50% { transform: rotate(8deg) translateY(-10px); } }
-
+.arcade-eq i { transform-origin: center; }
 .arcade-app .arcade-legacy {
   width: min(100%, 1880px);
   max-width: 1880px;
@@ -999,12 +986,10 @@
   height: 78px;
   margin: 14px auto 0;
   padding: 0 clamp(18px, 2.8vw, 36px);
-  background: linear-gradient(110deg, rgba(25, 46, 79, .88), rgba(13, 29, 55, .78));
+  background: rgba(19, 35, 68, .94);
   border: 2px solid rgba(130, 169, 215, .50);
-  border-radius: 5px;
+  border-radius: 4px;
   box-shadow: 6px 6px 0 rgba(2, 9, 22, .78), inset 0 1px 0 rgba(235, 243, 255, .09);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
 }
 .arcade-app .arcade-brand { text-shadow: 2px 2px 0 rgba(2, 9, 22, .72); }
 .arcade-app .arcade-nav {
