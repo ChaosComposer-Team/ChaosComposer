@@ -18,6 +18,8 @@ export interface SessionState {
   relay_circles?: number
   game_mode?: 'player_created' | 'ai_secret'
   challenge_theme?: string | null
+  /** Length of every composition in this game. Missing in rooms from before this setting: 1. */
+  bars?: number
   round_deadline: string | null
   round_started_at?: string | null
   /** Set while the host holds the timer. */
@@ -34,7 +36,7 @@ export interface SessionState {
 }
 
 export type Assignment = {
-  kind: 'prompt'; chain_id: string; round: 1; prompt: string
+  kind: 'prompt'; chain_id: string; round: 1; prompt: string; bars?: number
 } | {
   kind: 'pattern'; chain_id: string; round: number
   previous_version_id: string; pattern: MusicalPattern

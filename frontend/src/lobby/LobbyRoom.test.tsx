@@ -106,3 +106,32 @@ it('restores an accepted prompt on app refresh and mounts the existing editor af
   expect(screen.getByRole('heading', { name: 'Music editor connected' })).toBeTruthy()
   expect(realtime.stop).toHaveBeenCalledOnce()
 })
+
+it.each([['1', undefined], ['3', 3]])('lets the host start a game with %s bars', async (choice, sent) => {
+  state = { ...state, status: 'lobby', state_version: 2 }
+  let body: Record<string, unknown> = {}
+  fetchMock.mockImplementation(async (url, init) => {
+    if (String(url).endsWith('/start')) {
+      body = JSON.parse(String(init?.body))
+      state = { ...state, status: 'prompt_submission', state_version: 3, bars: Number(choice), prompted_player_ids: [] }
+    }
+    return new Response(JSON.stringify(state))
+  })
+  render(<LobbyRoom session={session} onExit={vi.fn()} onOpenEditor={vi.fn()} />)
+  const length = await screen.findByLabelText<HTMLSelectElement>('Composition length')
+  expect(length.value).toBe('1')
+  expect(Array.from(length.options, option => option.text)).toEqual(['1 bar · 16 steps', '2 bars · 32 steps', '3 bars · 48 steps', '4 bars · 64 steps'])
+  fireEvent.change(length, { target: { value: choice } })
+  fireEvent.click(screen.getByRole('button', { name: /Start game/ }))
+  expect((await screen.findByText(/^Every composition in this game/)).textContent)
+    .toBe(`Every composition in this game is ${choice === '1' ? '1 bar' : '3 bars'} long.`)
+  // An older API without this setting still starts one-bar games.
+  expect(body.bars).toBe(sent)
+})
+
+it('does not offer the length to players who are not the host', async () => {
+  state = { ...state, status: 'lobby' }
+  render(<LobbyRoom session={{ ...session, player_id: 'p2' }} onExit={vi.fn()} onOpenEditor={vi.fn()} />)
+  await screen.findByText('Your status')
+  expect(screen.queryByLabelText('Composition length')).toBeNull()
+})

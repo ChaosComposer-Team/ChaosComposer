@@ -10,6 +10,12 @@ export interface GridCell {
   step: number
 }
 
+/** The cell of an event inside a grid body, or null when it is disabled or the event is elsewhere. */
+export function eventCell(target: EventTarget) {
+  const button = target instanceof Element ? target.closest<HTMLButtonElement>(CELL_SELECTOR) : null
+  return button && { button, row: button.dataset.gridRow!, step: Number(button.dataset.gridStep) }
+}
+
 interface Stroke {
   pointerId: number
   x: number

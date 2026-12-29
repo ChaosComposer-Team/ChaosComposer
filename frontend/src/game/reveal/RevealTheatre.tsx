@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PlayerSession } from '../api'
 import type { AudioPreferences } from '../CompositionPlayer'
 import type { EndgameCommand, EndgameState, MusicVersion, RevealStage } from '../endgameTypes'
+import { barCount, barsText } from '../../sequencer/pattern'
 import { Avatar } from './Avatar'
 import { ScoreView } from './ScoreView'
 import { scoreRows } from './score'
@@ -74,7 +75,7 @@ export function RevealTheatre({ state, session, apiBaseUrl, busy, submit, server
     return () => { window.clearTimeout(first); window.clearInterval(retry) }
   }, [ready, stage.start_at, refresh, serverNow])
 
-  const { playhead, step } = useSharedPlayhead(stage, ready ? version?.pattern.tempo : undefined, serverNow)
+  const { playhead, step } = useSharedPlayhead(stage, ready ? version?.pattern : undefined, serverNow)
   const { failed } = useRevealAudio({ stage, version: ready && !paused ? version : undefined, session, chainId: chain.chain_id, apiBaseUrl, serverNow, preferences: audioPreferences })
 
   const story = chain.evolution?.story
@@ -103,10 +104,10 @@ export function RevealTheatre({ state, session, apiBaseUrl, busy, submit, server
           <div className="reveal-score">
             <header>
               <strong>{finale ? 'The final version' : version ? `Version ${versions.indexOf(version) + 1}` : 'Next version'}</strong>
-              {version && <span>{version.pattern.tempo} BPM</span>}
+              {version && <span>{version.pattern.tempo} BPM{barCount(version.pattern) > 1 && ` · ${barsText(barCount(version.pattern))}`}</span>}
               {isLast && ready && <em>Final version</em>}
             </header>
-            {version ? <ScoreView rows={rows} tempo={version.pattern.tempo} step={step} playheadRef={playhead}
+            {version ? <ScoreView rows={rows} tempo={version.pattern.tempo} bars={barCount(version.pattern)} step={step} playheadRef={playhead}
               legend={!finale && stage.version !== 1} origins={colours} />
               : <p className="score-silence">Cueing the music…</p>}
             {finale && ready && story && <OriginLegend story={story} versions={versions} state={state} />}

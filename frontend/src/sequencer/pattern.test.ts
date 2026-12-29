@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import backendExample from '../../../backend/schemas/sample_pattern.json?raw'
-import { createPattern, INSTRUMENTS, parsePattern, serializePattern, toggleStep } from './pattern'
+import { createPattern, fitPattern, INSTRUMENTS, parsePattern, serializePattern, stepLabel, toggleStep } from './pattern'
 
 describe('pattern contract and editing', () => {
   it('loads and exports the backend fixture without adding tracks or changing notes', () => {
@@ -90,5 +90,44 @@ describe('pitched pattern contract', () => {
     const chord = setNotes(upgraded, 'piano', [{pitch:60,start:0,duration:4},{pitch:64,start:0,duration:2}])
     expect(parsePattern(serializePattern(chord))).toEqual(chord)
     expect(legacy.schema_version).toBe('1.0')
+  })
+})
+
+describe('compositions of one to four bars', () => {
+  it.each([1, 2, 3, 4])('creates, saves and reloads %i bars with notes up to the last step', bars => {
+    const last = bars * 16 - 1
+    let pattern = toggleStep(createPattern(bars), 'kick', last)
+    pattern = setNotes(pattern, 'piano', [{ pitch: 60, start: 0, duration: bars * 16 }, { pitch: 64, start: last, duration: 1 }])
+    expect(pattern.step_count).toBe(bars * 16)
+    expect(pattern.tracks.every(track => track.steps.length === bars * 16)).toBe(true)
+    expect(parsePattern(serializePattern(pattern))).toEqual(pattern)
+    const tooLong = setNotes(pattern, 'piano', [{ pitch: 60, start: last, duration: 2 }])
+    expect(() => parsePattern(serializePattern(tooLong))).toThrow('Invalid pitch, start or duration.')
+  })
+
+  it('rejects other lengths and tracks that do not match', () => {
+    const two = createPattern(2)
+    expect(() => parsePattern(JSON.stringify({ ...two, step_count: 24 }))).toThrow('16, 32, 48 or 64')
+    expect(() => parsePattern(JSON.stringify({ ...two, step_count: 80 }))).toThrow('16, 32, 48 or 64')
+    expect(() => parsePattern(JSON.stringify({ ...two, step_count: 48 }))).toThrow('needs exactly 48')
+  })
+
+  it('loads shorter music into bar 1 and never cuts longer music', () => {
+    const one = setNotes(toggleStep(createPattern(), 'kick', 4), 'bass', [{ pitch: 40, start: 2, duration: 3 }])
+    const fitted = fitPattern(one, 3)
+    expect(parsePattern(serializePattern(fitted)).step_count).toBe(48)
+    expect(fitted.tracks.find(track => track.instrument === 'kick')!.steps.flatMap((on, step) => on ? [step] : [])).toEqual([4])
+    expect(fitted.tracks.find(track => track.instrument === 'bass')!.notes).toEqual([{ pitch: 40, start: 2, duration: 3 }])
+    expect(() => fitPattern(fitted, 1)).toThrow('This pattern has 3 bars, but this game uses 1 bar.')
+    expect(fitPattern(one, 1)).toBe(one)
+  })
+
+  it('repeats percussion presets in every bar', () => {
+    const kick = insertPercussionPreset(createPattern(2), 'Four on the floor').tracks.find(track => track.instrument === 'kick')!
+    expect(kick.steps.flatMap((on, step) => on ? [step] : [])).toEqual([0, 4, 8, 12, 16, 20, 24, 28])
+  })
+
+  it('names a step the way the editor numbers it', () => {
+    expect([stepLabel(4, 1), stepLabel(4, 2), stepLabel(20, 2)]).toEqual(['step 5', 'bar 1 step 5', 'bar 2 step 5'])
   })
 })

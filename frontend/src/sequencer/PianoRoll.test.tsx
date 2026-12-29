@@ -252,3 +252,31 @@ it('lines up one key with each pitch row and keeps the scale and note length con
   expect(saved.pattern.tracks.find(track => track.instrument === 'piano')!.notes)
     .toContainEqual({ pitch: 65, start: 13, duration: 3 })
 })
+
+it('edits notes in any bar, across bar lines and never past the end', () => {
+  const { saved } = renderEditor(setNotes(createPattern(3), 'piano', []))
+  const piano = () => saved.pattern.tracks.find(track => track.instrument === 'piano')!
+  const cell = (label: string) => screen.getByLabelText(label)
+  expect(screen.getAllByRole('columnheader', { name: /^Bar / }).map(head => head.textContent)).toEqual(['Bar 1', 'Bar 2', 'Bar 3'])
+  fireEvent.change(screen.getByLabelText('New note length'), { target: { value: '8' } })
+  fireEvent.click(cell('C4, bar 1 step 13'))
+  fireEvent.click(cell('E4, bar 3 step 15'))
+  expect(piano().notes).toEqual([{ pitch: 60, start: 12, duration: 8 }, { pitch: 64, start: 46, duration: 2 }])
+  expect(piano().steps).toHaveLength(48)
+  expect(cell('C4, bar 2 step 4').textContent).toContain('—')
+  expect(cell('C4, bar 2 step 5').textContent).toBe('')
+  // The longest choice for the last note stops at the end of bar 3.
+  expect(Array.from(screen.getByLabelText<HTMLSelectElement>('Selected note length').options, option => option.value)).toEqual(['1', '2'])
+  // The held part in bar 2 still belongs to the note that starts in bar 1.
+  fireEvent.click(cell('C4, bar 2 step 2'))
+  expect(piano().notes).toEqual([{ pitch: 64, start: 46, duration: 2 }])
+})
+
+it('offers only note lengths that fit the composition', () => {
+  const { unmount } = render(<PianoRoll pattern={createPattern()} locked={false} activeStep={null} onChange={() => {}} onPreview={() => {}} />)
+  const lengths = () => Array.from(screen.getByLabelText<HTMLSelectElement>('New note length').options, option => option.value)
+  expect(lengths().at(-1)).toBe('16')
+  unmount()
+  render(<PianoRoll pattern={createPattern(4)} locked={false} activeStep={null} onChange={() => {}} onPreview={() => {}} />)
+  expect(lengths().at(-1)).toBe('64')
+})

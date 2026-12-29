@@ -110,6 +110,7 @@ export class LobbyApi {
     relayCircles = 1,
     gameMode: 'player_created' | 'ai_secret' = 'player_created',
     challengeTheme: string | null = null,
+    bars = 1,
     signal?: AbortSignal,
   ): Promise<LobbyState> {
     try {
@@ -123,6 +124,7 @@ export class LobbyApi {
             ...(gameMode === 'ai_secret'
               ? { game_mode: gameMode, challenge_theme: challengeTheme }
               : {}),
+            ...(bars > 1 ? { bars } : {}),
           },
           signal,
         },

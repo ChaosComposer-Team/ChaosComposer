@@ -12,6 +12,7 @@ import { GameTimer } from '../game/GameTimer'
 import { useGameClock, useServerClock } from '../game/useServerClock'
 import PlayerStatusSidebar from '../game/PlayerStatusSidebar'
 import { endingStages } from '../game/endgameTypes'
+import { BAR_OPTIONS, barsText, STEPS_PER_BAR } from '../sequencer/pattern'
 
 const api = new LobbyApi()
 const REFRESH_INTERVAL_MS = 5000
@@ -45,6 +46,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
   const [relayCircles, setRelayCircles] = useState(1)
   const [gameMode, setGameMode] = useState<'player_created' | 'ai_secret'>('player_created')
   const [challengeTheme, setChallengeTheme] = useState('')
+  const [bars, setBars] = useState(1)
   const [invalidSession, setInvalidSession] = useState(false)
   const [copyFeedback, setCopyFeedback] = useState('')
   const [syncState, setSyncState] = useState<SyncState>('connecting')
@@ -241,7 +243,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
     setError('')
     try {
       const normalisedTheme = gameMode === 'ai_secret' ? (challengeTheme.trim() || null) : null
-      updateRoom(await api.startGame(session, room.state_version, selectedCircles, gameMode, normalisedTheme))
+      updateRoom(await api.startGame(session, room.state_version, selectedCircles, gameMode, normalisedTheme, bars))
     } catch (cause) {
       if (cause instanceof LobbyApiError && cause.status === 409) {
         try {
@@ -444,6 +446,18 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
                             </option>
                           ))}
                         </select>
+                      </div>
+                      <div className="arcade-lobby-field">
+                        <label htmlFor="arcade-bars">Composition length</label>
+                        <select id="arcade-bars" value={bars} disabled={!!action} aria-describedby="arcade-bars-hint"
+                          onChange={(event) => setBars(Number(event.target.value))}>
+                          {BAR_OPTIONS.map((option) => (
+                            <option key={option} value={option}>{barsText(option)} · {option * STEPS_PER_BAR} steps</option>
+                          ))}
+                        </select>
+                        <p id="arcade-bars-hint" className="arcade-lobby-start-hint">
+                          Every player composes at this length for the whole game.
+                        </p>
                       </div>
                       <button
                         type="button"

@@ -3,6 +3,7 @@ import type { PlayerSession } from '../api'
 import CompositionPlayer from '../CompositionPlayer'
 import type { AudioPreferences } from '../CompositionPlayer'
 import type { EndgameState, RevealedChain } from '../endgameTypes'
+import { barCount } from '../../sequencer/pattern'
 import { Commentary, Journey, OriginLegend, Story } from './Commentary'
 import { versionColours } from './players'
 import { ScoreView } from './ScoreView'
@@ -31,7 +32,7 @@ export function ChainExplorer({ state, chain, session, apiBaseUrl, compact = fal
       <CompositionPlayer pattern={selected?.pattern ?? chain.pattern} session={session} chainId={chain.chain_id} apiBaseUrl={apiBaseUrl}
         label={selected ? `Version ${versions.indexOf(selected) + 1} · ${selected.player_name}` : finalLabel}
         matchId={state.match_id} serverNow={serverNow} audioPreferences={audioPreferences} onAudioPreferences={onAudioPreferences}
-        renderScore={rows && shown ? step => <ScoreView rows={rows} tempo={shown.pattern.tempo} step={step}
+        renderScore={rows && shown ? step => <ScoreView rows={rows} tempo={shown.pattern.tempo} bars={barCount(shown.pattern)} step={step}
           legend={Boolean(selected?.evolution?.changes)} origins={colours} /> : undefined} />
       {!compact && !selected && story && <OriginLegend story={story} versions={versions} state={state} />}
     </div>
