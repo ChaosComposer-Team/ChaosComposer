@@ -38,6 +38,7 @@ The envisioned full game brings together:
 - **Persistent composition histories** preserving each contribution and its place in the musical journey.
 - **Cloud-backed audio contributions** using Azure Blob Storage for recordings, with playback and layering across successive musical versions.
 - **A final reveal** that [plays every version to the whole room](docs/musical-evolution.md), with commentary on each change and community voting.
+- **An AI estimate** of [how well each final loop fits its prompt](docs/prompt-matching.md), with its own award.
 
 ## Cloud-native by design
 

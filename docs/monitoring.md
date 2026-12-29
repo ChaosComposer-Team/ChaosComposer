@@ -79,7 +79,8 @@ except AIError as exc:
 - Always use a constant label. The format check blocks sentences but cannot
   recognise a single lowercase word typed by a player.
 - New features appear in the workbook without changes to it. Agreed labels are
-  `prompt_suggestions`, `secret_challenges`, `musical_evolution` and `smoke_check`.
+  `prompt_suggestions`, `secret_challenges`, `musical_evolution`, `prompt_matching`
+  and `smoke_check`.
 - Never log prompts, guidance, AI responses, tokens, keys or player details.
 
 ### Queue jobs
