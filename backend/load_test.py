@@ -10,6 +10,7 @@ import math
 import re
 import time
 from typing import Any, Callable, Protocol
+from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -28,6 +29,7 @@ from gameplay_service import (
 from lobby_realtime import GameNotifications
 from pattern_store import InMemoryChainRepository
 from player_http import handle_get_lobby_http, handle_join_http, handle_ready_http
+from prompt_moderation import ModerationDecision
 from room_store import handle_create_room_http
 
 
@@ -267,7 +269,7 @@ class InProcessFunctionTransport:
                 room_repo=self._room_repo,
                 chain_repo=self._chain_repo,
             )
-        elif match := re.fullmatch(r"/api/sessions/([A-Za-z0-9]+)/patterns", clean_path):
+        elif match := re.fullmatch(r"/api/sessions/([A-Za-z0-9]+)/submissions", clean_path):
             code = match.group(1).upper()
             resp = execute_submit_pattern(
                 req=make_req({"session_code": code}),
@@ -401,9 +403,9 @@ def _simulate_room(
 
             chain_id = assign_body["assignment"]["chain_id"]
             status, _ = call(
-                "POST /sessions/{code}/patterns",
+                "POST /sessions/{code}/submissions",
                 "POST",
-                f"/api/sessions/{code}/patterns",
+                f"/api/sessions/{code}/submissions",
                 headers={"X-Player-Token": player["token"]},
                 json_body={
                     "chain_id": chain_id,
@@ -425,6 +427,12 @@ def _simulate_room(
         return False, samples
 
     return final_state.get("status") == "listening", samples
+
+
+def offline_prompt_check() -> Any:
+    """Accept every prompt, so an in-process run needs no AI service."""
+    decision = ModerationDecision(allowed=True, category="allowed", explanation="Local dry run.")
+    return patch("gameplay_service.moderate_prompt", return_value=decision)
 
 
 def run_load_test(
@@ -481,11 +489,13 @@ def main() -> None:
         room_repo = InMemoryRoomRepository()
         chain_repo = InMemoryChainRepository()
         factory: Callable[[], HttpTransport] = lambda: InProcessFunctionTransport(room_repo, chain_repo)
+        with offline_prompt_check():
+            report = run_load_test(config, factory)
     else:
         base_url = args.base_url
         factory = lambda: AzureHttpTransport(base_url)
+        report = run_load_test(config, factory)
 
-    report = run_load_test(config, factory)
     rendered = json.dumps(report.to_dict(), indent=2)
     print(rendered)
     if args.output:
