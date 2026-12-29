@@ -64,7 +64,7 @@ export class LobbyApi {
         const data: unknown = await response.json()
         if (data && typeof data === 'object' && 'detail' in data &&
             typeof data.detail === 'string') detail = data.detail
-      } catch {}
+      } catch { /* ignore */ }
       throw new LobbyApiError(detail, response.status)
     }
 

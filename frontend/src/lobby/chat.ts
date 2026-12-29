@@ -47,8 +47,8 @@ export async function sendChatMessage(
     if (error instanceof Error && error.name === 'AbortError') throw error
     throw new LobbyApiError('Cannot reach the game server. Check that the backend is running.', 0)
   }
-  let body: unknown = null
-  try { body = await response.json() } catch {}
+  let body: unknown
+  try { body = await response.json() } catch { body = null }
   if (!response.ok) {
     const detail = body && typeof body === 'object' && 'detail' in body && typeof body.detail === 'string'
       ? body.detail : `Message not sent (${response.status}).`
