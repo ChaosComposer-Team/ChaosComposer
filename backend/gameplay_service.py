@@ -441,7 +441,7 @@ def _reconcile_prompts(game: GameState, chain_repo: ChainRepository, expired: bo
 def _reconcile_patterns(game: GameState, room_doc: dict[str, Any], chain_repo: ChainRepository, expired: bool) -> list[dict[str, Any]]:
     recovering = game.phase == GamePhase.TRANSITIONING
     if recovering:
-        game.phase = GamePhase.COMPOSING  # Resolve the interrupted round's assignments.
+        game.phase = GamePhase.COMPOSING
     previous = set(game.submitted_player_ids)
     persisted = set()
     tempos = {}

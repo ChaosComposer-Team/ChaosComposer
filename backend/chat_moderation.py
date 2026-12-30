@@ -55,8 +55,7 @@ class PromptPolicyModerator:
 class DevModerator:
     """LOCAL DEVELOPMENT ONLY (CHAT_MODERATION_MODE=dev). Blocks terms from CHAT_DEV_BLOCKLIST.
 
-    This is a stand-in so chat can be tried before the shared AI moderation exists.
-    It is not a real moderation system and must not be used in the deployed app.
+    Local stand-in for trying chat without Azure OpenAI; ignored when WEBSITE_SITE_NAME is set.
     """
 
     def __init__(self, blocked_terms: list[str]):

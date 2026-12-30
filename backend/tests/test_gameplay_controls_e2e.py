@@ -156,9 +156,7 @@ def _in_process_e2e_server():
         patcher.undo()
 
 
-# ---------------------------------------------------------------------------
 # Helpers & Models
-# ---------------------------------------------------------------------------
 
 
 @dataclass
@@ -475,9 +473,7 @@ def assert_list_visible_to_all(
             )
 
 
-# ---------------------------------------------------------------------------
 # 1. Four-Minute (240s) Round Timers
-# ---------------------------------------------------------------------------
 
 
 class TestFourMinuteRoundTimers:
@@ -541,9 +537,7 @@ class TestFourMinuteRoundTimers:
         assert_deadline_approx_240s(voting_state, before, after)
 
 
-# ---------------------------------------------------------------------------
 # 2. Host End Game (POST /sessions/{session_code}/end)
-# ---------------------------------------------------------------------------
 
 
 class TestHostEndGame:
@@ -654,9 +648,7 @@ class TestHostEndGame:
             assert viewed["round_deadline"] is None
 
 
-# ---------------------------------------------------------------------------
 # 3. Leave Game (DELETE /sessions/{session_code}/players/me)
-# ---------------------------------------------------------------------------
 
 
 class TestLeaveGame:
@@ -894,9 +886,7 @@ class TestLeaveGame:
         assert revoked.status_code in (401, 404)
 
 
-# ---------------------------------------------------------------------------
 # 4. Host Advance Game (POST /sessions/{session_code}/advance)
-# ---------------------------------------------------------------------------
 
 
 class TestHostAdvanceGame:
@@ -1027,9 +1017,7 @@ class TestHostAdvanceGame:
                 assert state["status"] == "finished"
 
 
-# ---------------------------------------------------------------------------
 # 5. Auto-Advance When All Actions Complete
-# ---------------------------------------------------------------------------
 
 
 class TestAutoAdvance:
@@ -1158,9 +1146,7 @@ class TestAutoAdvance:
                 assert state["status"] == "finished"
 
 
-# ---------------------------------------------------------------------------
 # 6. Player Completion Status Fields
-# ---------------------------------------------------------------------------
 
 
 class TestCompletionStatusFields:

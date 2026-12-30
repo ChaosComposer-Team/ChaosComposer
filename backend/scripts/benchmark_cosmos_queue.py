@@ -1,4 +1,4 @@
-"""Lightweight live Cosmos DB RU and latency benchmark for Phase 3."""
+"""Lightweight live Cosmos DB RU and latency benchmark."""
 
 from __future__ import annotations
 

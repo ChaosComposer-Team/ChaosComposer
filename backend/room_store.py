@@ -107,7 +107,7 @@ def handle_create_room_http(req: func.HttpRequest, repo_factory: Callable[[], Ro
     """POST /api/sessions"""
     try:
         body = CreateSessionRequest.model_validate(req.get_json())
-    except ValueError as exc:  # bad JSON or ValidationError
+    except ValueError as exc:
         return json_error("invalid_request", _validation_detail(exc), 422)
     try:
         room, token = create_room(repo_factory(), body.player_name, body.max_players)

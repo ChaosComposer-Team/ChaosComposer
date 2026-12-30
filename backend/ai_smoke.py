@@ -1,4 +1,4 @@
-"""Low-cost probes shared by the opt-in live test and the Function App check."""
+"""Low-cost probes for the Function App AI smoke-check endpoint."""
 
 from uuid import UUID, uuid4
 

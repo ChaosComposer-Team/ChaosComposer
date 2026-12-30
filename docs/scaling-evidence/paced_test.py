@@ -1,5 +1,5 @@
 """Paced concurrency test. Each game runs until every game is active, so all overlap.
-usage: paced.py <out_dir> <games> [local]"""
+usage: paced_test.py <out_dir> <games> [local]"""
 import sys, os, json, time, threading, random, csv
 sys.dont_write_bytecode=True; sys.path.insert(0, os.getcwd())
 from datetime import datetime, timezone

@@ -260,16 +260,13 @@ def leave_player(
         if stored.state.status == GameStatus.finished:
             raise LobbyError(409, "Cannot leave after game finishes")
 
-        # removing only the authenticated player
         stored.state.players = [
             p for p in stored.state.players
             if p.player_id != player.player_id
         ]
 
-        # Revoke authentication token
         stored.token_hashes.pop(player.player_id, None)
 
-        # if the host leaves, transfer ownership to the earliest remaining player
         if player.is_host and stored.state.players:
             stored.state.players[0].is_host = True
 
@@ -284,7 +281,6 @@ def leave_player(
             return stored.state
 
         except VersionConflict:
-            # if another request changed the room reload and revalidate before retrying.
             continue
 
     raise LobbyError(409, "Room changed during leave")

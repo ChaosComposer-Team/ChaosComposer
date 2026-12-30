@@ -75,7 +75,7 @@ def test_submission_preserves_versions_and_hides_prompt_in_later_rounds():
     assert r1_input.kind == "prompt"
     assert r1_input.prompt == "Upbeat 90s arcade boss battle"
 
-    # Round 1 submission by Earl (120 BPM)
+    # Round 1 submission (120 BPM)
     p1 = MusicalPattern(tempo=120.0, tracks=[make_track("kick")])
     req1 = SubmitPatternRequest(chain_id="chain_1", expected_round=1, submission_id="sub_1", pattern=p1)
     v1 = record_pattern_submission(repo, "K7QX", "player_2", "Earl", req1)

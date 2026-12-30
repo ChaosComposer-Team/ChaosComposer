@@ -81,8 +81,7 @@ export function connectLobbyRealtime(session: PlayerSession, handlers: Handlers,
         return
       }
 
-      // Azure Functions uses query.player_id to set the SignalR user ID,
-      // but only returns an access token after authenticating X-Player-Token.
+      // Server validates X-Player-Token and query.player_id before minting the SignalR token.
       const conn = new HubConnectionBuilder()
         .withUrl(`${base}?player_id=${encodeURIComponent(session.player_id)}`, {
           headers: { 'X-Player-Token': session.player_token },
