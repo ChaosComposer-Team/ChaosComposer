@@ -44,7 +44,7 @@ jobs:
 
       - name: Save backend package
         if: github.repository == 'ChaosComposer-Team/ChaosComposer' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: chaoscomposer-backend
           path: ${{ runner.temp }}/chaoscomposer-backend.zip
