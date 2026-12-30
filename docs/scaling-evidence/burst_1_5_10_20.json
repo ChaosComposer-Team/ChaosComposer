@@ -1,0 +1,314 @@
+[
+ {
+  "rooms": 1,
+  "players_per_room": 3,
+  "simulated_players": 3,
+  "total_requests": 29,
+  "successful_requests": 29,
+  "failed_requests": 0,
+  "error_rate": 0.0,
+  "duration_seconds": 12.486258299963083,
+  "throughput_rps": 2.3225532664245576,
+  "avg_latency_ms": 430.45091724769884,
+  "p95_latency_ms": 1618.9184200251473,
+  "completed_rooms": 1,
+  "endpoint_stats": {
+   "GET /sessions/{code}": {
+    "count": 1,
+    "errors": 0,
+    "avg_ms": 178.39169997023419,
+    "p95_ms": 178.39169997023419
+   },
+   "GET /sessions/{code}/assignment": {
+    "count": 9,
+    "errors": 0,
+    "avg_ms": 145.42933333561652,
+    "p95_ms": 161.27729997970164
+   },
+   "POST /sessions": {
+    "count": 1,
+    "errors": 0,
+    "avg_ms": 206.23549999436364,
+    "p95_ms": 206.23549999436364
+   },
+   "POST /sessions/{code}/patterns": {
+    "count": 9,
+    "errors": 0,
+    "avg_ms": 465.26690000771646,
+    "p95_ms": 605.6857799994759
+   },
+   "POST /sessions/{code}/players": {
+    "count": 2,
+    "errors": 0,
+    "avg_ms": 167.4520499946084,
+    "p95_ms": 175.55164498335216
+   },
+   "POST /sessions/{code}/prompts": {
+    "count": 3,
+    "errors": 0,
+    "avg_ms": 1766.4248666842468,
+    "p95_ms": 2030.8659099973738
+   },
+   "POST /sessions/{code}/start": {
+    "count": 1,
+    "errors": 0,
+    "avg_ms": 264.2242000438273,
+    "p95_ms": 264.2242000438273
+   },
+   "PUT /sessions/{code}/players/me/ready": {
+    "count": 3,
+    "errors": 0,
+    "avg_ms": 234.5934666809626,
+    "p95_ms": 250.5627400125377
+   }
+  },
+  "start": "2026-12-29T16:10:12.324056+00:00",
+  "end": "2026-12-29T16:10:24.810730+00:00",
+  "failures": [],
+  "cleanup": [
+   200
+  ]
+ },
+ {
+  "rooms": 5,
+  "players_per_room": 3,
+  "simulated_players": 15,
+  "total_requests": 145,
+  "successful_requests": 145,
+  "failed_requests": 0,
+  "error_rate": 0.0,
+  "duration_seconds": 10.600467699987348,
+  "throughput_rps": 13.678641745229134,
+  "avg_latency_ms": 357.79006827365737,
+  "p95_latency_ms": 1300.5324800265935,
+  "completed_rooms": 5,
+  "endpoint_stats": {
+   "GET /sessions/{code}": {
+    "count": 5,
+    "errors": 0,
+    "avg_ms": 126.4722799998708,
+    "p95_ms": 141.58007998485118
+   },
+   "GET /sessions/{code}/assignment": {
+    "count": 45,
+    "errors": 0,
+    "avg_ms": 146.30886221614978,
+    "p95_ms": 163.79545998061076
+   },
+   "POST /sessions": {
+    "count": 5,
+    "errors": 0,
+    "avg_ms": 180.11936001712456,
+    "p95_ms": 186.01964004337788
+   },
+   "POST /sessions/{code}/patterns": {
+    "count": 45,
+    "errors": 0,
+    "avg_ms": 381.7440355532906,
+    "p95_ms": 451.2453599949367
+   },
+   "POST /sessions/{code}/players": {
+    "count": 10,
+    "errors": 0,
+    "avg_ms": 226.4873199921567,
+    "p95_ms": 324.3571799743221
+   },
+   "POST /sessions/{code}/prompts": {
+    "count": 15,
+    "errors": 0,
+    "avg_ms": 1340.8604399960798,
+    "p95_ms": 1808.4283300267998
+   },
+   "POST /sessions/{code}/start": {
+    "count": 5,
+    "errors": 0,
+    "avg_ms": 205.59806000674143,
+    "p95_ms": 223.72917998582125
+   },
+   "PUT /sessions/{code}/players/me/ready": {
+    "count": 15,
+    "errors": 0,
+    "avg_ms": 211.89674667160338,
+    "p95_ms": 245.6767399853561
+   }
+  },
+  "start": "2026-12-29T16:11:10.012836+00:00",
+  "end": "2026-12-29T16:11:20.613986+00:00",
+  "failures": [],
+  "cleanup": [
+   200,
+   200,
+   200,
+   200,
+   200
+  ]
+ },
+ {
+  "rooms": 10,
+  "players_per_room": 3,
+  "simulated_players": 30,
+  "total_requests": 290,
+  "successful_requests": 290,
+  "failed_requests": 0,
+  "error_rate": 0.0,
+  "duration_seconds": 12.069607599987648,
+  "throughput_rps": 24.02729314914072,
+  "avg_latency_ms": 327.4707210332492,
+  "p95_latency_ms": 1007.8329399955692,
+  "completed_rooms": 10,
+  "endpoint_stats": {
+   "GET /sessions/{code}": {
+    "count": 10,
+    "errors": 0,
+    "avg_ms": 134.26076999749057,
+    "p95_ms": 163.9238900039345
+   },
+   "GET /sessions/{code}/assignment": {
+    "count": 90,
+    "errors": 0,
+    "avg_ms": 145.2419511100743,
+    "p95_ms": 164.4704200036358
+   },
+   "POST /sessions": {
+    "count": 10,
+    "errors": 0,
+    "avg_ms": 141.43254000227898,
+    "p95_ms": 160.44708999688737
+   },
+   "POST /sessions/{code}/patterns": {
+    "count": 90,
+    "errors": 0,
+    "avg_ms": 412.31876111253064,
+    "p95_ms": 438.878315029433
+   },
+   "POST /sessions/{code}/players": {
+    "count": 20,
+    "errors": 0,
+    "avg_ms": 200.0774299929617,
+    "p95_ms": 229.59344999690077
+   },
+   "POST /sessions/{code}/prompts": {
+    "count": 30,
+    "errors": 0,
+    "avg_ms": 983.2544366635071,
+    "p95_ms": 1165.6180249730821
+   },
+   "POST /sessions/{code}/start": {
+    "count": 10,
+    "errors": 0,
+    "avg_ms": 208.49672999465838,
+    "p95_ms": 237.4200999853201
+   },
+   "PUT /sessions/{code}/players/me/ready": {
+    "count": 30,
+    "errors": 0,
+    "avg_ms": 214.83209666330367,
+    "p95_ms": 260.3279200324322
+   }
+  },
+  "start": "2026-12-29T16:12:06.653998+00:00",
+  "end": "2026-12-29T16:12:18.724236+00:00",
+  "failures": [],
+  "cleanup": [
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200
+  ]
+ },
+ {
+  "rooms": 20,
+  "players_per_room": 3,
+  "simulated_players": 60,
+  "total_requests": 580,
+  "successful_requests": 580,
+  "failed_requests": 0,
+  "error_rate": 0.0,
+  "duration_seconds": 13.834743299987167,
+  "throughput_rps": 41.92343778438867,
+  "avg_latency_ms": 435.2821934487518,
+  "p95_latency_ms": 1536.3942849944563,
+  "completed_rooms": 20,
+  "endpoint_stats": {
+   "GET /sessions/{code}": {
+    "count": 20,
+    "errors": 0,
+    "avg_ms": 169.2303850024473,
+    "p95_ms": 379.78542502387427
+   },
+   "GET /sessions/{code}/assignment": {
+    "count": 180,
+    "errors": 0,
+    "avg_ms": 260.78107055509463,
+    "p95_ms": 755.0900249771059
+   },
+   "POST /sessions": {
+    "count": 20,
+    "errors": 0,
+    "avg_ms": 152.77922499808483,
+    "p95_ms": 174.14644501695875
+   },
+   "POST /sessions/{code}/patterns": {
+    "count": 180,
+    "errors": 0,
+    "avg_ms": 467.3353738885554,
+    "p95_ms": 852.9514249879865
+   },
+   "POST /sessions/{code}/players": {
+    "count": 40,
+    "errors": 0,
+    "avg_ms": 213.30859000445344,
+    "p95_ms": 288.4662899945397
+   },
+   "POST /sessions/{code}/prompts": {
+    "count": 60,
+    "errors": 0,
+    "avg_ms": 1499.6598183342333,
+    "p95_ms": 2544.250374980038
+   },
+   "POST /sessions/{code}/start": {
+    "count": 20,
+    "errors": 0,
+    "avg_ms": 206.3898150139721,
+    "p95_ms": 226.39967503200754
+   },
+   "PUT /sessions/{code}/players/me/ready": {
+    "count": 60,
+    "errors": 0,
+    "avg_ms": 205.3798499982804,
+    "p95_ms": 243.46859497600232
+   }
+  },
+  "start": "2026-12-29T16:13:05.907075+00:00",
+  "end": "2026-12-29T16:13:19.742982+00:00",
+  "failures": [],
+  "cleanup": [
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200
+  ]
+ }
+]
