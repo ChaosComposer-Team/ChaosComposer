@@ -47,7 +47,7 @@ jobs:
         env:
           VITE_API_BASE_URL: https://func-groupt-chaoscomposer-dev-cke4ctd3aefgfjgq.germanywestcentral-01.azurewebsites.net/api
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: frontend/dist
 
