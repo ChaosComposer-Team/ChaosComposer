@@ -4,7 +4,7 @@
 
 Alexander Holm's Salamander Grand Piano is licensed under [Creative Commons Attribution 3.0 Unported](https://creativecommons.org/licenses/by/3.0/). The [original library](https://github.com/sfzinstruments/SalamanderGrandPiano) also credits Markus Fiedler for retuning.
 
-The 16 MP3 files in `piano/` are an unmodified subset of the [Tone.js distribution](https://github.com/Tonejs/audio/tree/efd8296360f9526e379bfbe5c1698ff54d6a1d34/salamander). ChaosComposor plays the nearest sampled pitch and applies pitch and gain changes during playback.
+The 16 MP3 files in `piano/` are an unmodified subset of the [Tone.js distribution](https://github.com/Tonejs/audio/tree/efd8296360f9526e379bfbe5c1698ff54d6a1d34/salamander). ChaosComposer plays the nearest sampled pitch and applies pitch and gain changes during playback.
 
 ## Roland TR-808 Sound Sample Set
 

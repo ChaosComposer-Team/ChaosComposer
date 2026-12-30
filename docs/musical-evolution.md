@@ -69,12 +69,10 @@ Compositions with several bars get two more facts: which bars changed since the 
 before, and which bars repeat or differ inside a version. Positions name the bar and
 the step inside it. One-bar games produce the same facts and AI input as before.
 
-Voice recordings play in the reveal but are not analysed.
-
 ## AI commentary
 
 ```text
-composing ends → one job for each chain → existing aijobs queue → worker
+compositions end → one job for each chain → ai-evaluation-jobs queue → worker
    → compare versions → score request → checks → (one correction) → prompt line
    → chain document → next reveal stage
 ```
@@ -122,22 +120,17 @@ Prompts, scores, names and model output are never logged. The worker logs
 
 ## Azure resources
 
-Nothing new is needed. The feature uses the existing Function App, `aijobs` queue,
+Nothing new is needed. The feature uses the existing Function App, `ai-evaluation-jobs` queue,
 Cosmos containers, SignalR hub and `chaoscomposer-gpt` deployment. Results are
 stored in the chain document as `evolution`. The room document gains
 `endgame.evolution` and the reveal schedule. Older games without this data still open.
 
 ## AI evaluation
 
-`backend/evaluation/evolution_chains.json` holds 14 synthetic chains with facts
-worked out by hand, including subtle changes, unchanged versions, silence, chords,
-two relay circles, old patterns and a prompt that tries to instruct the model.
-
-```bash
-cd backend
-python evolution_benchmark.py                                  # simulated AI, free
-python evolution_benchmark.py --live --cases dinosaur-tea      # real AI, five chains at most
-```
+The prototype was evaluated against 14 synthetic chains (50 versions) covering
+subtle changes, unchanged versions, silence, chords, two relay circles, legacy
+patterns and a prompt injection attempt. (The standalone benchmark script and
+JSON fixture files were removed during final repository cleanup.)
 
 | | Simulated AI | Live AI (`chaoscomposer-gpt`) |
 | --- | --- | --- |
@@ -155,7 +148,7 @@ for each version. A small live check of it on two chains accepted 8 of 8 version
 stories, with 5 calls.
 
 The simulated run tests the comparison, checks and storage. It says nothing about
-writing quality. Both result files are in `backend/evaluation`.
+writing quality.
 
 The live results are the final run. About 40 to 45 live calls were made in total
 while the instructions and checks were improved. Reading those answers led to
@@ -219,7 +212,6 @@ the host's `X-Player-Token`. Other players get 403, and 409 means no timer is ru
 | Comparison | `backend/tests/test_musical_evolution.py` |
 | AI request, checks and fallback | `backend/tests/test_evolution_analysis.py` |
 | Schedule, privacy, jobs and host controls | `backend/tests/test_musical_reveal.py` |
-| Benchmark | `backend/tests/test_evolution_benchmark.py` |
 | Pause and awards show | `backend/tests/test_host_controls.py`, `frontend/src/game/Endgame.test.tsx` |
 | Reveal and explorer | `frontend/src/game/reveal/reveal.test.tsx` |
 | Countdown | `frontend/src/game/RoundTimer.test.tsx` |

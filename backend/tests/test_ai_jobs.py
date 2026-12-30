@@ -319,3 +319,21 @@ def test_schedule_skips_unclosed_and_empty_guess_chains(harness):
     assert scheduled == ["c1"]  # c2 has no eligible guesses
     assert len(publisher.messages) == 1
     assert service.schedule_closed_chain_evaluations("ABCD") == []
+
+
+def test_unexpected_handler_exception_releases_processing_lease(harness):
+    service, _, publisher, _, _ = harness
+
+    def boom(_ctx):
+        raise RuntimeError("boom")
+
+    service._handlers[JOB_TYPE_GUESS_EVALUATION] = boom
+    doc = service.enqueue_job("ABCD", JOB_TYPE_GUESS_EVALUATION, "ABCD:g1", "c1")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        service.process_queue_message(publisher.messages[0])
+
+    stored = service.get_job("ABCD", doc["id"])
+    assert stored["status"] == "pending"
+    assert stored["retryable"] is True
+    assert stored["error_code"] == "runtimeerror"

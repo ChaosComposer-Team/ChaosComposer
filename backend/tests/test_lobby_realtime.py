@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from lobby_realtime import (
     GameNotifications,
-    _make_jwt, notify_room_changed, realtime_available,
+    _make_jwt, negotiate_client, notify_room_changed, realtime_available,
     subscribe_player, unsubscribe_player,
 )
 
@@ -79,3 +79,24 @@ def test_notification_failure_never_breaks_http_flow(monkeypatch):
     with patch('lobby_realtime.urlopen', side_effect=OSError('service down')):
         assert notify_room_changed('ABCD', 'player_left') is False
         GameNotifications().set(json.dumps([{"groupName": "ABCD", "target": "stateChanged", "arguments": [{"state_version": 5}]}]))
+
+
+def test_negotiate_client_mints_user_scoped_jwt(monkeypatch):
+    monkeypatch.delenv('AzureSignalRConnectionString', raising=False)
+    assert negotiate_client('player123', now=100) is None
+
+    monkeypatch.setenv(
+        'AzureSignalRConnectionString',
+        'Endpoint=https://demo.service.signalr.net;AccessKey=secret;Version=1.0;',
+    )
+    info = negotiate_client('player123', now=100)
+    assert info is not None
+    assert info['url'] == 'https://demo.service.signalr.net/client/?hub=gamehub'
+    header, claims, signature = info['accessToken'].split('.')
+    assert decode_segment(header)['alg'] == 'HS256'
+    assert decode_segment(claims) == {
+        'aud': 'https://demo.service.signalr.net/client/?hub=gamehub',
+        'exp': 3700,
+        'nameid': 'player123',
+    }
+    assert signature

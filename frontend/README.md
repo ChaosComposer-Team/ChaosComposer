@@ -33,7 +33,7 @@ The editor calls the existing gameplay contracts:
 
 | Request | Editor behaviour |
 | --- | --- |
-| `GET /api/sessions/{session_code}` | Refresh phase, current round and submission progress every two seconds |
+| `GET /api/sessions/{session_code}` | Refresh phase, current round and submission progress via SignalR events, with 15–20 s jittered reconciliation while connected and 2 s polling fallback when disconnected |
 | `GET /api/sessions/{session_code}/assignment` | Show the assigned prompt in round 1; load only the incoming pattern in rounds 2+ |
 | `POST /api/sessions/{session_code}/submissions` | Send `chain_id`, `expected_round`, `submission_id` and the pattern JSON |
 
@@ -41,7 +41,8 @@ The backend owns automatic round advancement after all submissions persist.
 The editor waits for that state change, loads the next assignment and resets
 the grid. Repeated room updates preserve edits within the same assignment.
 An incoming pattern with fewer tracks can gain instruments through **Add
-instrument**. All eight preset sounds continue to use local Web Audio synthesis.
+instrument**. Drums and piano use bundled samples with Web Audio synthesis
+fallback; bass and synth use local Web Audio synthesis.
 
 Before posting, the editor saves the exact submission in sessionStorage with a
 unique ID. An uncertain result locks that version and offers **Retry submission**.
@@ -58,8 +59,9 @@ The reveal, version explorer and shared countdown are described in
 [Musical evolution reveal](../docs/musical-evolution.md).
 
 Hosted frontend deployment uses the existing public `VITE_API_BASE_URL`
-configuration and the Azure Storage static website described in the
-[Azure setup runbook](../docs/azure-setup.md).
+configuration and deploys automatically to **GitHub Pages** via
+`.github/workflows/pages-deploy.yml` (see [Azure setup runbook](../docs/azure-setup.md)
+for backend CORS and optional Azure Storage static website notes).
 
 ### Verify the editor independently
 
@@ -116,26 +118,24 @@ npm run lint
 ## Pattern contract
 
 The implementation follows `backend/models.py`, the instrument allow-list in
-`backend/pattern_store.py`, and `backend/schemas/sample_pattern.json`.
+`backend/pattern_store.py`, and `backend/schemas/sample_pattern_v2.json`.
 
-- `schema_version` is `"1.0"` and `step_count` is `16`. The importer accepts
-  these fields being omitted, matching the backend defaults.
+- `schema_version` is `"2.0"` (legacy `"1.0"` patterns are migrated on load) and
+  `step_count` is `16`, `32`, `48` or `64` (1–4 bars of 16 steps).
 - `tempo` is a number from 30 to 300.
-- `tracks` contains unique instrument IDs and 16 boolean `steps` per track.
+- `tracks` contains unique instrument IDs, `step_count` boolean `steps` per track,
+  and pitched `notes` (MIDI 0–127, up to 512 per track) for melodic instruments.
 - Supported IDs are `kick`, `snare`, `hihat`, `clap`, `tom`, `bass`, `synth`,
   and `piano`. Imports normalize case and surrounding whitespace as the backend
   validator does. Export writes the canonical lower-case IDs.
 - Imported track order and subsets are preserved. Unknown fields and invalid
   data produce a visible error and leave the current pattern available.
 
-All sounds are synthesized locally through Web Audio. Bass uses C2, and synth
-and the piano-like voice use C4. The current step format has fixed pitches.
-`BeatSequencer` owns the editing state, `pattern.ts` handles interchange, and
-`SequencerPlayer` schedules audio. Playback creates/resumes AudioContext from
-the Play gesture and releases audio resources on unmount.
-
-The JSON contract is the integration point with Person 5. Confirm these
-instrument IDs and fixed-pitch sounds with Earl when integrating with gameplay.
+Drums and piano play bundled audio samples (with local Web Audio synthesis
+fallback), while bass and synth use local Web Audio synthesis. `BeatSequencer`
+owns the editing state, `pattern.ts` handles interchange, and `SequencerPlayer`
+schedules audio. Playback creates/resumes AudioContext from the Play gesture
+and releases audio resources on unmount.
 
 ## Browser acceptance check
 

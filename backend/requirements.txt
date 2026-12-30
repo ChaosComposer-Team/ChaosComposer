@@ -4,7 +4,6 @@ azure-cosmos==4.17.1
 azure-functions==2.3.0
 azure-functions-openapi==0.31.0
 azure-identity==1.27.0
-azure-storage-blob==12.31.1
 azure-storage-queue==12.18.2
 iniconfig==2.3.1
 MarkupSafe==3.0.4
@@ -15,7 +14,7 @@ pydantic==2.14.2
 pydantic_core==2.50.2
 Pygments==2.21.0
 pytest==9.2.0
-PyYAML==6.0.3
+PyYAML==6.0.5
 typing-inspection==0.4.4
 typing_extensions==4.16.0
 Werkzeug==3.1.9

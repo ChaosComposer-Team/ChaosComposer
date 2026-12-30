@@ -37,6 +37,8 @@ FREE_METRIC_SERIES = 10
 
 
 def az(*args: str) -> str:
+    if not AZ:
+        raise SystemExit("Azure CLI ('az') was not found on PATH.")
     result = subprocess.run([AZ, *args], capture_output=True, text=True)
     if result.returncode:
         raise SystemExit(f"az {args[0]} {args[1]} failed: {result.stderr.strip()[-400:]}")

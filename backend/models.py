@@ -1,7 +1,6 @@
-"""Proposed MVP API models. Requires Pydantic 2.x.
+"""API models for ChaosComposer. Requires Pydantic 2.x.
 
-These are contracts, not persistence models. Runtime handlers must validate requests.
-Pattern format and instrument identifiers must be agreed with the sequencer owner.
+These are HTTP contracts, not persistence models. Runtime handlers validate requests.
 """
 from enum import Enum
 from typing import Annotated, Literal, Union
@@ -161,9 +160,9 @@ def _check_track_lengths(pattern) -> None:
 
 class MusicalPattern(APIModel):
     schema_version: Literal["1.0"] = "1.0"
-    tempo: float = Field(ge=30, le=300, description="BPM; proposed bounds to agree with the team.")
+    tempo: float = Field(ge=30, le=300, description="BPM.")
     step_count: StepCount = Field(default=STEPS_PER_BAR, description="16 steps for each bar, 1 to 4 bars.")
-    tracks: list[PatternTrack] = Field(min_length=1, max_length=16, description="Proposed percussion-only MVP format. Instrument IDs must be unique.")
+    tracks: list[PatternTrack] = Field(min_length=1, max_length=16, description="Legacy v1 pattern format. Instrument IDs must be unique.")
 
     @model_validator(mode="after")
     def equal_lengths(self):

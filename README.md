@@ -169,15 +169,11 @@ Azure deployment is documented in [Azure setup](docs/azure-setup.md). GitHub Act
 | [Musical pattern format](docs/musical-pattern-v2.md) | Structured compositions and versioning |
 | [Musical evolution](docs/musical-evolution.md) | Shared playback and grounded AI commentary |
 | [Prompt matching](docs/prompt-matching.md) | Musical prompt evaluation and its limitations |
+| [Azure setup](docs/azure-setup.md) | Azure resource provisioning, deployment and configuration |
 | [Monitoring](docs/monitoring.md) | Telemetry, alerts, scaling diagnostics and cost attribution |
+| [Scaling results](docs/scaling-results.md) | Load testing results for 100 and 250 simultaneous games |
 | [Backend](backend/README.md) | Backend-specific setup and development |
 
 ## Project status
 
 **ChaosComposer is a deployed academic prototype.** Its core multiplayer gameplay, musical editor, shared reveal, voting, AI integrations and cloud monitoring are implemented. The project demonstrates cloud engineering rather than claiming production readiness. Cloud service quotas, cold starts, variable AI responses and recovery overhead remain relevant limitations.
-
----
-
-<div align="center">
-
-</div>

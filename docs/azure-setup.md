@@ -169,13 +169,13 @@ recreating resources or reapplying settings.
 ### 4.2 Package and deploy the reviewed backend
 
 The following archive includes committed Python modules (including
-`game/`), `host.json`, pinned requirements and Swagger HTML. The test tree,
+`game/`), `host.json` and pinned requirements. The test tree, scripts, load tester,
 local settings, virtual environments, caches, ZIPs and frontend are excluded.
 Check the listing before uploading.
 
 ```powershell
 $package = Join-Path $env:TEMP "chaoscomposer-$($commit.Substring(0,12)).zip"
-git archive --format=zip "--output=$package" "$($commit):backend" -- '*.py' ':(exclude)tests/**' host.json requirements.txt swagger.html
+git archive --format=zip "--output=$package" "$($commit):backend" -- '*.py' ':(exclude)tests/**' ':(exclude)scripts/**' ':(exclude)load_test.py' host.json requirements.txt
 if ($LASTEXITCODE -ne 0) { throw 'Backend archive failed.' }
 python -m zipfile -l $package
 az functionapp deployment source config-zip -g $rg -n $app --src $package --build-remote true
@@ -183,7 +183,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Backend deployment failed. Inspect Flex deploy
 ```
 
 The ZIP must have `host.json`, `function_app.py`, `requirements.txt` and the
-runtime modules at the root. Confirm `swagger.html` is included. Remote
+runtime modules at the root. Remote
 build installs the pinned Python dependencies for Linux. Flex runs the
 package from its existing deployment blob container.
 [Microsoft Flex deployment](https://learn.microsoft.com/azure/azure-functions/flex-consumption-how-to#deploy-your-code-project).
@@ -226,6 +226,11 @@ room-scoped SignalR REST service; an unavailable service leaves HTTP
 progression and browser polling operational.
 
 ### 4.4 Enable frontend hosting and configure allowed origins
+
+The live frontend deploys automatically to **GitHub Pages**
+(`https://chaoscomposer-team.github.io/ChaosComposer/`) via
+`.github/workflows/pages-deploy.yml`. The Azure Storage `$web` static website
+steps below are retained only as an optional alternative.
 
 The subscription's permitted regions (Germany West Central, Switzerland
 North, Norway East, Sweden Central and Denmark East) did not overlap

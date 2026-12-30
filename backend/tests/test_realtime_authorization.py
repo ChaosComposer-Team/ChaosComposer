@@ -23,12 +23,14 @@ def realtime(monkeypatch):
     monkeypatch.setattr(function_app, "get_room_repository", lambda: repo)
     monkeypatch.setattr(function_app, "realtime_available", lambda: True)
     subscribe = Mock(return_value=True)
+    negotiate = Mock(return_value={"url": "https://demo.service.signalr.net/client/?hub=gamehub", "accessToken": "test-access"})
     monkeypatch.setattr(function_app, "subscribe_player", subscribe)
+    monkeypatch.setattr(function_app, "negotiate_client", negotiate)
     functions = {
         name: getattr(function_app, name).build().get_user_function()
         for name in ("lobby_negotiate", "lobby_subscribe")
     }
-    return functions, subscribe
+    return functions, subscribe, negotiate
 
 
 def request(token="test-token", code="K7QX", player="p1"):
@@ -42,23 +44,29 @@ def request(token="test-token", code="K7QX", player="p1"):
     ("test-token", "ABCD", "p1", 404), ("test-token", "K7QX", "other", 403),
 ])
 def test_negotiate_never_returns_credentials_to_unauthorised_player(realtime, token, code, player, status):
-    functions, _ = realtime
-    response = functions["lobby_negotiate"](request(token, code, player), '{"url":"private-url","accessToken":"test-access"}')
+    functions, _, negotiate = realtime
+    response = functions["lobby_negotiate"](request(token, code, player))
     assert response.status_code == status
     assert b"test-access" not in response.get_body()
+    negotiate.assert_not_called()
 
 
 def test_negotiate_returns_only_client_credentials_and_subscription_uses_authenticated_identity(realtime):
-    functions, subscribe = realtime
-    info = json.dumps({"url": "url", "accessToken": "test-access", "ignored": "private"})
-    response = functions["lobby_negotiate"](request(), info)
-    assert json.loads(response.get_body()) == {"url": "url", "accessToken": "test-access"}
+    functions, subscribe, negotiate = realtime
+    response = functions["lobby_negotiate"](request())
+    assert json.loads(response.get_body()) == {
+        "url": "https://demo.service.signalr.net/client/?hub=gamehub",
+        "accessToken": "test-access",
+    }
+    negotiate.assert_called_once_with("p1")
+    bindings = function_app.lobby_negotiate.build().get_bindings()
+    assert not any(binding.type == "signalRConnectionInfo" for binding in bindings)
     assert functions["lobby_subscribe"](request(player="other")).status_code == 200
     subscribe.assert_called_once_with("K7QX", "p1")
 
 
 @pytest.mark.parametrize("token,code,status", [("wrong", "K7QX", 401), ("test-token", "ABCD", 404)])
 def test_unauthorised_subscriptions_never_change_group_membership(realtime, token, code, status):
-    functions, subscribe = realtime
+    functions, subscribe, _ = realtime
     assert functions["lobby_subscribe"](request(token, code)).status_code == status
     subscribe.assert_not_called()

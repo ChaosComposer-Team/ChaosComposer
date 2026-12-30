@@ -42,7 +42,7 @@ feature, keeps the earlier four-slide show.
 
 ## How it works
 
-`final loop + prompt → aijobs queue → worker → chain document → awards and results`
+`final loop + prompt → ai-evaluation-jobs queue → worker → chain document → awards and results`
 
 1. `prompt_match_service.schedule_prompt_matching` queues one job for each chain
    after the first listening stage. The commentary for the first reveal is needed

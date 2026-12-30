@@ -230,3 +230,26 @@ def test_expired_state_refresh_reconciles_only_after_membership_check(functions,
     assert json.loads(response.get_body())["status"] == "composing"
     assert reconcile.call_args.args == ("K7QX", room_repo, chain_repo)
     assert reconcile.call_args.kwargs["expired_only"] is True
+
+
+def test_check_ai_rate_limit_returns_429_with_retry_after():
+    from chat_service import RateLimiter
+
+    limiter = RateLimiter(max_events=2, window=30.0)
+    no_token = func.HttpRequest(method="POST", url="/api/sessions/K7QX/prompts", body=b"{}")
+    assert function_app._check_ai_rate_limit(no_token, "K7QX", limiter) is None
+
+    req = func.HttpRequest(
+        method="POST",
+        url="/api/sessions/K7QX/prompts",
+        body=b"{}",
+        headers={"X-Player-Token": "player-token"},
+    )
+    assert function_app._check_ai_rate_limit(req, "K7QX", limiter) is None
+    assert function_app._check_ai_rate_limit(req, "K7QX", limiter) is None
+
+    blocked = function_app._check_ai_rate_limit(req, "K7QX", limiter)
+    assert blocked is not None
+    assert blocked.status_code == 429
+    assert json.loads(blocked.get_body())["code"] == "rate_limited"
+    assert int(blocked.headers["Retry-After"]) == 30

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { GameApi } from './api'
 import type { PlayerSession, SessionState } from './api'
 import ConfirmModal from './ConfirmModal'
@@ -53,6 +53,11 @@ export default function PlayerStatusSidebar({
   const [pending, setPending] = useState<PendingAction>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const abortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => () => {
+    abortRef.current?.abort()
+  }, [])
 
   const me = room.players.find((player) => player.player_id === session.player_id)
   const isHost = Boolean(me?.is_host)
@@ -76,27 +81,34 @@ export default function PlayerStatusSidebar({
     setBusy(true)
     setError('')
     const api = new GameApi(session, apiBaseUrl)
-    const signal = AbortSignal.timeout(10000)
+    const controller = new AbortController()
+    abortRef.current = controller
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])
     try {
       if (pending === 'leave') {
         await api.leaveGame(signal)
+        if (controller.signal.aborted) return
         setPending(null)
         onExit?.()
         return
       }
       if (pending === 'end') {
         const next = await api.endGame(room.state_version, signal)
+        if (controller.signal.aborted) return
         onState?.(next)
       } else if (pending === 'advance') {
         const next = await api.advanceGame(room.state_version, signal)
+        if (controller.signal.aborted) return
         onState?.(next)
       }
       setPending(null)
     } catch (cause) {
+      if (controller.signal.aborted) return
       setError(cause instanceof Error ? cause.message : 'Action failed. Please try again.')
       setPending(null)
     } finally {
-      setBusy(false)
+      if (abortRef.current === controller) abortRef.current = null
+      if (!controller.signal.aborted) setBusy(false)
     }
   }
 

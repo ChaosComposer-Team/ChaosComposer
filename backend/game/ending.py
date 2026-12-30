@@ -74,7 +74,7 @@ def begin_ending(game: GameState) -> None:
     game.endgame = {
         "schema_version": 1, "chain_order": list(game.chain_ids), "chain_index": 0,
         "tracks": {cid: {"guesses": {}, "favourites": {}, "ratings": {}} for cid in game.chain_ids},
-        # Future AI owner may populate evaluation separately; human completion never reads it.
+        # AI evaluation populates this asynchronously; human completion never reads it.
         "ai_evaluation": None,
     }
     enter_stage(game, GamePhase.LISTENING, datetime.now(timezone.utc))

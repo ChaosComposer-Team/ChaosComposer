@@ -29,6 +29,7 @@ def respond(operation, success_status=200):
     except LobbyError as exc:
         code = {
             401: "unauthorized",
+            403: "forbidden",
             404: "not_found",
             409: "conflict",
             422: "invalid_request",

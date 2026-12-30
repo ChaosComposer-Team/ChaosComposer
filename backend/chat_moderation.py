@@ -1,4 +1,4 @@
-"""Moderation for room chat (S1).
+"""Moderation for room chat.
 
 Chat has no moderation of its own. By default every message goes through the shared
 prompt moderation service (prompt_moderation.moderate_prompt, the same check that
@@ -7,9 +7,12 @@ message is rejected, never let through.
 """
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
 from typing import Mapping, Protocol
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -80,6 +83,9 @@ def get_moderator(env: Mapping[str, str] | None = None) -> Moderator:
     if _registered is not None:
         return _registered
     if env.get("CHAT_MODERATION_MODE", "").strip().lower() == "dev":
+        if env.get("WEBSITE_SITE_NAME"):
+            logger.warning("Ignoring CHAT_MODERATION_MODE=dev in Azure deployment; using fail-closed PromptPolicyModerator.")
+            return PromptPolicyModerator()
         terms = [t.strip() for t in env.get("CHAT_DEV_BLOCKLIST", "").split(",")]
         return DevModerator(terms)
     return PromptPolicyModerator()

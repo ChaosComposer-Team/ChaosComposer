@@ -40,7 +40,7 @@ jobs:
         if: github.repository == 'ChaosComposer-Team/ChaosComposer' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
           git archive --format=zip --output="$RUNNER_TEMP/chaoscomposer-backend.zip" "$GITHUB_SHA:backend" -- \
-            '*.py' ':(exclude)tests/**' ':(exclude)scripts/**' host.json requirements.txt swagger.html
+            '*.py' ':(exclude)tests/**' ':(exclude)scripts/**' ':(exclude)load_test.py' host.json requirements.txt
 
       - name: Save backend package
         if: github.repository == 'ChaosComposer-Team/ChaosComposer' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

@@ -7,7 +7,7 @@ traces
 | join kind=inner (
     requests | project operation_Id, timestamp, Function = name, Status = resultCode, RequestMs = round(duration, 0)
 ) on operation_Id
-| extend AISharePct = round(100.0 * AIms / RequestMs, 0)
+| extend AISharePct = iff(RequestMs > 0, round(100.0 * AIms / RequestMs, 0), real(null))
 | project timestamp, Function, Status, RequestMs, Feature, AIOperation, Outcome, Attempts, AIms, AISharePct, Tokens,
     CorrelationId, OperationId = operation_Id
 | top 50 by timestamp desc

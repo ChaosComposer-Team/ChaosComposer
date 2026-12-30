@@ -214,7 +214,7 @@ class AIJobService:
         try:
             self._publisher.send(message, visibility_timeout=visibility_timeout)
         except AIJobQueueError as exc:
-            logger.warning("Queue push deferred for job %s (%s).", doc["id"], exc)
+            logger.warning("Queue push deferred for job_type=%s (%s).", doc.get("job_type"), type(exc).__name__)
             return doc
 
         ts = _utc_now(now).isoformat()
@@ -316,7 +316,7 @@ class AIJobService:
 
         doc = self._job_repo.get_job(message.room_id, message.job_id)
         if doc is None:
-            logger.warning("AI job %s not found in room %s.", message.job_id, message.room_id)
+            logger.warning("AI job not found for job_type=%s.", message.job_type)
             return "missing"
 
         status = doc.get("status")
@@ -398,6 +398,9 @@ class AIJobService:
                 signalr_out=signalr_out,
             )
             return "failed"
+        except Exception as exc:
+            self._mark_retryable_failure(doc, error_code=type(exc).__name__.lower(), retry_after=None, now=current)
+            raise
 
         done_ts = _utc_now(now).isoformat()
         completed_doc = {
@@ -495,7 +498,7 @@ class AIJobService:
         try:
             self._job_repo.replace_job(updated, doc["_etag"])
         except (AIJobStaleError, CosmosStoreError):
-            logger.warning("Could not persist retryable status for job %s.", doc["id"])
+            logger.warning("Could not persist retryable status for job_type=%s.", doc.get("job_type"))
 
     def _mark_terminal_failure(
         self,
@@ -520,7 +523,7 @@ class AIJobService:
         try:
             self._job_repo.replace_job(updated, doc["_etag"])
         except (AIJobStaleError, CosmosStoreError):
-            logger.warning("Could not persist terminal failure for job %s.", doc["id"])
+            logger.warning("Could not persist terminal failure for job_type=%s.", doc.get("job_type"))
 
         if doc["job_type"] == JOB_TYPE_GUESS_EVALUATION:
             self._update_chain_ai_record(

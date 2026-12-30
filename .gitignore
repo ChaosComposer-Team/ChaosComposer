@@ -50,9 +50,7 @@ __azurite_db*__.json
 AzuriteConfig
 
 # Editors and OS files
-.vscode/*
-!.vscode/extensions.json
-!.vscode/settings.json
+.vscode/
 .idea
 .DS_Store
 *.suo
@@ -78,5 +76,5 @@ project.lock.json
 /TestResults
 /tools/NuGet.exe
 /App_Data
-.vscode
 .codegraph
+*.keys

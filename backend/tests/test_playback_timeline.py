@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 from game.ending import PLAYBACK_LEAD_SECONDS, STAGE_SECONDS
 from test_endgame import ending, call, enter_voting  # noqa: F401 -- shared fixture

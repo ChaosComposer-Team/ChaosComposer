@@ -145,7 +145,7 @@ describe('shared reveal', () => {
 
     await tick(5100); view.rerender(theatre(stateWith(1))); await tick(50)
     expect(comment()).toBe('Earl lays down two kicks.')
-    expect(engine.start).toHaveBeenLastCalledWith(expect.objectContaining({ tempo: 100 }), 0, undefined,
+    expect(engine.start).toHaveBeenLastCalledWith(expect.objectContaining({ tempo: 100 }), 0,
       expect.objectContaining({ startAtMs: T0 + 6000, endAtMs: T0 + 12_000 }))
 
     await tick(7000); view.rerender(theatre(stateWith(2))); await tick(50)

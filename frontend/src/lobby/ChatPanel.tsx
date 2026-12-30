@@ -20,6 +20,11 @@ export default function ChatPanel({ session, messages, onSent, live, apiBaseUrl 
   const [sending, setSending] = useState(false)
   const [seenId, setSeenId] = useState<string | null>(null)
   const logRef = useRef<HTMLDivElement | null>(null)
+  const abortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => () => {
+    abortRef.current?.abort()
+  }, [])
 
   const lastId = messages.length ? messages[messages.length - 1].id : null
   useEffect(() => {
@@ -37,14 +42,20 @@ export default function ChatPanel({ session, messages, onSent, live, apiBaseUrl 
     if (sending) return
     setSending(true)
     setError('')
+    const controller = new AbortController()
+    abortRef.current = controller
     try {
-      const sent = await sendChatMessage(session, text, undefined, apiBaseUrl)
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])
+      const sent = await sendChatMessage(session, text, signal, apiBaseUrl)
+      if (controller.signal.aborted) return
       onSent(sent)
       setDraft('')
     } catch (cause) {
+      if (controller.signal.aborted) return
       setError(cause instanceof Error ? cause.message : 'Message not sent.')
     } finally {
-      setSending(false)
+      if (abortRef.current === controller) abortRef.current = null
+      if (!controller.signal.aborted) setSending(false)
     }
   }
 

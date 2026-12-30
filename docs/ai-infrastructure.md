@@ -198,33 +198,9 @@ python -m pip check
 python -m pytest -q
 ```
 
-For a live developer check, run `az login` and export the endpoint, deployment
-names and `AZURE_OPENAI_AUTH_MODE=azure_cli` to the test process. Leave the
-managed identity client ID empty. Core Tools loads `local.settings.json` for
-the Functions host. A standalone pytest process needs those values exported
-explicitly. The live tests make one text call, one structured call and one
-embedding call, plus configured retries on transient errors. Use an output
-ceiling of at least 64 for the probes.
-
-```powershell
-$env:RUN_AZURE_OPENAI_LIVE_TESTS = '1'
-$aiPreviousRetries = $env:AZURE_OPENAI_MAX_RETRIES
-$env:AZURE_OPENAI_MAX_RETRIES = '0'
-try {
-    python -m pytest -q -s tests/test_ai_live.py -k 'not structure'
-    if ($LASTEXITCODE -ne 0) { throw 'Text or embedding check failed.' }
-    Start-Sleep -Seconds 62
-    python -m pytest -q -s tests/test_ai_live.py -k structure
-    if ($LASTEXITCODE -ne 0) { throw 'Structured check failed.' }
-} finally {
-    Remove-Item Env:RUN_AZURE_OPENAI_LIVE_TESTS
-    $env:AZURE_OPENAI_MAX_RETRIES = $aiPreviousRetries
-}
-```
-
-After an approved deploy, enable `AZURE_OPENAI_ENABLE_SMOKE_CHECK=1` on the
-Function App. An operator with the existing host master key can send
-`POST /api/health/ai?check=structured` and
+For a live developer check after deploying with the required Azure settings,
+enable `AZURE_OPENAI_ENABLE_SMOKE_CHECK=1` on the Function App. An operator with
+the existing host master key can send `POST /api/health/ai?check=structured` and
 `POST /api/health/ai?check=embedding` with the key in the `x-functions-key`
 header. Each POST runs one fixed probe. For an additional plain-text check,
 wait at least 60 seconds after the structured call and use `check=text`.

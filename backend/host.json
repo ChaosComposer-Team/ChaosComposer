@@ -19,7 +19,7 @@
 
     "queues": {
       "maxPollingInterval": "00:00:05",
-      "visibilityTimeout": "00:00:15",
+      "visibilityTimeout": "00:01:05",
       "batchSize": 4,
       "maxDequeueCount": 5,
       "newBatchThreshold": 2,

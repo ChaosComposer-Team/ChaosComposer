@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import backendExample from '../../../backend/schemas/sample_pattern.json?raw'
-import { createPattern, fitPattern, INSTRUMENTS, parsePattern, serializePattern, stepLabel, toggleStep } from './pattern'
+import { createPattern, fitPattern, INSTRUMENTS, MAX_NOTES, parsePattern, serializePattern, stepLabel, toggleStep } from './pattern'
 
 describe('pattern contract and editing', () => {
   it('loads and exports the backend fixture without adding tracks or changing notes', () => {
@@ -129,5 +129,15 @@ describe('compositions of one to four bars', () => {
 
   it('names a step the way the editor numbers it', () => {
     expect([stepLabel(4, 1), stepLabel(4, 2), stepLabel(20, 2)]).toEqual(['step 5', 'bar 1 step 5', 'bar 2 step 5'])
+  })
+
+  it('does not add melodic notes beyond MAX_NOTES via toggleStep', () => {
+    const fullNotes = Array.from({ length: MAX_NOTES }, (_, index) => ({
+      pitch: 48 + (index % 32),
+      start: Math.floor(index / 32),
+      duration: 1,
+    }))
+    const full = setNotes(createPattern(2), 'piano', fullNotes)
+    expect(toggleStep(full, 'piano', 16)).toBe(full)
   })
 })

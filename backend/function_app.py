@@ -1,7 +1,6 @@
 import json
 import logging
 import os
-import secrets
 from copy import deepcopy
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
@@ -58,9 +57,10 @@ def _check_ai_rate_limit(req: func.HttpRequest, session_code: str, limiter: Rate
         response.headers["Retry-After"] = str(int(limiter._window))
         return response
     return None
-from game.realtime import SIGNALR_HUB_NAME, emit_signalr_messages
+from game.realtime import emit_signalr_messages
 from lobby_realtime import (
     realtime_available,
+    negotiate_client,
     subscribe_player,
     unsubscribe_player,
     notify_room_changed,
@@ -86,6 +86,7 @@ from endgame_service import EndgameCommand, execute_endgame
 from game.ending import ENDGAME_PHASES
 from ai_job_service import get_ai_job_service
 from evolution_service import schedule_musical_evolution
+from prompt_match_service import schedule_prompt_matching
 from ai_job_store import ai_queue_configured
 from ai_jobs import DEFAULT_AI_POISON_QUEUE_NAME, DEFAULT_AI_QUEUE_NAME, queue_job_line
 from game_usage import current_game, reset_current_game
@@ -98,12 +99,6 @@ PLAYER_TOKEN = [{
     "description": "Room-scoped player credential returned by create/join. Validate membership and permissions in the handler.",
     "schema": {"type": "string", "minLength": 1},
 }]
-
-ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-
-
-def _generate_room_code(length: int = 4) -> str:
-    return "".join(secrets.choice(ROOM_CODE_ALPHABET) for _ in range(length))
 
 
 def inline_schema(model):
@@ -138,14 +133,6 @@ def documented_responses(model: type[BaseModel], success: int = 200, errors: tup
         result[status] = {"description": descriptions[status], "content": {
             "application/json": {"schema": inline_schema(ErrorResponse)}}}
     return result
-
-
-def not_implemented(name: str) -> func.HttpResponse:
-    return func.HttpResponse(
-        json.dumps({"code": "not_implemented", "detail": name}),
-        status_code=501, mimetype="application/json",
-    )
-
 
 
 def run_player_handler(req: func.HttpRequest, handler) -> func.HttpResponse:
@@ -303,6 +290,7 @@ def get_session(req: func.HttpRequest) -> func.HttpResponse:
                         state.session_code, room_repo, now=now, signalr_out=GameNotifications()
                     )
                     schedule_musical_evolution(job_service, state.session_code, room_repo, get_chain_repository(), now=now)
+                    schedule_prompt_matching(job_service, state.session_code, room_repo, get_chain_repository(), now=now)
                 except Exception as exc:
                     logger.warning("AI evaluation scheduling deferred (%s).", type(exc).__name__)
             return respond(state)
@@ -316,7 +304,7 @@ def get_session(req: func.HttpRequest) -> func.HttpResponse:
     summary='Get authoritative, stage-filtered musical ending',
     description='Authenticated frozen roster only. Returns room, stage, active chain, personal submissions and counts. Guesses appear from guess_reveal; prompt/history from prompt_reveal; totals and rankings only when finished. GET also reconciles server deadlines. Cache-Control: no-store.',
     route='/api/sessions/{session_code}/endgame', method='get', parameters=PLAYER_TOKEN,
-    responses={200: {'description': 'Stage-filtered EndgameState; see docs/endgame.md'},
+    responses={200: {'description': 'Stage-filtered EndgameState'},
                401: {'description': 'Invalid token'}, 409: {'description': 'Ending not started'}},
     tags=['endgame'],
 )
@@ -438,8 +426,8 @@ def leave_session(req: func.HttpRequest) -> func.HttpResponse:
                         mimetype="application/json",
                     )
                     state = json.loads(updated_state.model_dump_json())
-            except (CosmosStoreError, ConflictError, ValueError):
-                pass
+            except (CosmosStoreError, ConflictError, ValueError) as exc:
+                logger.warning("Active-game leave reconciliation deferred (%s).", type(exc).__name__)
         if realtime_available():
             if leaving_player_id:
                 unsubscribe_player(state["session_code"], leaving_player_id)
@@ -468,7 +456,7 @@ def _correlation_id(context: func.Context | None) -> str:
 
 
 def get_secret_challenge_generator():
-    """Return the P2 hook: a callable (count, theme) -> list of distinct prompts."""
+    """Return the secret challenge generator: (count, theme) -> list of distinct prompts."""
     return generate_secret_challenges
 
 
@@ -633,25 +621,6 @@ def starter_composition(req: func.HttpRequest) -> func.HttpResponse:
         return json_error("starter_unavailable", "Unable to generate a starter. Compose manually or retry.", 503)
 
 
-@app.route(route='sessions/{session_code}/recordings', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
-def record_audio(req: func.HttpRequest) -> func.HttpResponse:
-    from recordings import upload_recording
-    code = normalize_room_code(req.route_params.get("session_code", ""))
-    if not ROOM_CODE_PATTERN.fullmatch(code):
-        return json_error("not_found", "Room not found.", 404)
-    return upload_recording(req, code, get_gameplay_room_repository())
-
-
-@app.route(route='sessions/{session_code}/recordings/{chain_id}/{recording_id}', methods=['GET'], auth_level=func.AuthLevel.ANONYMOUS)
-def get_recording(req: func.HttpRequest) -> func.HttpResponse:
-    from recordings import download_recording
-    code = normalize_room_code(req.route_params.get("session_code", ""))
-    if not ROOM_CODE_PATTERN.fullmatch(code):
-        return json_error("not_found", "Room not found.", 404)
-    return download_recording(req, code, req.route_params["chain_id"], req.route_params["recording_id"],
-                              get_gameplay_room_repository(), get_chain_repository())
-
-
 @app.route(route='sessions/{session_code}/submissions', methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS)
 @openapi(
     summary='Submit my musical pattern',
@@ -755,8 +724,6 @@ def reveal(req: func.HttpRequest) -> func.HttpResponse:
     )
 
 
-get_reveal = reveal
-
 @app.route(route='realtime/status', methods=['GET'], auth_level=func.AuthLevel.ANONYMOUS)
 def realtime_status(req: func.HttpRequest) -> func.HttpResponse:
     return func.HttpResponse(
@@ -786,22 +753,16 @@ def _validate_realtime_member(req: func.HttpRequest):
     route='sessions/{session_code}/realtime/negotiate',
     methods=['POST'], auth_level=func.AuthLevel.ANONYMOUS,
 )
-@app.generic_input_binding(
-    arg_name='connectionInfo', type='signalRConnectionInfo',
-    hubName=SIGNALR_HUB_NAME,
-    connectionStringSetting='AzureSignalRConnectionString',
-    userId='{query.player_id}',
-)
 @openapi(
     summary="Negotiate an authenticated room connection",
-    description="Validate the player token, room membership and requested player_id before returning a SignalR client token.",
+    description="Validate the player token, room membership and requested player_id before minting a SignalR client token.",
     route="/api/sessions/{session_code}/realtime/negotiate", method="post",
     parameters=PLAYER_TOKEN + [{"name": "player_id", "in": "query", "required": True, "schema": {"type": "string"}}],
     responses={200: {"description": "SignalR client URL and accessToken"}, 401: {"description": "Invalid player token"},
                403: {"description": "Player mismatch"}, 404: {"description": "Room not found"}, 503: {"description": "Realtime unavailable"}},
     tags=["realtime"],
 )
-def lobby_negotiate(req: func.HttpRequest, connectionInfo) -> func.HttpResponse:
+def lobby_negotiate(req: func.HttpRequest) -> func.HttpResponse:
     if not realtime_available():
         return json_error('realtime_disabled', 'SignalR is not configured.', 503)
     code, member, error = _validate_realtime_member(req)
@@ -809,10 +770,13 @@ def lobby_negotiate(req: func.HttpRequest, connectionInfo) -> func.HttpResponse:
         return error
     if req.params.get('player_id') != member.player_id:
         return json_error('forbidden', 'Player identity does not match token.', 403)
-    info = json.loads(connectionInfo)
+    info = negotiate_client(member.player_id)
+    if info is None:
+        return json_error('realtime_disabled', 'SignalR is not configured.', 503)
     return func.HttpResponse(
-        json.dumps({'url': info['url'], 'accessToken': info['accessToken']}),
+        json.dumps(info),
         mimetype='application/json',
+        headers={'Cache-Control': 'no-store'},
     )
 
 
@@ -883,17 +847,27 @@ def process_expired_games(timer: func.TimerRequest) -> None:
                     code, room_repo, now=now, signalr_out=GameNotifications()
                 )
                 schedule_musical_evolution(job_service, code, room_repo, chain_repo, now=now)
+                schedule_prompt_matching(job_service, code, room_repo, chain_repo, now=now)
         except (CosmosStoreError, ConflictError, NotFoundError, ValueError, KeyError, TypeError) as exc:
             logger.warning("Deadline reconciliation deferred (%s).", type(exc).__name__)
 
-    codes = list(room_repo.expired_room_codes(now))
+    try:
+        codes = list(room_repo.expired_room_codes(now))
+    except CosmosStoreError as exc:
+        logger.warning("Expired-room query deferred (%s).", type(exc).__name__)
+        codes = []
     if codes:
-        with ThreadPoolExecutor(max_workers=min(8, len(codes))) as pool:
+        pool = ThreadPoolExecutor(max_workers=min(8, len(codes)))
+        timed_out = False
+        try:
             futures = [pool.submit(handle_room, code) for code in codes]
             for future in as_completed(futures):
                 if monotonic() >= deadline:
+                    timed_out = True
                     break
                 future.result()
+        finally:
+            pool.shutdown(wait=not timed_out, cancel_futures=timed_out)
     if job_service is not None and monotonic() < deadline:
         try:
             recovered = job_service.recover_unqueued_jobs(now=now)

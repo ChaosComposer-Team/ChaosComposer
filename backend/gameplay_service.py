@@ -653,9 +653,8 @@ def execute_submit_pattern(
             if not _is_exact_persisted_retry(chain_repo, session_code, player_id, submit_req):
                 return json_error("conflict", "Round deadline has passed.", 409)
         else:
-            from recordings import validate_recording_refs
-            validate_recording_refs(session_code, expected_chain_id, player_id, game.current_round,
-                                    getattr(submit_req.pattern, "recordings", []), chain_repo)
+            if getattr(submit_req.pattern, "recordings", None):
+                return json_error("invalid_pattern", "Voice recordings are not supported.", 422)
             record_pattern_submission(chain_repo, session_code, player_id, player_name, submit_req)
 
         state, events = reconcile_room(session_code, room_repo, chain_repo)

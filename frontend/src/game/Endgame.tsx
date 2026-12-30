@@ -6,7 +6,7 @@ import { connectLobbyRealtime } from '../lobby/realtime'
 import type { ChatBridge } from '../lobby/chat'
 import { GameApi, GameApiError } from './api'
 import type { PlayerSession } from './api'
-import type { EndgameCommand, EndgameState, Progress } from './endgameTypes'
+import type { EndgameCommand, EndgameState, EndingStage, Progress } from './endgameTypes'
 import CompositionPlayer from './CompositionPlayer'
 import type { AudioPreferences } from './CompositionPlayer'
 import { PlaybackClock } from './playbackClock'
@@ -225,6 +225,7 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
   if (inShow && !showSkipped) return <AwardsShow state={state} slide={awardsSlide} isHost={isHost} busy={busy} error={visibleError} now={serverNow}
     control={controlShow} onSkip={() => setShowSkipped(true)} />
   const withSidebar = stage !== 'finished' || endedEarly
+  const [noticeTitle, noticeNext] = stageNotices[stage as EndingStage] ?? ['Updating match state', '']
   return <main className={`ending-shell ending-${stage}${withSidebar ? ' gameplay-with-sidebar' : ''}${guessingTransition ? ' is-transitioning-guessing' : ''}`}>
     <div className="gameplay-with-sidebar-main">
     {guessingTransition > 0 && <div className="ending-phase-curtain" key={`curtain-${guessingTransition}`} aria-hidden="true">
@@ -236,7 +237,7 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
     <header className="ending-heading">
       <div className="ending-heading-row"><div><div className="ending-eyebrow"><span>{stage === 'finished' ? (endedEarly ? 'MATCH STOPPED' : 'EVERY NOTE LED HERE') : `TRACK ${String(state.chain_index + 1).padStart(2, '0')} / ${String(state.chain_count).padStart(2, '0')}`}</span>
         <span className="ending-sync" role="status">● {error ? 'Disconnected · retrying' : connected ? 'Connected' : connectionStatus} · Room {session.session_code}</span></div>
-      <h1 key={`${stage}:${evolving}`} className="ending-stage-title" tabIndex={-1}>{endedEarly && stage === 'finished' ? (abandonReason === 'not_enough_players' ? 'Game Abandoned' : 'Game Ended Early') : evolving ? 'One loop, many hands.' : stageTitles[stage]}</h1></div>
+      <h1 key={`${stage}:${evolving}`} className="ending-stage-title" tabIndex={-1}>{endedEarly && stage === 'finished' ? (abandonReason === 'not_enough_players' ? 'Game Abandoned' : 'Game Ended Early') : evolving ? 'One loop, many hands.' : (stageTitles[stage as EndingStage] ?? 'Game ended')}</h1></div>
         {stage !== 'finished' && <ol className="ending-steps" aria-label="Track stages">
         {(['listening', 'guessing', 'guess_reveal', 'prompt_reveal', 'voting'] as const).map((stepStage, index) =>
           <li key={stepStage} aria-current={stage === stepStage ? 'step' : undefined}>
@@ -250,8 +251,8 @@ export function Endgame({ session, apiBaseUrl, onExit, onPlayAgain, chatBridge }
             {isHost && <button className="arcade-primary" disabled={busy} onClick={() => void handlePlayAgain()}>Play again →</button>}
           </div>}
       </div>
-      {withSidebar && <PhaseNotice key={`${state.chain_index}:${stage}:${state.room.round_deadline}`} title={evolving ? 'The musical evolution is playing' : stageNotices[stage][0]}
-        next={evolving ? 'The original prompt comes last' : stageNotices[stage][1]} deadline={state.room.round_deadline} paused={Boolean(state.room.paused_at)} now={gameNow} />}
+      {withSidebar && <PhaseNotice key={`${state.chain_index}:${stage}:${state.room.round_deadline}`} title={evolving ? 'The musical evolution is playing' : noticeTitle}
+        next={evolving ? 'The original prompt comes last' : noticeNext} deadline={state.room.round_deadline} paused={Boolean(state.room.paused_at)} now={gameNow} />}
     </header>
     {visibleError && <div className="ending-error" role="alert">{visibleError}
       <button className="arcade-secondary" onClick={() => refresh.current()}>Retry connection</button></div>}

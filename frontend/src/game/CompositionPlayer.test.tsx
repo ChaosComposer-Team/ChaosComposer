@@ -23,7 +23,7 @@ it('joins the authoritative position on first unlock and does not restart on dup
   const view=render(<CompositionPlayer pattern={pattern} matchId="g1" chainId="chain1" sharedStart={start} sharedEnd={end} serverNow={now}/>)
   fireEvent.click(screen.getByRole('button',{name:/Enable audio/}));await act(async()=>{})
   expect(engine.start).toHaveBeenCalledOnce()
-  expect(engine.start.mock.calls[0]).toEqual([pattern,0,undefined,{startAtMs:1000,endAtMs:46_000,now}])
+  expect(engine.start.mock.calls[0]).toEqual([pattern,0,{startAtMs:1000,endAtMs:46_000,now}])
   view.rerender(<CompositionPlayer pattern={{...pattern}} matchId="g1" chainId="chain1" sharedStart={start} sharedEnd={end} serverNow={now}/>)
   await act(async()=>{})
   expect(engine.start).toHaveBeenCalledOnce()

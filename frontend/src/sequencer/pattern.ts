@@ -95,9 +95,11 @@ export function setNotes(pattern: MusicalPattern, instrument: Instrument, notes:
 export function toggleStep(pattern: MusicalPattern, instrument: Instrument, step: number): MusicalPattern {
   if (pattern.schema_version === '2.0' && isMelodic(instrument)) {
     const notes = pattern.tracks.find(track => track.instrument === instrument)?.notes ?? []
-    return setNotes(pattern, instrument, notes.some(note => note.start === step)
-      ? notes.filter(note => note.start !== step)
-      : [...notes, { pitch: defaultPitch(instrument), start: step, duration: 1 }])
+    if (notes.some(note => note.start === step)) {
+      return setNotes(pattern, instrument, notes.filter(note => note.start !== step))
+    }
+    if (notes.length >= MAX_NOTES) return pattern
+    return setNotes(pattern, instrument, [...notes, { pitch: defaultPitch(instrument), start: step, duration: 1 }])
   }
   return {
     ...pattern,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from threading import Lock
 from typing import Any
 
 from azure.core import MatchConditions
@@ -140,53 +141,56 @@ class AzureQueueJobPublisher:
         self.queue_name = queue_name
         self._client: QueueClient | None = None
         self._queue_ensured = False
+        self._lock = Lock()
 
     def _get_client(self) -> QueueClient:
-        if self._client is not None:
-            return self._client
+        with self._lock:
+            if self._client is not None:
+                return self._client
 
-        queue_uri = os.environ.get("AzureWebJobsStorage__queueServiceUri", "").strip()
-        if queue_uri:
-            client_id = (
-                os.environ.get("AzureWebJobsStorage__clientId")
-                or os.environ.get("AZURE_CLIENT_ID")
-                or None
-            )
-            cred_mode = os.environ.get("AzureWebJobsStorage__credential", "").strip().lower()
-            use_mi = bool(os.environ.get("WEBSITE_SITE_NAME")) or cred_mode == "managedidentity"
-            credential = (
-                ManagedIdentityCredential(client_id=client_id) if use_mi else AzureCliCredential()
-            )
-            self._client = QueueClient(
-                account_url=queue_uri,
-                queue_name=self.queue_name,
-                credential=credential,
-                message_encode_policy=TextBase64EncodePolicy(),
-                message_decode_policy=TextBase64DecodePolicy(),
-            )
-            return self._client
+            queue_uri = os.environ.get("AzureWebJobsStorage__queueServiceUri", "").strip()
+            if queue_uri:
+                client_id = (
+                    os.environ.get("AzureWebJobsStorage__clientId")
+                    or os.environ.get("AZURE_CLIENT_ID")
+                    or None
+                )
+                cred_mode = os.environ.get("AzureWebJobsStorage__credential", "").strip().lower()
+                use_mi = bool(os.environ.get("WEBSITE_SITE_NAME")) or cred_mode == "managedidentity"
+                credential = (
+                    ManagedIdentityCredential(client_id=client_id) if use_mi else AzureCliCredential()
+                )
+                self._client = QueueClient(
+                    account_url=queue_uri,
+                    queue_name=self.queue_name,
+                    credential=credential,
+                    message_encode_policy=TextBase64EncodePolicy(),
+                    message_decode_policy=TextBase64DecodePolicy(),
+                )
+                return self._client
 
-        conn_str = os.environ.get("AzureWebJobsStorage", "").strip()
-        if conn_str:
-            self._client = QueueClient.from_connection_string(
-                conn_str=conn_str,
-                queue_name=self.queue_name,
-                message_encode_policy=TextBase64EncodePolicy(),
-                message_decode_policy=TextBase64DecodePolicy(),
-            )
-            return self._client
+            conn_str = os.environ.get("AzureWebJobsStorage", "").strip()
+            if conn_str:
+                self._client = QueueClient.from_connection_string(
+                    conn_str=conn_str,
+                    queue_name=self.queue_name,
+                    message_encode_policy=TextBase64EncodePolicy(),
+                    message_decode_policy=TextBase64DecodePolicy(),
+                )
+                return self._client
 
-        raise AIJobQueueError("Azure Queue Storage is not configured.")
+            raise AIJobQueueError("Azure Queue Storage is not configured.")
 
     def send(self, message: AIJobQueueMessage, *, visibility_timeout: int | None = None) -> None:
         try:
             client = self._get_client()
-            if not self._queue_ensured:
-                try:
-                    client.create_queue()
-                except ResourceExistsError:
-                    pass
-                self._queue_ensured = True
+            with self._lock:
+                if not self._queue_ensured:
+                    try:
+                        client.create_queue()
+                    except ResourceExistsError:
+                        pass
+                    self._queue_ensured = True
             kwargs: dict[str, Any] = {}
             if visibility_timeout is not None and visibility_timeout > 0:
                 kwargs["visibility_timeout"] = visibility_timeout
@@ -196,6 +200,7 @@ class AzureQueueJobPublisher:
 
 
 _job_publisher: AzureQueueJobPublisher | None = None
+_job_publisher_lock = Lock()
 
 
 def get_ai_job_repository() -> CosmosAIJobRepository:
@@ -204,6 +209,7 @@ def get_ai_job_repository() -> CosmosAIJobRepository:
 
 def get_ai_job_publisher() -> AzureQueueJobPublisher:
     global _job_publisher
-    if _job_publisher is None:
-        _job_publisher = AzureQueueJobPublisher(DEFAULT_AI_QUEUE_NAME)
-    return _job_publisher
+    with _job_publisher_lock:
+        if _job_publisher is None:
+            _job_publisher = AzureQueueJobPublisher(DEFAULT_AI_QUEUE_NAME)
+        return _job_publisher

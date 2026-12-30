@@ -297,7 +297,8 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
     setError('')
     try {
       await api.leaveRoom(session)
-      onExit()  
+      invalidSessionRef.current = true
+      onExit()
     } catch (cause) {
       handleRequestError(cause)
     } finally {
@@ -492,7 +493,7 @@ export function LobbyRoom({ session, onExit, onOpenEditor, autoOpenEditor = true
                           Every player composes at this length for the whole game.
                         </p>
                       </div>
-                      <MatchingSetting enabled={promptMatching} busy={!!action && action !== 'settings'} onToggle={() => void togglePromptMatching()} />
+                      <MatchingSetting enabled={promptMatching} busy={!!action} onToggle={() => void togglePromptMatching()} />
                       <button
                         type="button"
                         className="arcade-lobby-start-button"

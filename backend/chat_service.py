@@ -1,4 +1,4 @@
-"""Room chat logic (S1): validate, rate-limit, moderate, then deliver to one room.
+"""Room chat logic: validate, rate-limit, moderate, then deliver to one room.
 
 Messages are temporary: they are only broadcast, never stored, so there is no chat
 history and nothing to clean up. Delivery uses the existing SignalR room group.

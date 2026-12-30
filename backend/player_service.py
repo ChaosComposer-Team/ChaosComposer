@@ -247,7 +247,7 @@ def leave_player(
     session_code: str,
     player_token: str,
 ) -> SessionState:
-    """Remove an authenticated player from a lobby."""
+    """Remove an authenticated player from a lobby or active game."""
 
     for _ in range(8):
         stored = repository.get_room(session_code)

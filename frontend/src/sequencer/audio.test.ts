@@ -212,7 +212,7 @@ describe('audio scheduling and lifecycle', () => {
 
   it('schedules a future shared start and stops at the listening deadline', async () => {
     const pattern = toggleStep(createPattern(), 'kick', 0)
-    await player.start(pattern, 0, undefined, {startAtMs:1000,endAtMs:3000,now:Date.now})
+    await player.start(pattern, 0, {startAtMs:1000,endAtMs:3000,now:Date.now})
     expect(FakeContext.latest.sources).toHaveLength(0)
     await vi.advanceTimersByTimeAsync(950)
     expect(FakeContext.latest.sources[0].start).toHaveBeenCalledWith(1)
@@ -225,7 +225,7 @@ describe('audio scheduling and lifecycle', () => {
   it('joins the correct step despite a large browser wall-clock difference', async () => {
     vi.setSystemTime(100_000)
     const pattern = createPattern(); pattern.tracks[0].steps.fill(true)
-    await player.start(pattern, 0, undefined, {startAtMs:0,endAtMs:5000,now:()=>1050})
+    await player.start(pattern, 0, {startAtMs:0,endAtMs:5000,now:()=>1050})
     const scheduled = FakeContext.latest.sources[0].start.mock.calls[0][0]
     expect(scheduled).toBeCloseTo(100.075)
     // The shared equivalent of the audio-clock deadline is the same 1125 ms
@@ -233,27 +233,8 @@ describe('audio scheduling and lifecycle', () => {
     expect(1050 + (scheduled - 100) * 1000).toBeCloseTo(1125)
   })
 
-  it('recomputes shared recording seek after slow fetch/decode and cancels stale loading', async () => {
-    const pattern = {...createPattern(),recordings:['recording-id']}
-    let resolve!: (blob: Blob) => void
-    const read = vi.fn(() => new Promise<Blob>(done => { resolve = done }))
-    const startup = player.start(pattern, 0, read, {startAtMs:0,endAtMs:5000,now:Date.now})
-    await Promise.resolve()
-    vi.setSystemTime(875)
-    resolve(new Blob(['user supplied recording']))
-    expect(await startup).toBe(true)
-    await vi.advanceTimersByTimeAsync(50)
-    expect(FakeContext.latest.sources[0].start).toHaveBeenCalledWith(1, 1, 1)
-    const next = player.start(pattern, 0, read, {startAtMs:0,endAtMs:5000,now:Date.now})
-    await Promise.resolve()
-    player.stop()
-    resolve(new Blob(['outdated recording']))
-    expect(await next).toBe(false)
-    expect(vi.getTimerCount()).toBe(0)
-  })
-
   it('does not autoplay an expired occurrence and keeps volume changes local', async () => {
-    expect(await player.start(createPattern(), 0, undefined, {startAtMs:0,endAtMs:1000,now:()=>1000})).toBe(false)
+    expect(await player.start(createPattern(), 0, {startAtMs:0,endAtMs:1000,now:()=>1000})).toBe(false)
     expect(vi.getTimerCount()).toBe(0)
     await player.start(createPattern())
     player.setVolume(0.25)
@@ -330,7 +311,7 @@ it('joins a shared four-bar occurrence in the bar that the room is hearing', asy
   const player = new SequencerPlayer(onStep, () => {})
   try {
     // 125 ms for each step: 5 seconds after the start is step 40, in bar 3.
-    await player.start(createPattern(4), 0, undefined, { startAtMs: -5000, endAtMs: 20000, now: () => Date.now() })
+    await player.start(createPattern(4), 0, { startAtMs: -5000, endAtMs: 20000, now: () => Date.now() })
     await vi.advanceTimersByTimeAsync(200)
     expect(onStep.mock.calls.find(([step]) => step !== null)![0]).toBe(41)
   } finally { player.dispose(); vi.useRealTimers(); vi.unstubAllGlobals() }

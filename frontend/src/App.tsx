@@ -117,7 +117,12 @@ function App() {
           <button type="button" className="arcade-back" onClick={openRoom}>
             ← Back to room
           </button>
-          <MusicEditor session={session} onExit={exitRoom} onEnding={() => setScreen('ending')} />
+          <MusicEditor
+            session={session}
+            chatBridge={chatStore?.bridge}
+            onExit={exitRoom}
+            onEnding={() => setScreen('ending')}
+          />
         </main>
       )}
       {screen === 'ending' && session && (
@@ -136,7 +141,7 @@ function App() {
           key={`chat:${session.session_code}:${session.player_id}`}
           session={session}
           store={chatStore}
-          ownConnection={screen === 'editor' || screen === 'studio'}
+          ownConnection={screen === 'studio'}
         />
       )}
     </div>

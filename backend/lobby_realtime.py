@@ -36,14 +36,41 @@ def _base64url(value: bytes) -> str:
     return base64.urlsafe_b64encode(value).rstrip(b'=').decode('ascii')
 
 
-def _make_jwt(audience: str, access_key: str, now: int | None = None) -> str:
+def _make_jwt(
+    audience: str,
+    access_key: str,
+    now: int | None = None,
+    *,
+    ttl_seconds: int = 60,
+    extra_claims: dict[str, str] | None = None,
+) -> str:
     """Azure SignalR REST API requires an HS256 token scoped to the request URL."""
     timestamp = int(time.time()) if now is None else now
     header = _base64url(json.dumps({'alg': 'HS256', 'typ': 'JWT'}, separators=(',', ':')).encode())
-    payload = _base64url(json.dumps({'aud': audience, 'exp': timestamp + 60}, separators=(',', ':')).encode())
+    claims: dict[str, str | int] = {'aud': audience, 'exp': timestamp + ttl_seconds}
+    if extra_claims:
+        claims.update(extra_claims)
+    payload = _base64url(json.dumps(claims, separators=(',', ':')).encode())
     signing_input = f'{header}.{payload}'
     signature = hmac.new(access_key.encode('utf-8'), signing_input.encode('ascii'), hashlib.sha256).digest()
     return f'{signing_input}.{_base64url(signature)}'
+
+
+def negotiate_client(player_id: str, now: int | None = None) -> dict[str, str] | None:
+    """Mint a SignalR client endpoint and user-scoped JWT after authenticating the caller."""
+    config = _connection_parts()
+    if not config:
+        return None
+    endpoint, key = config
+    client_url = f'{endpoint}/client/?hub={quote(HUB, safe="")}'
+    token = _make_jwt(
+        client_url,
+        key,
+        now=now,
+        ttl_seconds=3600,
+        extra_claims={'nameid': player_id},
+    )
+    return {'url': client_url, 'accessToken': token}
 
 
 def _request(method: str, path: str, body: dict | None = None, query: dict | None = None) -> bool:

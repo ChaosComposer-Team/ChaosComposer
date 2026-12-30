@@ -25,7 +25,6 @@ interface BeatSequencerProps {
   bars?: number
   focusOnMount?: boolean
   showStarterBeat?: boolean
-  onReadRecording?: (id: string, signal: AbortSignal) => Promise<Blob>
   onGenerateStarter?: (signal: AbortSignal) => Promise<MusicalPattern>
   locked?: boolean
   onPatternChange?: (pattern: MusicalPattern) => void
@@ -35,7 +34,7 @@ interface BeatSequencerProps {
 }
 
 export default function BeatSequencer({
-  initialPattern, bars, onGenerateStarter, onReadRecording, locked = false, onPatternChange, onSubmit,
+  initialPattern, bars, onGenerateStarter, locked = false, onPatternChange, onSubmit,
   focusOnMount = false, showStarterBeat = false, submitDisabled = false, submitLabel = 'Submit pattern',
 }: BeatSequencerProps) {
   const [pattern, setPattern] = useState(() => initialPattern ?? createPattern(bars))
@@ -134,7 +133,6 @@ export default function BeatSequencer({
 
   function updatePattern(next: MusicalPattern) {
     if (locked) return
-    if (JSON.stringify(next.recordings ?? []) !== JSON.stringify(patternRef.current.recordings ?? [])) playerRef.current?.stop()
     patternRef.current = next
     setPattern(next)
     onPatternChange?.(next)
@@ -218,7 +216,7 @@ export default function BeatSequencer({
     const player = playerRef.current
     if (!player) return
     setError('')
-    const startup = next.recordings?.length ? player.start(next, 0, onReadRecording) : player.start(next)
+    const startup = player.start(next)
     setPlayback('starting')
     try {
       if (await startup && playerRef.current === player) setPlayback('playing')
@@ -343,7 +341,7 @@ export default function BeatSequencer({
         <p className="shortcut-hint">
           <span><kbd>Space</kbd> Play or stop</span>
           <span><kbd>Shift</kbd> + <kbd>Space</kbd> From a grid cell</span>
-          <a href={`${import.meta.env.BASE_URL}samples/ATTRIBUTION.md`}>Sample credits</a>
+          <a href={`${import.meta.env.BASE_URL}samples/ATTRIBUTION.md`} target="_blank" rel="noopener noreferrer">Sample credits</a>
         </p>
         {patternBars > 1 && <BarNavigator pattern={pattern} bar={view.bar} activeStep={activeStep} following={following}
           onFollow={setFollowing} onSelect={bar => { holdView(); view.goToBar(bar) }} />}

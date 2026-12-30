@@ -31,22 +31,10 @@ in the sticky transport shows every note of every instrument, moves both grids
 together and can follow playback. Loading a shorter saved pattern leaves the
 later bars empty. A longer one is refused, because cutting it would lose music.
 
-Round timers are the same for every length. Recordings start with the pattern and are
-cut at its end, as before.
+Round timers are the same for every length.
 
-## Optional recordings (AD4)
-The editor no longer has a recorder. Loops that already contain recordings still
-play them, and the upload and download endpoints are unchanged.
-
-A v2 pattern may also contain a unique `recordings` array of up to four
-32-character lowercase hex IDs. A recording is separate musical material,
-not a pitch event. Uploads are capped at 2 MiB. Server checks container signature and byte size, not codec duration.
-Configure a private Azure Blob container with RECORDINGS_BLOB_ENDPOINT
-(https://ACCOUNT.blob.core.windows.net) and RECORDINGS_BLOB_CONTAINER.
-Grant the Function App managed identity Storage Blob Data Contributor scoped
-to that container. Local development uses Azure CLI identity. Apply a blob
-lifecycle expiration policy appropriate for coursework data, including
-unsubmitted uploads; do not enable public access. Existing rooms and games
-without recordings need no new configuration. IDs remain scoped to the
-assigned chain and authenticated room members. No recording recognition
-or transcription is performed.
+## Voice recordings (retired)
+The voice recording upload/download endpoints and playback loader have been retired
+in favour of structured musical patterns. The optional `recordings` field remains
+accepted during deserialization only for backward compatibility with historical
+stored patterns; new submissions containing `recordings` are rejected with HTTP `422`.

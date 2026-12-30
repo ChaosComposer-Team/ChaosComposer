@@ -1,4 +1,4 @@
-"""HTTP handler for POST /api/sessions/{session_code}/chat (S1)."""
+"""HTTP handler for POST /api/sessions/{session_code}/chat."""
 from __future__ import annotations
 
 import json

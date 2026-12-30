@@ -508,7 +508,7 @@ describe('host pause', () => {
     expect(audio.stop).toHaveBeenCalled()
     state.room.paused_at = null; state.playback_started_at = new Date(start + 60_000).toISOString(); state.room.state_version++
     await sync()
-    expect(audio.start).toHaveBeenLastCalledWith(expect.anything(), 0, undefined, expect.objectContaining({ startAtMs: start + 60_000 }))
+    expect(audio.start).toHaveBeenLastCalledWith(expect.anything(), 0, expect.objectContaining({ startAtMs: start + 60_000 }))
   })
 })
 

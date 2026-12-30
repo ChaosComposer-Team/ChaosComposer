@@ -178,7 +178,7 @@ def test_rejects_unsupported_player_counts(player_count):
         get_round_assignments(players, assignments, 0)
 
 
-def test_rejects_duplicate_player_ids():
+def test_get_round_assignments_rejects_duplicate_player_ids():
     players = ["A", "B", "C", "A"]
     assignments = {
         "A": "chain_1",
@@ -322,7 +322,7 @@ def test_rejects_mismatched_lengths(players, chains):
         create_initial_assignments(players, chains)
 
 
-def test_rejects_duplicate_player_ids():
+def test_create_initial_assignments_rejects_duplicate_player_ids():
     players = ["player_1", "player_2", "player_1"]
     chains = ["chain_1", "chain_2", "chain_3"]
 

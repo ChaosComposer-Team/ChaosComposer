@@ -5,7 +5,7 @@
 | Feature | Caller | Result |
 | --- | --- | --- |
 | Prompt suggestions in player-created games | `POST /api/sessions/{code}/prompt-suggestions` | Three ideas for one player to choose from. |
-| AI-hosted secret challenges | `start_session` through the hook in [p2-contract.md](p2-contract.md) | One private prompt per chain. |
+| AI-hosted secret challenges | `start_session` via `get_secret_challenge_generator()` | One private prompt per chain. |
 
 Both use the shared [AI service](ai-infrastructure.md), one output schema, one
 validator and one library of ready-made prompts. Each makes a single structured
@@ -43,7 +43,8 @@ it to `/prompts`, which applies the normal rules.
 
 Errors: `401` invalid token, `403` not in the game roster, `404` unknown room,
 `409` outside `prompt_submission`, after the deadline or after submitting,
-`422` invalid input, `503` game storage unavailable. An AI failure returns `200`
+`422` invalid input, `429` rate limited (`5 / 30s` per player per instance, with
+`Retry-After`), `503` game storage unavailable. An AI failure returns `200`
 with `source: "fallback"`.
 
 ## Secret challenges
@@ -88,8 +89,8 @@ monitoring workbook. See [monitoring.md](monitoring.md).
 
 ## Moderation
 
-Every submitted prompt goes through Ayushi's `moderate_prompt`, including a chosen
-or edited suggestion. See [ai-prompt-moderation.md](ai-prompt-moderation.md).
+Every submitted prompt goes through `moderate_prompt` (`backend/prompt_moderation.py`),
+including a chosen or edited suggestion.
 Guidance, challenge themes and generated secret challenges are not sent to it.
 They rely on the model instructions, output validation and Azure OpenAI's content
 filter. The ready-made library is predefined text.
@@ -105,11 +106,11 @@ filter. The ready-made library is predefined text.
 
 ## Limits on use
 
-There is no per-player rate limit. Room membership, the 60-second prompt phase and
-the "not yet submitted" check restrict who can call the endpoint, and the page
-sends one request at a time. A player could still script repeated requests during
-that phase and use up the shared deployment quota. Other AI features would then
-be throttled, and prompts would fall back to the library.
+Per-instance sliding-window rate limits (`5 / 30s` per player token hash) guard
+`POST /prompts` and `POST /prompt-suggestions`, returning HTTP `429` with
+`Retry-After`. Room membership, the 4-minute prompt phase and the "not yet
+submitted" check further restrict callers. Global cross-instance quota enforcement
+would require a shared store (e.g., Redis, APIM, or Front Door).
 
 ## Tests
 

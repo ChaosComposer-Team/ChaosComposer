@@ -81,9 +81,9 @@ except AIError as exc:
   `record_ai_fallback` never raises and logs `invalid` instead.
 - Always use a constant label. The format check blocks sentences but cannot
   recognise a single lowercase word typed by a player.
-- New features appear in the workbook without changes to it. Agreed labels are
-  `prompt_suggestions`, `secret_challenges`, `musical_evolution`, `prompt_matching`
-  and `smoke_check`.
+- New features appear in the workbook without changes to it. Active labels are
+  `prompt_suggestions`, `secret_challenges`, `musical_evolution`, `prompt_matching`,
+  `prompt_moderation`, `guess_reasoning`, `starter_composition` and `smoke_check`.
 - Never log prompts, guidance, AI responses, tokens, keys or player details.
 
 ### Queue jobs
@@ -393,7 +393,7 @@ data still work. `pattern_store.py` installs the filter when it creates the clie
 
 | Location | State |
 | --- | --- |
-| Partition key header in Azure SDK log records | Redacted once this branch is deployed. The live app still logs it. |
+| Partition key header in Azure SDK log records | Redacted by the Python logging filter in `pattern_store.py`. |
 | `requests.url`, `HttpPath` and `url.path` for `/api/sessions/<code>` routes | **Not redacted.** The Functions host writes these outside Python. |
 | Records already stored | Unchanged until their retention period ends. |
 
@@ -408,7 +408,7 @@ because it logs in a different way.
 
 ## Load tests
 
-For Paul's runs in `docs/p3-scalability-plan.md`:
+For runs documented in [scaling-results.md](scaling-results.md):
 
 1. Note the UTC start and end time of each `load_test.py` run.
 2. Set the workbook's time range to that window and open **Scaling**.
@@ -451,8 +451,8 @@ managed identity access; and keeping private data out of telemetry.
 | Cosmos DB, SignalR, Storage | Measured. No throttling recorded. |
 | Azure OpenAI | Measured from operator and developer probes only. No player traffic yet. |
 | AI retries, rate limits, fallbacks | Empty in Azure. Parsing was checked with synthetic lines in the real query engine. |
-| `feature` label | Pending deployment of this branch. Existing records show `unspecified`. |
-| Room code redaction | Pending deployment of this branch. Tested with the real SDK logging policy, and its output with the real query engine. |
+| `feature` label | Implemented in the shared AI service (existing historical records before deployment show `unspecified`). |
+| Room code redaction | Implemented and tested with the real SDK logging policy, and its output with the real query engine. |
 | Queue jobs | Measured since 28 December 2026. |
 | Cost & Usage | Deployed on 29 December 2026, with every earlier tab kept. Every query and billing request in it was answered correctly by Azure. Costs, statuses and double counting were checked with made-up games in the real query engine. Its appearance in the portal, and the panel that joins two others, have not been checked. |
 | Game ID, `game_event`, cached tokens | Deployed. Two live three-player games on 29 December 2026 had complete rows: $0.044 with prompt matching (27 AI requests) and $0.032 without (20). Both were played by a script in under a minute, so real games cost more. |

@@ -2,7 +2,6 @@ import pytest
 import hashlib
 
 from models import GameStatus, PlayerInfo, SessionState
-from player_service import LobbyError, validate_join
 from player_service import LobbyError, validate_join, prepare_player
 
 

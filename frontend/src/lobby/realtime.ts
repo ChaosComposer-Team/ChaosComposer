@@ -94,7 +94,7 @@ export function connectLobbyRealtime(session: PlayerSession, handlers: Handlers,
       connection = conn
       const notify = (payload: RoomEvent | null | undefined) => { if (connection === conn) handleEvent(payload) }
       conn.on('roomChanged', notify)
-      // Person 4 already sends this event for game progression.
+      // Game progression broadcasts use 'stateChanged'; lobby updates use 'roomChanged'.
       conn.on('stateChanged', notify)
       conn.on('chatMessage', (payload: unknown) => {
         if (connection === conn && !stopped) handlers.onChatMessage?.(payload)

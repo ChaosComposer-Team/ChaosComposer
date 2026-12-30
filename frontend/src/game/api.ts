@@ -165,14 +165,6 @@ export class GameApi {
     throw new Error('The API returned an invalid assignment.')
   }
 
-  async getRecording(chain: string, id: string, signal: AbortSignal): Promise<Blob> {
-    const response = await fetch(`${this.baseUrl}/sessions/${encodeURIComponent(this.session.session_code)}/recordings/${encodeURIComponent(chain)}/${encodeURIComponent(id)}`, {
-      headers: {'X-Player-Token':this.session.player_token}, signal, redirect:'error',
-    })
-    if (!response.ok) throw new GameApiError('Recording unavailable.', response.status)
-    return response.blob()
-  }
-
   async generateStarter(signal: AbortSignal): Promise<MusicalPattern> {
     return parsePattern(JSON.stringify(await this.request('/starter-composition', signal, {})))
   }

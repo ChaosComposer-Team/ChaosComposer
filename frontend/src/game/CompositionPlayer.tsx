@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { GameApi } from './api'
 import type { PlayerSession } from './api'
 import { SequencerPlayer } from '../sequencer/audio'
 import { barCount, barsText, INSTRUMENTS, parsePattern } from '../sequencer/pattern'
@@ -12,7 +11,7 @@ import './reveal/reveal.css'
 export type AudioPreferences = { enabled: boolean; volume: number; muted: boolean }
 
 export default function CompositionPlayer({ pattern, sharedStart, sharedEnd, serverNow = Date.now, matchId, audioPreferences, onAudioPreferences,
-  session, chainId, apiBaseUrl, label = 'Final composition', renderScore }: {
+  chainId, label = 'Final composition', renderScore }: {
   pattern: MusicalPattern; sharedStart?: string | null; sharedEnd?: string | null; serverNow?: () => number; matchId?: string
   audioPreferences?: AudioPreferences; onAudioPreferences?: (preferences: AudioPreferences) => void
   label?: string; session?: PlayerSession; chainId?: string; apiBaseUrl?: string
@@ -36,11 +35,6 @@ export default function CompositionPlayer({ pattern, sharedStart, sharedEnd, ser
   const playbackEnd = Number.isFinite(parsedEnd) ? parsedEnd : Date.parse(sharedStart ?? '') + 45_000
   const playbackKey = occurrence ?? `${matchId ?? ''}:${chainId ?? ''}:${signature}`
   const loading = loadingFor === playbackKey
-  const roomCode = session?.session_code, playerId = session?.player_id, playerToken = session?.player_token
-  const readRecording = useCallback((id: string, signal: AbortSignal) => {
-    if (!roomCode || !playerId || !playerToken || !chainId) return Promise.reject(new Error('Recording context unavailable.'))
-    return new GameApi({ session_code: roomCode, player_id: playerId, player_token: playerToken },apiBaseUrl).getRecording(chainId,id,signal)
-  },[roomCode,playerId,playerToken,chainId,apiBaseUrl])
 
   useEffect(() => {
     const audio = new SequencerPlayer(setStep, () => setPlaying(false))
@@ -63,12 +57,12 @@ export default function CompositionPlayer({ pattern, sharedStart, sharedEnd, ser
     let active = true
     starting.current = true
     const timeline = { startAtMs: Date.parse(sharedStart), endAtMs: playbackEnd, now: serverNow }
-    void audio?.start(saved, 0, saved.recordings?.length ? readRecording : undefined, timeline)
+    void audio?.start(saved, 0, timeline)
       .then(started => { if (active && operation.current === current) setPlaying(started) })
       .catch(() => { if (active && operation.current === current) setError('Tap Play to enable browser audio.') })
       .finally(() => { if (active && operation.current === current) starting.current = false })
     return () => { active = false; invalidate(); audio?.stop() }
-  }, [preferences.enabled, sharedStart, sharedEnd, playbackEnd, occurrence, signature, readRecording, serverNow, invalidate])
+  }, [preferences.enabled, sharedStart, sharedEnd, playbackEnd, occurrence, signature, serverNow, invalidate])
 
   // Also cancel a user-started shared occurrence when the stage ends; the auto
   // effect may never have owned it (first unlock was a click).
@@ -99,8 +93,8 @@ export default function CompositionPlayer({ pattern, sharedStart, sharedEnd, ser
       const timeline = sharedStart ? {
         startAtMs: Date.parse(sharedStart), endAtMs: playbackEnd, now: serverNow,
       } : undefined
-      const started = timeline ? await player.current?.start(pattern, offset, pattern.recordings?.length ? readRecording : undefined, timeline)
-        : pattern.recordings?.length ? await player.current?.start(pattern, offset, readRecording) : await player.current?.start(pattern, offset)
+      const started = timeline ? await player.current?.start(pattern, offset, timeline)
+        : await player.current?.start(pattern, offset)
       if (operation.current !== current) return
       if (started) setPlaying(true)
     } catch (cause) {

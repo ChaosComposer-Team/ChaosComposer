@@ -124,6 +124,17 @@ def test_default_moderator_is_the_shared_prompt_moderation():
     assert isinstance(get_moderator({}), PromptPolicyModerator)
 
 
+def test_dev_moderator_is_enabled_locally_without_website_site_name():
+    set_moderator(None)
+    assert isinstance(get_moderator({"CHAT_MODERATION_MODE": "dev"}), DevModerator)
+
+
+def test_dev_moderator_is_ignored_in_azure_deployment():
+    set_moderator(None)
+    moderator = get_moderator({"CHAT_MODERATION_MODE": "dev", "WEBSITE_SITE_NAME": "func-prod"})
+    assert isinstance(moderator, PromptPolicyModerator)
+
+
 def decision(allowed, category):
     return prompt_moderation.ModerationDecision(allowed=allowed, category=category,
                                                 explanation="" if allowed else "nope")

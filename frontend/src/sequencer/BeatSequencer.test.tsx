@@ -169,16 +169,11 @@ it('keeps the length of the game when a player imports other music', async () =>
   expect(screen.getByLabelText('Clap, bar 1 step 4').getAttribute('aria-pressed')).toBe('true')
 })
 
-it('has no recorder, but keeps and plays recordings a loop already contains', () => {
-  const recordings = ['a'.repeat(32)]
-  const pattern = { ...setNotes(createPattern(), 'piano', [{ pitch: 60, start: 0, duration: 1 }]), recordings }
-  const onPatternChange = vi.fn()
-  const read = vi.fn()
-  render(<BeatSequencer initialPattern={pattern} onReadRecording={read} onPatternChange={onPatternChange} />)
+it('has no recorder and plays structured pattern data directly', () => {
+  const pattern = setNotes(createPattern(), 'piano', [{ pitch: 60, start: 0, duration: 1 }])
+  render(<BeatSequencer initialPattern={pattern} />)
 
   expect(screen.queryByRole('button', { name: /record/i })).toBeNull()
-  fireEvent.click(screen.getByLabelText('Kick, step 1'))
-  expect(onPatternChange.mock.lastCall?.[0].recordings).toEqual(recordings)
   fireEvent.click(screen.getByRole('button', { name: 'Play' }))
-  expect(start).toHaveBeenCalledWith(expect.objectContaining({ recordings }), 0, read)
+  expect(start).toHaveBeenCalledWith(pattern)
 })

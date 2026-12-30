@@ -115,7 +115,7 @@ def test_full_single_cycle_progression_and_broadcasts(player_count: int) -> None
         assert len(chains) == player_count
         assert set(chains) == expected_chains  # Every player worked on every chain once
 
-    # Verify SignalR broadcasts targeted the room group and ended in 'finished'
+    # Verify SignalR broadcasts targeted the room group and ended in 'listening'
     flattened = [msg for batch in out.payloads for msg in batch]
     assert all(msg["groupName"] == "ROOM" for msg in flattened)
     assert flattened[-1]["arguments"][0]["status"] == "listening"

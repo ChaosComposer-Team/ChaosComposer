@@ -10,6 +10,7 @@ import { LoadingStatus } from './PhaseStatus'
 import { GameTimer } from './GameTimer'
 import { useGameClock, useServerClock } from './useServerClock'
 import { connectLobbyRealtime } from '../lobby/realtime'
+import type { ChatBridge } from '../lobby/chat'
 import PlayerStatusSidebar from './PlayerStatusSidebar'
 import { endingStages } from './endgameTypes'
 import './prompt-card.css'
@@ -17,6 +18,7 @@ import './prompt-card.css'
 interface MusicEditorProps {
   session: PlayerSession
   apiBaseUrl?: string
+  chatBridge?: ChatBridge
   onExit?: () => void
   onEnding?: () => void
   onPlayAgain?: () => void
@@ -25,7 +27,7 @@ interface MusicEditorProps {
 const ENDING_HOLD_MS = 2000
 
 // The lobby can mount this page directly with the credentials returned by create/join.
-export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onPlayAgain }: MusicEditorProps) {
+export default function MusicEditor({ session, apiBaseUrl, chatBridge, onExit, onEnding, onPlayAgain }: MusicEditorProps) {
   const [room, setRoom] = useState<SessionState | null>(null)
   const [assignment, setAssignment] = useState<Assignment | null>(null)
   const [error, setError] = useState('')
@@ -69,6 +71,9 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
     const api = new GameApi(session, apiBaseUrl)
     let timer: ReturnType<typeof setTimeout>
     let online = false
+    let reading = false
+    let queued = false
+    let lastVersion = -1
     const cached = loadedAssignment.current
     let loadedRound = cached?.session === session && cached.apiBaseUrl === apiBaseUrl ? cached.round : undefined
     function scheduleSync() {
@@ -78,30 +83,40 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
       timer = setTimeout(() => void sync(), delay)
     }
     async function sync() {
+      if (reading) {
+        queued = true
+        return
+      }
+      reading = true
+      let shouldSchedule = true
       try {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])
         const sentAt = performance.now()
         const state = await api.getSession(signal)
         if (controller.signal.aborted) return
         clock.observe(state, sentAt)
-        const wasComposing = previousStatus.current === 'composing'
-        previousStatus.current = state.status
-        setRoom((previous) => !previous || state.state_version >= previous.state_version ? state : previous)
-        if (endingStages.includes(state.status)) {
-          if (wasComposing) transitionToEnding()
-          else onEnding?.()
-          return
-        }
-        // The assignment is fixed for this player within a round.
-        if (state.status === 'composing' && state.current_round !== loadedRound &&
-            !state.submitted_player_ids.includes(session.player_id)) {
-          const incoming = await api.getAssignment(signal)
-          if (controller.signal.aborted) return
-          if (incoming.round === state.current_round) {
-            loadedRound = incoming.round
-            loadedAssignment.current = { session, apiBaseUrl, round: incoming.round }
-            setAssignment((previous) => previous?.round === incoming.round && previous.chain_id === incoming.chain_id
-              ? previous : incoming)
+        if (state.state_version >= lastVersion) {
+          lastVersion = state.state_version
+          const wasComposing = previousStatus.current === 'composing'
+          previousStatus.current = state.status
+          setRoom((previous) => !previous || state.state_version >= previous.state_version ? state : previous)
+          if (endingStages.includes(state.status)) {
+            shouldSchedule = false
+            if (wasComposing) transitionToEnding()
+            else onEnding?.()
+            return
+          }
+          // The assignment is fixed for this player within a round.
+          if (state.status === 'composing' && state.current_round !== loadedRound &&
+              !state.submitted_player_ids.includes(session.player_id)) {
+            const incoming = await api.getAssignment(signal)
+            if (controller.signal.aborted) return
+            if (incoming.round === state.current_round) {
+              loadedRound = incoming.round
+              loadedAssignment.current = { session, apiBaseUrl, round: incoming.round }
+              setAssignment((previous) => previous?.round === incoming.round && previous.chain_id === incoming.chain_id
+                ? previous : incoming)
+            }
           }
         }
         setError('')
@@ -109,14 +124,25 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
         if (controller.signal.aborted) return
         setError(cause instanceof Error ? cause.message : 'Unable to connect to the game.')
         // Authentication and unimplemented endpoints need action before another attempt.
-        if (cause instanceof GameApiError && [401, 403, 404, 501].includes(cause.status)) return
+        if (cause instanceof GameApiError && [401, 403, 404, 501].includes(cause.status)) {
+          shouldSchedule = false
+          return
+        }
+      } finally {
+        reading = false
+        if (queued && !controller.signal.aborted && shouldSchedule) {
+          queued = false
+          void sync()
+        }
       }
-      scheduleSync()
+      if (shouldSchedule) scheduleSync()
     }
     const stopRealtime = connectLobbyRealtime(session, {
       onRoomChanged: () => void sync(),
+      onChatMessage: message => chatBridge?.onMessage(message),
       onConnectedChange: value => {
         online = value
+        chatBridge?.onLive(value)
         scheduleSync()
         if (value) void sync()
       },
@@ -125,9 +151,10 @@ export default function MusicEditor({ session, apiBaseUrl, onExit, onEnding, onP
     return () => {
       controller.abort()
       stopRealtime()
+      chatBridge?.onLive(false)
       clearTimeout(timer)
     }
-  }, [session, apiBaseUrl, refresh, onEnding, clock, transitionToEnding])
+  }, [session, apiBaseUrl, refresh, onEnding, clock, transitionToEnding, chatBridge])
 
   function updateRoom(next: SessionState) {
     const wasComposing = previousStatus.current === 'composing'
@@ -389,7 +416,6 @@ function RoundEditor({ session, apiBaseUrl, assignment, challengeTheme, secondsL
       <div hidden={intro !== 'ready'} className={showIntro && intro === 'ready' ? 'first-round-sequencer' : undefined}>
         <BeatSequencer initialPattern={pattern} bars={barCount(pattern)}
           showStarterBeat={assignment.kind === 'prompt'}
-          onReadRecording={(id,signal) => new GameApi(session,apiBaseUrl).getRecording(assignment.chain_id,id,signal)}
           onGenerateStarter={assignment.kind === 'prompt' ? signal => new GameApi(session,apiBaseUrl).generateStarter(signal) : undefined} locked={Boolean(attempt) || accepted || timeUp}
           onPatternChange={setPattern}
           onSubmit={() => void submit()} submitDisabled={connectionError || busy || accepted || timeUp}
